@@ -33,8 +33,13 @@ fi
 # Kompilate aus den Quellverzeichnissen nehmen (lazbuild meckert sonst)
 find src lib \( -name "*.ppu" -o -name "*.o" -o -name "*.compiled" \) -delete 2>/dev/null || true
 
-lazbuild --pcp="$PCP" "${LDIR[@]}" --add-package "$PKG"
-lazbuild --pcp="$PCP" "${LDIR[@]}" --build-ide=
+TIMEOUT_BUILD="${TIMEOUT_BUILD:-1500}"
+# Kein Bau laeuft ins Unendliche: ein fragendes Werkzeug oder ein haengender
+# Compiler wurde sonst zum offenen Zustand.
+timeout "$TIMEOUT_BUILD" lazbuild --pcp="$PCP" "${LDIR[@]}" --add-package "$PKG" || {
+  rc=$?; echo "ABGEBROCHEN: Paket-Anhang nach ${TIMEOUT_BUILD}s (rc=$rc)" >&2; exit $rc; }
+timeout "$TIMEOUT_BUILD" lazbuild --pcp="$PCP" "${LDIR[@]}" --build-ide= || {
+  rc=$?; echo "ABGEBROCHEN: IDE-Bau nach ${TIMEOUT_BUILD}s (rc=$rc)" >&2; exit $rc; }
 
 echo
 echo "== Fertig =="
