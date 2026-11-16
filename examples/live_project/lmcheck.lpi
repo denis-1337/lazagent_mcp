@@ -2,7 +2,6 @@
 <CONFIG>
   <ProjectOptions>
     <Version Value="12"/>
-    <PathDelim Value="/"/>
     <General>
       <Flags>
         <MainUnitHasCreateFormStatements Value="False"/>
@@ -22,11 +21,7 @@
     </PublishOptions>
     <RunParams>
       <FormatVersion Value="2"/>
-      <Params Count="1">
-        <Param No="1" Value="hello"/>
-      </Params>
     </RunParams>
-    <RequiredPackages Value="0"/>
     <Units>
       <Unit>
         <Filename Value="lmcheck.lpr"/>
@@ -42,17 +37,7 @@
     <SearchPaths>
       <UnitOutputDirectory Value="lib"/>
     </SearchPaths>
-    <Parsing>
-      <SyntaxOptions>
-        <SyntaxMode Value="ObjFPC"/>
-      </SyntaxOptions>
-    </Parsing>
     <Linking>
-      <Options>
-        <Win32>
-          <GraphicApplication Value="False"/>
-        </Win32>
-      </Options>
       <Debugging>
         <DebugInfoType Value="dsDwarf3"/>
         <UseLineInfoUnit Value="False"/>

@@ -85,7 +85,7 @@ type
 implementation
 
 uses
-  lm.log;
+  lm.log, lm.procutil;
 
 { TLMAcceptThread }
 
@@ -284,6 +284,7 @@ end;
 function TMCPServer.Start(out aErr: string): Boolean;
 var
   waited: Integer;
+  cloNote: string;
 begin
   Result := False;
   aErr := '';
@@ -333,6 +334,17 @@ begin
     FreeAndNil(FThread);
     Exit;
   end;
+  { Der lauschende Socket darf nicht an ein Programm vererbt werden, das die IDE
+    unter dem Debugger startet: das Kind haelt dann den Hafen, die IDE laesst
+    sich nicht neu hochfahren, und eine Sonde trifft ins Leere (LIMITATIONS Punkt
+    22). Nur dieser eine Socket bekommt das Brill - die Pipes des Debuggers
+    bleiben, wie sie sind. }
+  if MarkListeningSocketCloseOnExec(FCfg.Port, cloNote) then
+    LogLn(llInfo, 'lm.mcp.server: listening socket will not survive an exec: ' +
+      cloNote)
+  else
+    LogLn(llWarn, 'lm.mcp.server: listening socket NOT marked close-on-exec: ' +
+      cloNote);
   FRunning := True;
   LogLn(llInfo, 'lazagent_mcp listening on 127.0.0.1:' + IntToStr(FCfg.Port) +
     ' (' + IntToStr(FReg.Count) + ' tools)');

@@ -1,6 +1,8 @@
 # Werkzeuge von lazagent_mcp
 
-66 Werkzeuge. Alle Antworten sind Text; gibt ein Werkzeug ein JSON-Objekt
+64 Werkzeuge. Die Zahl nennt der IDE-Log ('lm.controller: 64 tools are
+registered'); ein blosses `grep -c` auf das Wort name in der tools/list-Antwort
+zaehlt auch Schema-Felder und ergibt 66 - nicht benutzen. Alle Antworten sind Text; gibt ein Werkzeug ein JSON-Objekt
 zurück, liegt es zusätzlich als `structuredContent` in der Antwort. Ein Fehler
 des Werkzeugs kommt als MCP-Ergebnis mit `isError: true` und einem lesbaren
 Satz in `content[0].text` — nie als JSON-RPC-Fehler.
@@ -97,9 +99,9 @@ Zwei Dinge sind bei der Startphase wichtig und in den Antworten nachgemessen:
 | `debugger_processes` | `max_items` (Zahl) | Programme, an die der Debugger sich haengen koennte; nennt der Debugger keine, hilft die Liste aus `/proc`, und die Antwort sagt, woher sie kommt |
 | `debugger_frames` | — | Callstack des angehaltenen Programms: `frames[]` mit `index`, `is_current`, `function` (inklusive Argumentwerte, z. B. `AddUp(1, 10, '')`), `file`, `line`, dazu `frame_count`. Direkt nach einem Halt kann die IDE ihren Callstack noch holen — dann sagt die Antwort das und ein zweiter Blick bringt ihn |
 | `debugger_select_frame` | `index` (Zahl, **pflicht**) | Rahmen waehlen, ueber den Ausdrueke und lokale Variable danach reden; nachgemessen: `is_current` wandert |
-| `debugger_locals` | `thread_id` (Zahl), `stack_frame` (Zahl) | was die IDE fuer diesen Rahmen an Werten hat: `answers[]` mit `name`/`value` (eigene Variable **und** die Argumente des Rahmens, z. B. `a=1`, `b=10`, `sum=11`), dazu `thread_id`, `stack_frame` und ein `note`. Leere Liste erklaert, warum (kein Rahmen, IDE hat noch nicht gefragt) |
+| `debugger_locals` | `thread_id` (Zahl), `stack_frame` (Zahl) | was die IDE fuer diesen Rahmen an Werten hat: `locals[]` mit `name`/`value` (eigene Variable **und** die Argumente des Rahmens, z. B. `a=1`, `b=10`, `sum=11`), dazu `thread_id`, `stack_frame` und ein `note`. Leere Liste erklaert, warum (kein Rahmen, IDE hat noch nicht gefragt) |
 | `debugger_evaluate` | `expression` (Text, **pflicht**) | Ausdruck im Kontext des angehaltenen Programms fragen (z. B. `sum`, `Application.Title`, `a+b`). Zweistufig: die IDE antwortet im eigenen Tempo, der Wert steht kurz darauf bei `debugger_values` |
-| `debugger_values` | — | die Antworten des Debuggers: `answers[]` mit `at`, `ok` (`yes`/`no`), `type` (`LongInt`, `ANSISTRING`, `TForm1`, …) und `text`; die Fehlermeldung des Debuggers steht unveraendert in `text` (z. B. `Identifier not found: "ParamCount" at start of expression`) |
+| `debugger_values` | — | die Antworten des Debuggers: `values[]` mit `at`, `ok` (`yes`/`no`), `type` (`LongInt`, `ANSISTRING`, `TForm1`, …) und `text`; die Fehlermeldung des Debuggers steht unveraendert in `text` (z. B. `Identifier not found: "ParamCount" at start of expression`) |
 | `debugger_set` | `expression` (Text, **pflicht**), `value` (Text, **pflicht**) | Wert im angehaltenen Programm aendern (nachgemessen: `sum` auf `42` setzen, danach liefert `debugger_evaluate` `42`) |
 | `debugger_threads` | — | `threads[]` mit `thread_id`, `os_thread_id`, `number`, `name`, `state` (`running`, `paused`, `suspended`, `unknown`), `top_function`/`top_file`/`top_line`, `current` |
 | `debugger_registers` | `thread_id`, `stack_frame`, `format` | Registerwerte des haltenden Programms, geholt beim Debugger der IDE; ohne die Angaben jeder Faden (hochstens vier) und der aeusserste Rahmen. `format` (default, hex, binary, octal, decimal, raw) bietet der Debugger kaum an — dazu kommen `other_forms` mit Hex und Binary, vom Paket gerechnet — siehe `LIMITATIONS.md` Punkt 18 |

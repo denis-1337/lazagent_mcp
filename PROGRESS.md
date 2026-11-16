@@ -1082,3 +1082,50 @@ Stand der Pruefungen: `Tests 73 0 0`, `check_sources.sh` rc 0, beide
 Compilienachweise OK, IDE-Pruefung rc 0 mit 31 Punkten (von Hand gestartete IDE
 pid 320055 auf 4571, eigene Hilfs-IDE auf 4599, eigener Xvfb auf :99),
 `run_e2e.sh` rc 0.
+
+## Antwortschluessel einheitlich, der Sockel ueberlebt kein exec (2026-11-16)
+
+Zwei Dinge, die agentische Laeufe stoeren, beide geschlossen und gemessen:
+
+1. **Verschluesselte Antworten.** `debugger_locals` und `debugger_values`
+   antworteten beide unter `answers`, obwohl die anderen Debugger-Werkzeuge den
+   Sachnamen tragen. Jetzt: `locals` und `values`; die Umbenennungszeile in
+   `TDbgInfoTool.Body` (`src/ide/lm.tools.ide.pas`) ist weg. Die IDE-Pruefung hat
+   dafuer `value_list(o)`: sie nimmt `values` und faellt auf `answers` zurueck,
+   damit ein aelteres IDE-Binaer nicht scheitert. Gemessen: `ok
+   debugger_locals nennt sum mit einem Wert`, `ok debugger_values bringt 11
+   zurueck (a=1, b=10)`.
+2. **Der MCP-Socket ging ins Kind mit.** Ein Programm unter dem Debugger hielt
+   den lauschenden Descriptor und damit den Hafen 4571. `MarkListeningSocket-
+   CloseOnExec` in `src/core/lm.procutil.pas` sucht den Descriptor ueber die Inode
+   aus `/proc/net/tcp` und `/proc/net/tcp6` (Zustand `0A`, Hafen als vier
+   Hexziffern, Inode im zehnten Feld) und die eigenen Eintraege in
+   `/proc/self/fd` (`socket:[<inode>]`) und setzt `FD_CLOEXEC_FLAG` (die RTL der
+   FPC 3.2.2 kennt den Namen `FD_CLOEXEC` nicht; eigener Wert 1). Aufgerufen in
+   `TMCPServer.Start` direkt nach dem Lauschen.
+
+Nachweis in der IDE: `~/.lazarus/lazagent_mcp/server.log` (nicht das
+stderr-Protokoll der IDE!) schreibt 'lm.mcp.server: listening socket will not
+survive an exec: 1 listening socket(s) for port 4571: 1 file descriptor(s) hold
+this listening socket, 1 marked', das angehaltene Programm haelt
+`ls -l /proc/<pid>/fd | grep -c socket` = 0 Sockel, und `ss -ltnp` nennt fuer 4571
+nur `lazarus`. Der fpcunit-Fall `TTestListeningSocket` baut dafuer einen echten
+fphttpserver-Sockel; dabei zwei Fallen: `TFPHTTPServer.Active := True` wird auf
+dem Hauptthread nie fertig (Sonde `/tmp/lm_sprobe/hprobe.pas`) und der
+Annahme-Thread bleibt nach `Active := False` im `accept` stecken — geloest wie im
+Server: eigener Annahme-Thread plus `TInetSocket.Create('127.0.0.1', port, 10,
+nil).Free` als Weckverbindung. Pascal-Fallstritt: ein Parameter namens `aS` wird
+als resertes Wort `as` gelesen.
+
+Dabei fiel auch eine Zahl auf, die seit Runden in der Doku stand: es sind **64**
+Werkzeuge, nicht 66. Die richtige Quelle ist der IDE-Log ('lm.controller: 64 tools
+are registered'); das fruehere Anhand der tools/list-Antwort gezaehlte
+`grep -c '"name"'` zaehlt auch Schema-Felder. TOOLS.md und README sind berichtigt.
+
+Stand der Pruefungen: `Tests 74 0 0`, `check_sources.sh` rc 0, beide
+Compilienachweise OK, IDE-Pruefung rc 0 mit 31 Punkten gegen die frisch
+installierte 0.10-IDE (dbg42), Haltepunkt auf Zeile 24 von
+`examples/live_project/lmcheck.lpr` → `paused`, Rahmen nach einem Versuch.
+Neuer Fallstritt in `LIMITATIONS.md` Punkt 33: ein Haltepunkt auf Zeile 13
+(`program lmcheck;`) wird von der IDE hingenommen, haelt aber nie — die Antwort
+bleibt fehlerfrei und der Zustand `idle`.

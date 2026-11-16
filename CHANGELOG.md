@@ -4,6 +4,27 @@ Die Nummern folgen dem Paket in `lazagent_mcp.lpk`. Jeder Stand ist auf diesem
 Rechner geprueft (Lazarus 4.8.0, FPC 3.2.2, Linux x86_64); Messungen und
 Beweisschritte stehen in `PROGRESS.md`, geprüfte Grenzen in `LIMITATIONS.md`.
 
+## 0.10 — 2026-11-16
+
+### Antwortschluessel und der Sockel, der nicht vererbt wird
+- `debugger_locals` antwortet unter `locals`, `debugger_values` unter `values`
+    (vorher beide unter `answers`); die Werkzeugtexte nennen die Schluessel nicht,
+    `TOOLS.md` jetzt schon.
+- `MarkListeningSocketCloseOnExec` in `src/core/lm.procutil.pas` setzt das
+    `FD_CLOEXEC`-Brill auf genau den lauschenden MCP-Descriptor (Inode aus
+    `/proc/net/tcp[6]`, Deskriptor aus `/proc/self/fd`), aufgerufen in
+    `TMCPServer.Start`. Ein unter dem Debugger gestartetes Programm haelt den
+    Hafen nicht mehr (`LIMITATIONS.md` Punkt 22 auf 'Behoben').
+- Neuer fpcunit-Fall `TTestListeningSocket.TestListeningSocketIsMarkedOnceAndCounted`
+    an einem echten fphttpserver-Sockel; dabei gefunden: `TFPHTTPServer.Active :=
+    True` wird auf dem Hauptthread nicht fertig, und der Annahme-Thread steckt nach
+    `Active := False` im `accept`, bis eine echte Verbindung ihn weckt.
+- Zahl der Werkzeuge berichtigt: es sind 64, nicht 66. Die Zahl kommt aus dem
+    IDE-Log (`lm.controller: 64 tools are registered`); ein `grep -c` auf das Wort
+    name in der tools/list-Antwort zaehlt auch Schema-Felder.
+- Neue Punkte in `LIMITATIONS.md`: 33 (ein Haltepunkt auf einer Zeile ohne Code
+    haltet nie, und die IDE sagt nichts davon).
+
 ## 0.9 — 2026-11-16
 
 ### Das Profil uebernimmt das gebaute Binaer, und die Pruefung merkt es

@@ -174,6 +174,17 @@ function SignalProcessTree(aPid, aSignal: Integer): Integer;
   nichts zu machen; dann -1. }
 function StopProcessTree(aPid: Integer): Integer;
 
+{ Setzt das FD_CLOEXEC-Brill auf genau den Dateideskriptor dieses Prozesses, der
+  den lauschenden TCP-Sockel von aPort haelt. Ein Programm, das die IDE unter dem
+  Debugger startet, erbt diesen Sockel sonst: der MCP-Hafen bleibt besetzt, auch
+  wenn die IDE laengst neu gestartet werden soll (LIMITATIONS Punkt 22). Eine
+  pauschale Runde ueber alle Dateideskriptoren erwischt auch die Pipes des
+  Debuggers, deshalb die Suche ueber die Inode aus /proc/net/tcp und die eigenen
+  Dateideskriptoren. Ohne /proc tut sich nichts; aNote sagt immer, was passiert
+  ist, und die Zahl der markierten Sockel ist das Ergebnis. }
+function MarkListeningSocketCloseOnExec(aPort: Integer;
+  out aNote: string): Boolean;
+
 implementation
 
 {$IFDEF UNIX}
@@ -616,6 +627,157 @@ begin
       until GetTickCount64 - t0 >= PROC_STOP_GRACE_MS;
     end;
   Result := living;
+  {$ENDIF}
+end;
+
+const
+  { Das FD_CLOEXEC-Brill: in <fcntl.h> bit 0 der Schalter eines Dateideskriptors
+    (FD_CLOEXEC = 1). Die RTL der FPC 3.2.2 nennt diesen Namen nicht, deshalb die
+    eigene Konstante - gesetzt mit fpFcntl(fd, F_SETFD, …). }
+  FD_CLOEXEC_FLAG = 1;
+
+  { Alle Eintraege beim Durchsuchen von /proc/self/fd. Das in neueren RTLs
+    vorhandene faAnyAll kennt die RTL der FPC 3.2.2 nicht, und faDirectory allein
+    sieht die Symlinks auf Sockets nicht: gemessen liefert faDirectory einen
+    Deskriptor, faDirectory or faSysFile vier und $FF vier. }
+  FD_LIST_ALL_ATTRS = $FF;
+
+{ Die Inodes der lauschenden Sockets von aPort: /proc/net/tcp und /proc/net/tcp6
+  tragen pro Zeile `sl local_address rem_address st tx_queue:rx_queue
+  tr:tm->when retrnsmt uid timeout inode`; die Inode steht im zehnten Feld
+  (tx_queue:rx_queue und tr:tm->when sind je ein Feld), die lauschende Zeile traegt
+  `st = 0A`, und der Hafen steht hexadecimal hinter dem Doppelpunkt. Gemessen an
+  der laufen IDE: Hafen 4571 -> `00000000:11DB … 0A … 1269366` und dazu
+  `/proc/<pid>/fd/16 -> socket:[1269366]`. }
+function ListeningInodesOfPort(aPort: Integer; aInodes: TStrings): Integer;
+var
+  names: array[0..1] of string;
+  n, i, p, c: Integer;
+  lines, fields: TStringList;
+  portHex, line, addr, inode: string;
+begin
+  Result := 0;
+  names[0] := '/proc/net/tcp';
+  names[1] := '/proc/net/tcp6';
+  portHex := IntToHex(aPort, 4);
+  for n := 0 to 1 do
+  begin
+    if not FileExists(names[n]) then Continue;
+    lines := TStringList.Create;
+    fields := TStringList.Create;
+    try
+      try
+        lines.LoadFromFile(names[n]);
+      except
+        { ein Lesefehler auf /proc zerstoert hier nichts: es wird nur nichts
+          gefunden };
+        Continue;
+      end;
+      for i := 1 to lines.Count do
+      begin
+        line := Trim(lines[i - 1]);
+        if line = '' then Continue;
+        fields.Clear;
+        ExtractStrings([' '], [' ', #9], PChar(line), fields);
+        if fields.Count < 10 then Continue;
+        if not SameText(fields[3], '0A') then Continue;
+        addr := fields[1];
+        c := Pos(':', addr);
+        if c <= 0 then Continue;
+        if not SameText(Copy(addr, c + 1, MaxInt), portHex) then Continue;
+        inode := fields[9];
+        if (inode <> '') and (aInodes.IndexOf(inode) < 0) then
+        begin
+          aInodes.Add(inode);
+          Inc(Result);
+        end;
+      end;
+    finally
+      fields.Free;
+      lines.Free;
+    end;
+  end;
+end;
+
+{ Auf jeden Dateideskriptor dieses Prozesses, der auf eine der Inodes zeigt,
+  das FD_CLOEXEC-Brill setzen. Der eigene Handle des Durchsuchens laeuft mit,
+  sein Link zeigt aber nicht auf einen Socket. }
+function MarkCloseOnExecForInodes(aInodes: TStrings; out aNote: string): Integer;
+var
+  sr: TSearchRec;
+  fd, got, flags, seen, marked, j: Integer;
+  buf: array[0..1023] of Char;
+  target, inode: string;
+begin
+  Result := 0;
+  seen := 0;
+  marked := 0;
+  if FindFirst('/proc/self/fd/*', FD_LIST_ALL_ATTRS, sr) <> 0 then
+  begin
+    aNote := 'this process cannot read its own /proc/self/fd - nothing was marked';
+    Exit;
+  end;
+  try
+    repeat
+      fd := StrToIntDef(sr.Name, -1);
+      if fd < 0 then Continue;
+      got := fpReadLink(PChar('/proc/self/fd/' + sr.Name), PChar(@buf),
+        SizeOf(buf) - 1);
+      if got <= 0 then Continue;
+      SetLength(target, got);
+      for j := 1 to got do
+        target[j] := buf[j - 1];
+      if (Length(target) > 9) and (Copy(target, 1, 8) = 'socket:[') and
+         (target[Length(target)] = ']') then
+      begin
+        inode := Copy(target, 9, Length(target) - 9);
+        if aInodes.IndexOf(inode) >= 0 then
+        begin
+          Inc(seen);
+          flags := fpFcntl(fd, F_GETFD);
+          if flags < 0 then Continue;
+          if (flags and FD_CLOEXEC_FLAG) <> 0 then Continue;
+          if fpFcntl(fd, F_SETFD, flags or FD_CLOEXEC_FLAG) = 0 then Inc(marked);
+        end;
+      end;
+    until FindNext(sr) <> 0;
+  finally
+    FindClose(sr);
+  end;
+  aNote := IntToStr(seen) + ' file descriptor(s) hold this listening socket, ' +
+    IntToStr(marked) + ' marked close-on-exec';
+  Result := marked;
+end;
+
+function MarkListeningSocketCloseOnExec(aPort: Integer;
+  out aNote: string): Boolean;
+var
+  {$IFDEF UNIX}
+  inodes: TStringList;
+  found, marked: Integer;
+  {$ENDIF}
+begin
+  Result := False;
+  {$IFDEF UNIX}
+  inodes := TStringList.Create;
+  try
+    found := ListeningInodesOfPort(aPort, inodes);
+    if found = 0 then
+    begin
+      aNote := 'no listening socket for port ' + IntToStr(aPort) +
+        ' in /proc/net/tcp - nothing was marked';
+      Result := False;
+      Exit;
+    end;
+    marked := MarkCloseOnExecForInodes(inodes, aNote);
+    aNote := IntToStr(found) + ' listening socket(s) for port ' + IntToStr(aPort) +
+      ': ' + aNote;
+    Result := marked > 0;
+  finally
+    inodes.Free;
+  end;
+  {$ELSE}
+  aNote := 'this platform has no /proc, so the listening socket cannot be marked';
   {$ENDIF}
 end;
 

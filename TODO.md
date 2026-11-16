@@ -51,15 +51,14 @@ werden koennte.
 
 ## IDE-Steuerung
 
-7. **Der MCP-Port bleibt beim Kind.** Das unter dem Debugger gestartete Programm
-   erbt den Listening-Socket (Punkt 22, gemessen: `users:(("project1",pid=…,
-   fd=16),("lazarus",pid=…,fd=16))`). Der Descriptor gehoert `TFPHTTPServer` und
-   ist privat (`FServer : TInetServer;`,
-   `packages/fcl-web/src/base/fphttpserver.pp:121`). Weg: eigene
-   `TFPHTTPServer`-Teilklasse, die den Listen-Socket erzeugt und `FD_CLOEXEC`
-   setzt, oder ein eigener Accept-Kreis ueber `TInetServer` aus fcl-web.
-   Ein pauschales `FD_CLOEXEC` ueber `/proc/self/fd` verbietet sich, weil damit
-   auch die Debugger-Rohre ins Kind beim `exec` zugingen.
+7. **Der MCP-Port ueberlebt kein `exec` mehr (erledigt).**
+    `MarkListeningSocketCloseOnExec` in `src/core/lm.procutil.pas` setzt das
+    Brill auf genau den lauschenden Descriptor (Inode aus `/proc/net/tcp`,
+    Deskriptor aus `/proc/self/fd`), aufgerufen in `TMCPServer.Start`. Gemessen:
+    das angehaltene Programm haelt 0 Sockel, der Log sagt 'listening socket will
+    not survive an exec: …1 marked', und der fpcunit-Fall `TTestListeningSocket`
+    haelt das fest. Punkt 22 in `LIMITATIONS.md` ist auf 'Behoben' gezogen.
+
 8. **Gliederung: Vorwaertserklaerungen und inline-Rumpfe.** Memberschaft einer
    Klasse ist drin (Punkt 2, mit Sichtbarkeit und Klassenname als Bereich). Offen
    bleiben drei Ecken: eine Klasse, die erst spaeter vollstaendig definiert wird
@@ -104,9 +103,11 @@ werden koennte.
 
 ## Doku und Verpackung
 
-14. **Version und Verpackung**: `lazagent_mcp.lpk` traegt `0.5` seit dieser
-    Runde (IDE-Pruefung, `discard_unsaved`, die Haltepunkt-Ansage, Fristen in den
-    Skripten); beim naechsten Stand anheben und `CHANGELOG.md` weiterschreiben.
+14. **Version und Verpackung**: Zahlentraeger sind `MCP_SERVER_VERSION`
+    (`src/ide/lm.controller.pas`, maschinenlesbar in `initialize`), `PKG_VERSION`
+    (`install_ide.sh`, schreibt die Versionszeile ins `.lpk` zurueck, weil die IDE
+    sie beim Einbau loescht) und `CHANGELOG.md`. Staende bis v0.9 im Lager,
+    v0.10 (Antwortschluessel, Sockel-Brill) folgt in dieser Runde.
 15. **Das Werfstueck im Lager ist geprueft, aber nicht vollständig.** Der
     fpcunit-Fall `TestShippedExampleHoldsWhatTheIdeCheckNeeds` in
     `tests/test_mcp.lpr` haelt `examples/live_project` zusammen: Merker-Zeile
@@ -117,10 +118,10 @@ werden koennte.
     "dsDwarf3"/>`) waertlos, aber billig, und die IDE-Pruefung allein faengt so
     etwas erstspaet.
 
-16. **Die Schluessel der Antworten sind uneinheitlich.** `debugger_locals` und
-    `debugger_values` antworten `{"answers": […]}`, `debugger_frames`
-    `{"frames": […]}`, `debugger_events` `{"events": […]}`. Agenten muessen den
-    Schluessel raten — die IDE-Pruefung musste zweimal auf `answers` umgestellt
-    werden, weil sie `values` und `locals` vermutet hatte. Ein gleichmaeutiger
-    Schluessel (oder eine Zeile im Werkzeugtext, die ihn nennt) macht
-    nachgebaute Pruefungen billiger.
+16. **Antwortschluessel sind jetzt einheitlich (erledigt).** `debugger_locals`
+    antwortet `locals[]`, `debugger_values` antwortet `values[]`; das
+    frueher `answers` genannte Feld gibt es in den beiden Werkzeugen nicht mehr,
+    die IDE-Pruefung liest `values`/`locals` und faellt auf `answers` zurueck,
+    damit ein aelteres IDE-Binaer nicht im Regen steht. Offen bleibt nur noch,
+    die Schluessel auch in den **Werkzeugtexten** zu nennen, damit ein Agent sie
+    nicht aus `TOOLS.md` holen muss.

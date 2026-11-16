@@ -29,7 +29,7 @@ Modell und redet mit keinem; es ist die Werkbank, nicht der Handwerker.
 | | |
 |---|---|
 | Paket | `lazagent_mcp` (DesignTime), Einheiten `lm.*` |
-| Werkzeuge | 66 (siehe `TOOLS.md`) |
+| Werkzeuge | 64 (siehe `TOOLS.md`) |
 | Transport | Streamable HTTP, ein Endpunkt `POST /mcp`, JSON-RPC 2.0 |
 | Protokollversionen | verhandelt: `2025-11-25`, `2025-06-18` (eigene Vorlage), `2025-03-26`, `2024-11-05` |
 | Geprüft mit | Lazarus 4.8.0, FPC 3.2.2, Linux x86_64 |
@@ -53,7 +53,7 @@ Modell und redet mit keinem; es ist die Werkbank, nicht der Handwerker.
 ```bash
 ./compile_mcp.sh     # jede Einheit gegen die vorgebauten IDE-.ppu — Compilier-Nachweis, ohne Bindung
 ./check_sources.sh   # fuenf Regeln gegen die Fehler, die hier schon einmal im Programm steckten
-./run_tests.sh       # 70 fpcunit-Tests: Protokoll, Herkunft/Zugang, Schemata, Werkzeug-Aufruf, Handoff-Verweigerung, Read-only-Schalter, Textumschaltung, Ring-Puffer, Mustertext-Gliederung
+./run_tests.sh       # 74 fpcunit-Tests: Protokoll, Herkunft/Zugang, Schemata, Werkzeug-Aufruf, Handoff-Verweigerung, Read-only-Schalter, Textumschaltung, Ring-Puffer, Mustertext-Gliederung, Sockel-Brill
 ./run_e2e.sh         # derselbe Server auf Port 4599, ohne IDE: curl-Kette gegen HTTP und Protokoll
 ./run_live_check.sh  # 31 Pruefungen gegen eine laufen IDE: Projekt oeffnen, bauen, Haltepunkt, Anhalten, Rahmen, Register (auch im Hexformat), lokale Groessen, Ausdruck, Setzen, Threads, Programmliste, Konsole, Weiter, Stop, Gliederung, Fenster
 LM_SCRATCH_IDE=1 ./run_live_check.sh  # dasselbe mit eigener IDE: eigene Ablage
@@ -217,7 +217,7 @@ pi mcp add lazarus-ide --url http://127.0.0.1:4571/mcp
 pi mcp list
 ```
 
-66 Werkzeuge direkt in den Kopf zu legen kostet viel Platz. Die brauchbare
+64 Werkzeuge direkt in den Kopf zu legen kostet viel Platz. Die brauchbare
 Einstellung in `~/.pi/agent/mcp.json`:
 
 ```json
@@ -258,12 +258,14 @@ eines Baus erreichbar.
 ## Grenzen
 
 `LIMITATIONS.md` hält, was geprüft nicht geht und wie man drumherum arbeitet:
-fehlende Bindung auf 127.0.0.1, `code_outline` nur als Mustertext ohne
-Memberschaft einer Klasse, Umbenennen ohne IDE-Seite der CodeTools, Formular-Designer, `fpcunit`-Läufe aus der IDE, modale IDE-Dialoge
+fehlende Bindung auf 127.0.0.1, `code_outline` nur als Mustertext (Mitglieder einer Klasse mit
+ Sichtbarkeit, aber ohne Aufloesung der Einheiten), Umbenennen ohne IDE-Seite der CodeTools, Formular-Designer, `fpcunit`-Läufe aus der IDE, modale IDE-Dialoge
 (heute mit `ide_windows`/`ide_close_window` behandelbar), und die drei Löcher im
 Debugger: Roh-Register, Konsole des Programms, Prozessliste zum Anhaengen
-(Punkte 18-20) — dazu der geerbte MCP-Port des gestarteten Programms (Punkt 22)
-und das Debug-Info-Format, das der Start verlangt (Punkt 4). Fuer autonome Laeufe
+(Punkte 19-20); die Roh-Register holt sich das Paket inzwischen selbst beim
+ Debugger (Punkt 18), die Programmliste kommt aus `/proc`, und der MCP-Socket
+ ueberlebt kein `exec` mehr (Punkt 22). Dazu das Debug-Info-Format, das der
+ Start verlangt (Punkt 4). Fuer autonome Laeufe
 zu merken: ein handgeschriebenes `.lpi` muss die Elementnamen der IDE benutzen
 (Punkt 24), `debugger_state` direkt nach dem Start darf `stopped` melden
 (Punkt 25), und ein Programm, das von selbst endet, hinterlaesst ein Fenster

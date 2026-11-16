@@ -583,23 +583,35 @@ Gemessen mit `ss -ltnp`:
 LISTEN 0 8 0.0.0.0:4571 0.0.0.0:* users:(("project1",pid=272961,fd=16),("lazarus",pid=272896,fd=16))
 ```
 
-Das Programm, das die IDE unter dem Debugger startet, bekommt den Socket der
-MCP-Stelle mit (fd 16) und hält ihn, solange es lebt. Überlebt das Programm die
-IDE, steht der nächste IDE-Start auf einem belegten Port.
+Das Programm, das die IDE unter dem Debugger startet, bekam den Socket der
+MCP-Stelle mit (fd 16) und hielt ihn, solange es lebte. Überlebte das Programm
+die IDE, stand der nächste IDE-Start auf einem belegten Port.
 
-Warum das Paket das nicht abdreht: `close-on-exec` am Descriptor anbringen kann
-nur, wer den Descriptor kennt, und die Portstelle kommt aus fcl-web
-(`TFPHTTPServer`, `src/mcp/lm.mcp.server.pas:38/:47`); ihr Socket-Feld ist privat
-(`FServer : TInetServer;` in
-`packages/fcl-web/src/base/fphttpserver.pp:121`, kein öffentlicher Leser). Ein
-Überall-Durchsuchen von `/proc/self/fd` mit `FD_CLOEXEC` wäre möglich, aber
-gefährlich: die Rohre, die der Debugger in das Programm hineinreichen, würden
-damit beim `exec` zugemacht.
+**Behoben.** `MarkListeningSocketCloseOnExec(FCfg.Port, cloNote)` in
+`src/core/lm.procutil.pas` setzt das `FD_CLOEXEC`-Brill auf genau den Descriptor,
+der diese Portstelle haelt - direkt nachdem `TFPHTTPServer` in `TMCPServer.Start`
+(`src/mcp/lm.mcp.server.pas`) lauscht. Der Descriptor wird ueber die Inode
+gefunden: `/proc/net/tcp` und `/proc/net/tcp6` nennen pro Zeile den Zustand
+(`0A` = listen), den Hafen als vier Hexziffern und die Inode im zehnten Feld; die
+eigenen Deskriptoren in `/proc/self/fd` zeigen als `socket:[<inode>]`. Ein
+Ueberall-Durchsuchen von `/proc/self/fd` ware moeglich, aber gefaehrlich: die
+Rohre, die der Debugger in das Programm hineinreichen, gingen damit beim `exec`
+zu. Der Feldzehner ist keine Vermutung, sondern nachgeprueft
+(`awk 'NR==2{for(i=1;i<=12;i++) printf "%d:%s ", i, $i}' /proc/net/tcp`).
 
-Bisherige Regel (in `PROGRESS.md` festgehalten): das Programm unter der Pid des
-Debuggers beenden, bevor die IDE neu gestartet wird
-(`pgrep -a <programm>` → `kill <pid>`), und nach dem Start prüfen, dass die IDE
-der einzige Halter des Ports ist (`ss -ltnp | grep 4571`).
+Gemessen in der laufenden IDE (`~/.lazarus/lazagent_mcp/server.log`, nicht im
+IDE-stderr-Protokoll):
+
+```
+lm.mcp.server: listening socket will not survive an exec: 1 listening socket(s)
+for port 4571: 1 file descriptor(s) hold this listening socket, 1 marked
+```
+
+und am angehaltenen Programm: `ls -l /proc/<pid>/fd | grep -c socket` ergibt 0,
+`ss -ltnp` nennt fuer 4571 nur noch `users:(("lazarus",pid=…,fd=16))`. Der
+fpcunit-Fall `TTestListeningSocket.TestListeningSocketIsMarkedOnceAndCounted`
+haelt das fest (am echten fphttpserver-Sockel: einmal markiert, ein zweiter
+Aufruf markiert nichts Neues).
 
 ## 23. Haltepunkt-Kommandos (Loggen, Weiterlaufen) sind nicht eingebaut
 
@@ -754,3 +766,20 @@ TERM` ueberschreibt ein vorher gesetztes `trap 'stop_scratch_ide; stop_xvfb' …
 — der Xvfb blieb am Leben (pid 320493 lief nach dem Lauf weiter). Beide Fallen
 muessen in derselben trap-Zeile stehen.
 
+
+## 33. Ein Haltepunkt auf einer Zeile ohne Code haltet nie, und niemand sagt es
+
+Gemessen: Haltepunkt auf Zeile 13 von `examples/live_project/lmcheck.lpr` - das
+ist die Zeile `program lmcheck;`. `debug_breakpoint` antwortet wahrheitsgemaess
+'breakpoint at …:13 now stands; debugger_state shows when the program stops on
+it', `debug_run` meldet, die Aktion sei gelaufen, und danach steht der Zustand
+`idle` mit dem Hinweis 'nothing stands still right now'. Kein Fehler, kein
+Fenster, keine Warnung: die IDE nimmt einen Haltepunkt auf einer Zeile, die keinen
+Code fuehrt, einfach hin und haelt dort nie.
+
+Was dagegen hilft: die Zeile nicht raten, sondern aus `code_outline` oder
+`read_file` nehmen (im Beispiel Zeile 24, `sum := a + b;`) und nach `debug_run`
+auf `running` oder `paused` im Zustand schauen. Das Erklaerungsstueck gehoert in
+die Antwort von `debugger_state`, und ein `stopped`/`none` gleich nach dem Start
+ist ohnehin legitim (Punkt 25). Die IDE-Pruefung sucht ihre Haltzeile selbst und
+nimmt die **letzte** Zeile mit dem Merker, nicht die erste.

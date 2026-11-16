@@ -153,6 +153,19 @@ def accepted(o, err, want=None):
     return True
 
 
+def value_list(o):
+    """Die Werte eines Ausdrucks: der Schluessel heisst 'values'. Ein aelteres
+    IDE-Binaer antwortete noch mit 'answers' - der Fallback laesst die Pruefung
+    nicht im Regen stehen, die Versionswacht des Skripts meldet den Fall."""
+    if not isinstance(o, dict):
+        return []
+    for key in ('values', 'answers'):
+        v = o.get(key)
+        if isinstance(v, list) and v:
+            return v
+    return []
+
+
 def clear_questions(m):
     """Eine Frage der IDE haelt alles auf, auch den Bau. Die Fenster-Werkzeuge
     zeigen sie als 'a question that waits for an answer' und schliessen sie;
@@ -348,7 +361,7 @@ def main():
     print(stamp(), '  Hex sagt:', json.dumps(rh[:1])[:150], flush=True)
 
     o, err = m.call('debugger_locals')
-    locals_ = o.get('answers', o.get('locals', o)) if isinstance(o, dict) else o
+    locals_ = o.get('locals', o.get('answers', o)) if isinstance(o, dict) else o
     vals = {}
     if isinstance(locals_, list):
         for it in locals_:
@@ -365,8 +378,9 @@ def main():
         if out_of_time():
             break
         o, err = m.call('debugger_values')
-        if isinstance(o, dict) and o.get('answers'):
-            last = o['answers'][-1]
+        got_list = value_list(o)
+        if got_list:
+            last = got_list[-1]
             if last.get('ok'):
                 got = last.get('text', '')
                 break
@@ -383,8 +397,9 @@ def main():
         m.call('debugger_evaluate', {'expression': 'sum'})
         time.sleep(0.5)
         o, err = m.call('debugger_values')
-        if isinstance(o, dict) and o.get('answers'):
-            last = o['answers'][-1]
+        got_list = value_list(o)
+        if got_list:
+            last = got_list[-1]
             if last.get('ok'):
                 got2 = last.get('text', '')
                 break

@@ -20,7 +20,8 @@ uses
   {$endif}
   Classes, SysUtils, fpjson, jsonparser, fpcunit, testregistry, consoletestrunner,
   lm.log, lm.jsonrpc, lm.tools, lm.config, lm.maintread, lm.codetools,
-  lm.mcp.protocol, lm.textscan, lm.projectpaths, lm.tools.fs, lm.tools.fsread;
+  lm.mcp.protocol, lm.textscan, lm.projectpaths, lm.tools.fs, lm.tools.fsread,
+  lm.procutil, fphttpserver, httpdefs, ssockets;
 
 const
   TOOL_JSON = 'probe_json';
@@ -1286,6 +1287,34 @@ type
      /home/muckl/tmp/project1.lpr:25 `Application.CreateForm(TForm1, Form1);`
      enthaelt. Geprueft wird hier die reine Pfad- und Textebene; die IDE-Ebene
     prueft der End-zu-End-Lauf. } 
+  { ---- Der lauschende Sockel und das Brill fuer ein Kind ----
+     Ein Programm, das die IDE unter dem Debugger startet, erbt den lauschenden
+     Sockel des MCP-Dienstes und haelt den Hafen (LIMITATIONS Punkt 22). Das
+     Werkzeug dafuer liegt in lm.procutil und darf nur diesen einen Sockel
+     treffen - die Pipes des Debuggers mussen bleiben. Der Fall horcht an einem
+     echten lauschenden Sockel, den fphttpserver aufmacht, und liest die Zahl der
+     Funde und der Markierungen aus der Notiz. }
+  { Der Annahme-Thread fuer den Fall: fphttpserver schaltet `Active := True` auf
+    dem Hauptthread nicht fertig (Sonde /tmp/lm_sprobe/hprobe.pas haengt dort),
+    der Server macht es genauso in einem eigenen Thread. }
+  TLMTestAcceptThread = class(TThread)
+  private
+    FSrv: TFPHTTPServer;
+  public
+    StartErr: string;
+    constructor Create(aServer: TFPHTTPServer);
+    procedure Execute; override;
+  end;
+
+  TTestListeningSocket = class(TTestCase)
+  private
+    procedure DummyRequest(Sender: TObject;
+      var Request: TFPHTTPConnectionRequest;
+      var Response: TFPHTTPConnectionResponse);
+  published
+    procedure TestListeningSocketIsMarkedOnceAndCounted;
+  end;
+
   TTestUnsavedSources = class(TTestCase)
   published
     procedure TestPathIsAbsoluteKnowsBothKinds;
@@ -2004,6 +2033,100 @@ begin
   end;
 end;
 
+procedure TTestListeningSocket.DummyRequest(Sender: TObject;
+  var Request: TFPHTTPConnectionRequest;
+  var Response: TFPHTTPConnectionResponse);
+begin
+  { hier wird nichts angefragt - der Handler muss nur gesetzt sein }
+end;
+
+constructor TLMTestAcceptThread.Create(aServer: TFPHTTPServer);
+begin
+  FSrv := aServer;
+  FreeOnTerminate := False;
+  inherited Create(False);
+end;
+
+procedure TLMTestAcceptThread.Execute;
+begin
+  try
+    FSrv.Active := True;
+  except
+    on E: Exception do StartErr := E.ClassName + ': ' + E.Message;
+  end;
+end;
+
+procedure TTestListeningSocket.TestListeningSocketIsMarkedOnceAndCounted;
+var
+  srv: TFPHTTPServer;
+  th: TLMTestAcceptThread;
+  port, i, waited: Integer;
+  note, again: string;
+  first, second: Boolean;
+begin
+  port := 0;
+  srv := nil;
+  th := nil;
+  for i := 0 to 12 do
+    try
+      srv := TFPHTTPServer.Create(nil);
+      srv.OnRequest := @DummyRequest;
+      srv.Port := 4560 + i;
+      th := TLMTestAcceptThread.Create(srv);
+      waited := 0;
+      while (waited < 3000) and not srv.Active do
+      begin
+        if th.StartErr <> '' then Break;
+        Inc(waited, 50);
+        Sleep(50);
+      end;
+      if srv.Active then
+      begin
+        port := 4560 + i;
+        Break;
+      end;
+      th.WaitFor;
+      FreeAndNil(th);
+      FreeAndNil(srv);
+    except
+      if th <> nil then
+      begin
+        th.WaitFor;
+        FreeAndNil(th);
+      end;
+      FreeAndNil(srv);
+    end;
+  AssertTrue('ein eigener lauschender Sockel steht', port > 0);
+  try
+    first := MarkListeningSocketCloseOnExec(port, note);
+    second := MarkListeningSocketCloseOnExec(port, again);
+    AssertTrue('die Notiz nennt den gefundenen Sockel: ' + note,
+      Pos('1 file descriptor(s) hold this listening socket', note) > 0);
+    AssertTrue('das Brill wurde gesetzt: ' + note, first);
+    AssertTrue('der zweite Blick setzt nichts Neues: ' + again, not second);
+    AssertTrue('die Notiz nennt die Hafennummer: ' + note,
+      Pos(IntToStr(port), note) > 0);
+  finally
+    { So faehrt auch der Server herunter: Active abschalten, dann den Annahme-
+      Thread mit einer echten Verbindung aus dem Accept wecken. }
+    if srv <> nil then
+    begin
+      srv.OnRequest := nil;
+      srv.Active := False;
+      try
+        TInetSocket.Create('127.0.0.1', port, 10, nil).Free;
+      except
+      end;
+      if th <> nil then
+      begin
+        th.WaitFor;
+        FreeAndNil(th);
+      end;
+      FreeAndNil(srv);
+    end;
+  end;
+end;
+
 procedure TTestUnsavedSources.TestPathIsAbsoluteKnowsBothKinds;
 begin
   AssertTrue('/x/y.pas is absolute', PathIsAbsolute('/x/y.pas'));
@@ -2470,6 +2593,7 @@ begin
     RegisterTest(TTestConfigLog);
   RegisterTest(TTestReadOnlyGate);
     RegisterTest(TTestUnsavedSources);
+    RegisterTest(TTestListeningSocket);
     Runner.Run;
   finally
     Runner.Free;

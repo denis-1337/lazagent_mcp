@@ -1434,8 +1434,11 @@ begin
   key := 'values';
   case FKind of
     'locals':
-      arr := DbgLocalsArray(aArgs.Get('thread_id', -1),
-        aArgs.Get('stack_frame', 0), aErr);
+      begin
+        key := 'locals';
+        arr := DbgLocalsArray(aArgs.Get('thread_id', -1),
+          aArgs.Get('stack_frame', 0), aErr);
+      end;
     'registers':
       begin
         arr := DbgRegistersArray(aArgs.Get('thread_id', -1),
@@ -1462,7 +1465,6 @@ begin
   try
     if aErr <> '' then o.Add('note', aErr);
     if note <> '' then o.Add('note', note);
-    if key = 'values' then key := 'answers';
     o.Add(key, arr);
     Result := o.FormatJSON;
   finally
