@@ -72,21 +72,34 @@ werden koennte.
     `find_usages`/`read_file` antworten heute mit Stueckelchen und Zaehlern, aber
     ohne die Wurzel, von der aus sie suchen, und ohne "brich bei N Zeichen pro
     Werkzeug und sag, was fehlt" — beides ist nachrustbar.
-12. **Der End-zu-End-Nachweis deckt den Debugger nicht.** `run_e2e.sh` prueft
-    gegen die laufende IDE Projekt-, Bau- und Editorkommandos. Die
-    Debugger-Folge (Haltepunkt setzen, `debug_run`, Frames, lokale Werte,
-    Ausdrueke, `debug_stop`) ist bisher nur von Hand gemessen (siehe
-    `PROGRESS.md`, Runde 2026-11-16) — sie gehoefft in das Skript, damit ein
-    spaeterer Umbau sie nicht still kaputt macht.
+12. **Die IDE-Pruefung braucht eine von Hand gestartete IDE.** Erfuellt ist, was
+    hier stand: `tests/live_ide_check.py` mit `run_live_check.sh` deckt die
+    Debugger-Folge (Haltepunkt, `debug_run`, Rahmen, lokale Werte, Ausdrueke,
+    Setzen, Threads, Ereignisse, `debug_stop`) samt Projekt, Gliederung und
+    Fenstern ab — 23 Pruefungen, gemessen 'OK: die Pruefungen gegen die laufende
+    IDE sind erfuellt'. Offen bleibt die Umgebung: der Lauf verlangt eine IDE auf
+    Port 4571 (sonst rc 2 mit Hinweis) und faehrt sie nicht selbst hoch. Weg: ein
+    eigener `--pcp`-Ordner plus `LM_PORT`, starten, pruefen, aufrumen — eventuell
+    ohne Bildschirm (`Xvfb`). Dabei nicht den Port der echten IDE besetzen und
+    kein Kind zurcklassen, das den MCP-Port geerbt hat (Punkt 7).
 13. **Antworttexte gemischt zweisprachig.** Werkzeugtexte sind Englisch (Agenten
     lesen sie), die Dokumentation Deutsch. Fuer eine veroeffentlichte Fassung
     sollte eine Sprache konsequent sein.
 
 ## Doku und Verpackung
 
-14. **Version und Verpackung**: `lazagent_mcp.lpk` traegt `0.2` seit dieser
-    Runde; beim naechsten Stand anheben und `CHANGELOG.md` weiterschreiben.
+14. **Version und Verpackung**: `lazagent_mcp.lpk` traegt `0.3` seit dieser
+    Runde (IDE-Pruefung, `discard_unsaved`, die Haltepunkt-Ansage, Fristen in den
+    Skripten); beim naechsten Stand anheben und `CHANGELOG.md` weiterschreiben.
 15. **Beispiel-Projekt fuer die Dokumentation**: die Messungen dieser Runde
-    stammen aus Wegwerf-Projekten (`/home/muckl/tmp/lmcon`). Ein kleines
-    `examples/`-Projekt im Paket, an dem die Debugger-Werkzeuge vorgefuehrt
-    werden, macht die Doku nachbaubar.
+    stammen aus einem Hilflauf unter `/tmp` (`tests/live_ide_check.py` schreibt
+    sein Projekt selbst und loescht es wieder). Ein kleines `examples/`-Projekt
+    im Paket, an dem die Debugger-Werkzeuge vorgefuehrt werden, macht die Doku
+    nachbaubar und ist auch die Unterlage fuer Punkt 12.
+16. **Die Schluessel der Antworten sind uneinheitlich.** `debugger_locals` und
+    `debugger_values` antworten `{"answers": […]}`, `debugger_frames`
+    `{"frames": […]}`, `debugger_events` `{"events": […]}`. Agenten muessen den
+    Schluessel raten — die IDE-Pruefung musste zweimal auf `answers` umgestellt
+    werden, weil sie `values` und `locals` vermutet hatte. Ein gleichmaeutiger
+    Schluessel (oder eine Zeile im Werkzeugtext, die ihn nennt) macht
+    nachgebaute Pruefungen billiger.

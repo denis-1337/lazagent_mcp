@@ -6,6 +6,18 @@
 # laufende IDE ist LazarusIDE nil. Was hier bewiesen wird, ist der Rahmen:
 # Session, Notifications, Herkunft/Zugang, Werkzeuge, Plattenzugriff.
 set -u
+
+# Ein Sonde-Prozess darf nicht bleiben: zusehen, bis er weg ist, dann
+# hart abholen. Ein blolles `wait` wuerde ewig horchen, wenn er nicht hoert.
+stop_pid() {
+  local p="$1" i
+  [ -z "$p" ] && return 0
+  kill "$p" 2>/dev/null
+  for i in $(seq 1 20); do kill -0 "$p" 2>/dev/null || { wait "$p" 2>/dev/null; return 0; }; sleep 0.5; done
+  echo "Sonde $p hoert nicht auf SIGTERM - SIGKILL" >&2
+  kill -9 "$p" 2>/dev/null; wait "$p" 2>/dev/null
+  return 0
+}
 cd "$(dirname "$0")"
 
 LAZ="${LAZARUS_SOURCE_DIR:-/usr/share/lazarus/4.8.0}"
@@ -45,14 +57,14 @@ rc=$?
 
 echo
 echo "== zweiter Lauf mit Token =="
-kill $pid 2>/dev/null; wait $pid 2>/dev/null
+stop_pid $pid
 rm -f /tmp/e2e_stop
 E2E_TOKEN=geheim ./build/e2e_server > build/e2e_server_token.run.log 2>&1 &
 pid=$!
 for i in $(seq 1 30); do grep -q 'listening' build/e2e_server_token.run.log && break; sleep 0.5; done
 head -2 build/e2e_server_token.run.log
 url="http://127.0.0.1:$PORT/mcp"
-o="curl -s -o /dev/null -w %{http_code} -X POST $url -H 'Content-Type: application/json' -H 'Origin: http://localhost:$PORT' -H 'Mcp-Session-Id: x'"
+o="timeout 20 curl -s -m 20 -o /dev/null -w %{http_code} -X POST $url -H 'Content-Type: application/json' -H 'Origin: http://localhost:$PORT' -H 'Mcp-Session-Id: x'"
 c1=$(eval "$o -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}'")
 c2=$(eval "$o -H 'Authorization: Bearer falsch' -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}'")
 c3=$(eval "$o -d '{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"clientInfo\":{\"name\":\"curl\",\"version\":\"1\"}}}' -H 'Authorization: Bearer geheim'")
@@ -62,7 +74,7 @@ printf '%-46s %s\n' "richtiges Token (initialize)" "$c3 (soll 200)"
 [ "$c1" = 401 ] && [ "$c2" = 403 ] && [ "$c3" = 200 ] || rc=1
 echo
 echo "== Sonde stoppen =="
-touch /tmp/e2e_stop; sleep 1; kill $pid 2>/dev/null; wait $pid 2>/dev/null
+stop_pid $pid   # horcht hochstens zehn Sekunden auf das Ende
 tail -2 build/e2e_server_token.run.log
 rm -f /tmp/e2e_stop
 echo

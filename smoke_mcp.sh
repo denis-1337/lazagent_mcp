@@ -22,7 +22,7 @@ hdr_auth=()
 [ -n "$TOKEN" ] && hdr_auth=(-H "Authorization: Bearer $TOKEN")
 
 # 1) initialize: Protokoll aushandeln, Session abholen
-init=$(curl -s -D /tmp/lazagent_mcp.headers -X POST "$URL" \
+init=$(curl -s -m 20 -D /tmp/lazagent_mcp.headers -X POST "$URL" \
   -H 'Content-Type: application/json' \
   -H "Origin: http://localhost:$PORT" \
   "${hdr_auth[@]}" \
@@ -31,7 +31,7 @@ sid=$(grep -i '^Mcp-Session-Id:' /tmp/lazagent_mcp.headers | tr -d '\r' | cut -d
 if [ -n "$sid" ]; then say "initialize (Session)" "ok  $sid"; else say "initialize (Session)" "FEHLER"; echo "$init"; FAIL=1; fi
 
 # 2) werkzeuge zaehlen
-lst=$(curl -s -X POST "$URL" -H 'Content-Type: application/json' \
+lst=$(curl -s -m 20 -X POST "$URL" -H 'Content-Type: application/json' \
   -H "Origin: http://localhost:$PORT" -H "Mcp-Session-Id: $sid" \
   -H 'MCP-Protocol-Version: 2025-06-18' \
   "${hdr_auth[@]}" -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}')
@@ -46,7 +46,7 @@ except Exception:
 if [ "$n" -gt "$MIN_TOOLS" ]; then say "tools/list" "ok  $n werkzeuge"; else say "tools/list" "FEHLER ($n)"; printf '%s\n' "$lst" | head -c 400; FAIL=1; fi
 
 # 3) ein lesendes Werkzeug gegen die echte IDE
-call=$(curl -s -X POST "$URL" -H 'Content-Type: application/json' \
+call=$(curl -s -m 20 -X POST "$URL" -H 'Content-Type: application/json' \
   -H "Origin: http://localhost:$PORT" -H "Mcp-Session-Id: $sid" \
   "${hdr_auth[@]}" \
   -d "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"$TOOL\",\"arguments\":$ARGS}}")
@@ -92,7 +92,7 @@ print("ja" if any(t.get("name") == name for t in tools) else "nein")' "$tname")
     say "tools/call $tname" "uebersprungen (nicht vorhanden)"
     continue
   fi
-  one=$(curl -s -X POST "$URL" -H 'Content-Type: application/json' \
+  one=$(curl -s -m 20 -X POST "$URL" -H 'Content-Type: application/json' \
     -H "Origin: http://localhost:$PORT" -H "Mcp-Session-Id: $sid" \
     "${hdr_auth[@]}" \
     -d "{\"jsonrpc\":\"2.0\",\"id\":31,\"method\":\"tools/call\",\"params\":{\"name\":\"$tname\",\"arguments\":$targs}}")
@@ -102,19 +102,19 @@ print("ja" if any(t.get("name") == name for t in tools) else "nein")' "$tname")
 done
 
 # 4) fremde Herkunft muss abgewiesen werden (DNS-Rebinding-Schutz)
-bad=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL" \
+bad=$(curl -s -m 20 -o /dev/null -w '%{http_code}' -X POST "$URL" \
   -H 'Content-Type: application/json' -H 'Origin: http://evil.example' \
   -H "Mcp-Session-Id: $sid" "${hdr_auth[@]}" \
   -d '{"jsonrpc":"2.0","id":4,"method":"ping"}')
 if [ "$bad" = "403" ]; then say "Origin http://evil.example" "ok  403"; else say "Origin http://evil.example" "FEHLER ($bad)"; FAIL=1; fi
 
 # 5) GET auf /mcp: keine Ereignislinie, aber eine klare Antwort
-getcode=$(curl -s -o /dev/null -w '%{http_code}' "$URL" \
+getcode=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "$URL" \
   -H "Origin: http://localhost:$PORT" "${hdr_auth[@]}")
 if [ "$getcode" = "405" ]; then say "GET /mcp" "ok  405"; else say "GET /mcp" "FEHLER ($getcode)"; FAIL=1; fi
 
 # 6) Session beenden
-del=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "$URL" \
+del=$(curl -s -m 20 -o /dev/null -w '%{http_code}' -X DELETE "$URL" \
   -H "Origin: http://localhost:$PORT" -H "Mcp-Session-Id: $sid" "${hdr_auth[@]}")
 if [ "$del" = "204" ]; then say "DELETE (Session weg)" "ok  204"; else say "DELETE (Session weg)" "FEHLER ($del)"; FAIL=1; fi
 

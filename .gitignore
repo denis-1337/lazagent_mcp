@@ -5,3 +5,5 @@ build/
 *.ppu
 *.o
 *.lps
+__pycache__/
+*.pyc

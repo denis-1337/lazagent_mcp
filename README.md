@@ -52,9 +52,19 @@ Modell und redet mit keinem; es ist die Werkbank, nicht der Handwerker.
 
 ```bash
 ./compile_mcp.sh     # jede Einheit gegen die vorgebauten IDE-.ppu — Compilier-Nachweis, ohne Bindung
-./run_tests.sh       # 53 fpcunit-Tests: Protokoll, Herkunft/Zugang, Schemata, Werkzeug-Aufruf, Handoff-Verweigerung, Read-only-Schalter, Textumschaltung, Ring-Puffer
+./check_sources.sh   # fuenf Regeln gegen die Fehler, die hier schon einmal im Programm steckten
+./run_tests.sh       # 70 fpcunit-Tests: Protokoll, Herkunft/Zugang, Schemata, Werkzeug-Aufruf, Handoff-Verweigerung, Read-only-Schalter, Textumschaltung, Ring-Puffer, Mustertext-Gliederung
 ./run_e2e.sh         # derselbe Server auf Port 4599, ohne IDE: curl-Kette gegen HTTP und Protokoll
+./run_live_check.sh  # 23 Pruefungen gegen eine laufen IDE: Projekt oeffnen, bauen, Haltepunkt, Anhalten, Rahmen, lokale Groessen, Ausdruck, Setzen, Threads, Weiter, Stop, Gliederung, Fenster
 ```
+
+Nichts davon wartet ins Unendliche: `compile_mcp.sh` und `run_tests.sh` bauen
+und laufen mit `TIMEOUT_BUILD`/`TIMEOUT_RUN` (Standard 900, 240 und 180 s),
+`run_e2e.sh` hoert beim curl auf (`-m 20`) und holt seine Sonde spaetstens nach
+zehn Sekunden per SIGKILL, und `run_live_check.sh` laeuft mit `LM_LIVE_TIMEOUT`
+(Frist des Skripts, 900 s) und `LM_LIMIT_SEC` (Frist im Programm selbst, 600 s)
+— jede Warteluft dort bricht an dieser Frist ab. Ein haengender Lauf hoert mit
+rc 124 auf, statt als offener Zustand zurueckzubleiben.
 
 `run_e2e.sh` startet `tests/e2e_server.lpr` — denselben Server aus
 `lm.mcp.server`, nur mit den Platten-Werkzeugen — und spielt dagegen die
@@ -248,7 +258,11 @@ Memberschaft einer Klasse, Umbenennen ohne IDE-Seite der CodeTools, Formular-Des
 (heute mit `ide_windows`/`ide_close_window` behandelbar), und die drei Löcher im
 Debugger: Roh-Register, Konsole des Programms, Prozessliste zum Anhaengen
 (Punkte 18-20) — dazu der geerbte MCP-Port des gestarteten Programms (Punkt 22)
-und das Debug-Info-Format, das der Start verlangt (Punkt 4).
+und das Debug-Info-Format, das der Start verlangt (Punkt 4). Fuer autonome Laeufe
+zu merken: ein handgeschriebenes `.lpi` muss die Elementnamen der IDE benutzen
+(Punkt 24), `debugger_state` direkt nach dem Start darf `stopped` melden
+(Punkt 25), und ein Programm, das von selbst endet, hinterlaesst ein Fenster
+(Punkt 26).
 
 ## Dateien
 
@@ -263,6 +277,8 @@ src/ide/    lm.maintread, lm.ideapi, lm.codetools, lm.config, lm.controller,
             lm.dbg, lm.options (+ .lfm), lm.register, lm.tools.ide,
             lm.tools.code, lm.tools.proj, lm.projops
 src/mcp/    lm.mcp.protocol, lm.mcp.server
-tests/      compile_probe.lpr (Compilier-Nachweis), test_mcp.lpr (fpcunit)
-compile_mcp.sh  run_tests.sh  install_ide.sh  uninstall_ide.sh  smoke_mcp.sh
+tests/      compile_probe.lpr (Compilier-Nachweis), test_mcp.lpr (fpcunit),
+            live_ide_check.py (Pruefung gegen eine laufen IDE)
+compile_mcp.sh  check_sources.sh  run_tests.sh  run_e2e.sh  run_live_check.sh
+install_ide.sh  uninstall_ide.sh  smoke_mcp.sh
 ```

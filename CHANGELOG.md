@@ -4,6 +4,37 @@ Die Nummern folgen dem Paket in `lazagent_mcp.lpk`. Jeder Stand ist auf diesem
 Rechner geprueft (Lazarus 4.8.0, FPC 3.2.2, Linux x86_64); Messungen und
 Beweisschritte stehen in `PROGRESS.md`, geprüfte Grenzen in `LIMITATIONS.md`.
 
+## 0.3 — 2026-11-16
+
+### Die laufende IDE ist geprueft, nicht nur gemessen
+
+* Neues `tests/live_ide_check.py` mit `run_live_check.sh`: 23 Pruefungen gegen
+  eine laufen IDE — Projekt oeffnen, bauen, Haltepunkt setzen, anhalten, Rahmen,
+  lokale Werte, Ausdruck auswerten, Wert setzen und bestaetigen, Threads,
+  Zustands-Ereignisse, weiterlaufen, `debug_stop`, `code_outline`, `ide_windows`,
+  aufrumen (Hilfsprojekt weg, kein Kindprozess). Gemessen: 'OK: die Pruefungen
+  gegen die laufende IDE sind erfuellt', fuenf Sekunden gegen eine warme IDE.
+* `open_project` und `close_project` nehmen `discard_unsaved`: nach einem
+  IDE-Start ohne Projekt haelt die IDE ein Standardprojekt ohne Datei auf der
+  Platte, und bisher war der Weg zu einem eigenen Projekt durch die Verweigerung
+  zu (Speicherdialog, den kein Agent beantworten kann). Ohne Projekt meldet
+  `project_info` jetzt eindeutig 'no project is open in this IDE'.
+* `debug_breakpoint` sagt, wenn die genannte Datei von dem offenen Projekt gar
+  nicht gebaut wird — ein Haltepunkt, der nie halten kann, war die stillste
+  Sackgasse fuer autonome Laeufe (neu: `BreakpointFileNote` in
+  `src/ide/lm.ideapi.pas`).
+* Fristen ueberall: `run_live_check.sh` mit `LM_LIVE_TIMEOUT` (900 s) und
+  `LM_LIMIT_SEC` (600 s, jede Warteluft und jede HTTP-Anfrage kappt sich auf die
+  Restzeit), curl-Aufrufe mit `-m 20` (`smoke_mcp.sh`, `lmcall`-Muster),
+  `run_e2e.sh` hoert auf seine Sonde und holt sie spaetstens nach zehn Sekunden
+  per SIGKILL (`stop_pid`). Beweise: `LM_LIMIT_SEC=3` -> rc 1 nach 4 s, toter
+  Port -> rc 2 nach 1 s.
+* Dokumentierte Fallen neu (LIMITATIONS 24-26): Elementnamen eines
+  handgeschriebenen `.lpi` (`DebugInfoType` in `<Linking><Debugging>`,
+  `CustomOptions` in `<Other>`), `stopped` direkt nach `debug_run` (erst
+  `running` sehen), und das Fenster 'Ausfuehrung beendet' nach einem Programm,
+  das von selbst endet.
+
 ## 0.2 — 2026-11-16
 
 ### Debugger ueber MCP

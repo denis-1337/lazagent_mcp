@@ -137,6 +137,13 @@ begin
   api := IdeApi;
   if not api.Available then
     Exit('IDE not available (no project open yet?)');
+  if not api.HasActiveProject then
+    Exit('no project is open in this IDE right now - the empty name, the empty '
+      + 'units and the empty search paths are not an unsaved project, they are '
+      + 'the absence of one. Open a project with open_project (the .lpi file) or '
+      + 'make one in the IDE. Without a project you can still work on the '
+      + 'platter (read_file, write_file, run_program) and look at the windows of '
+      + 'the IDE (ide_windows).');
   o := TJSONObject.Create;
   try
     o.Add('ide_version', api.IdeVersion);
@@ -1081,7 +1088,7 @@ end;
 function TBreakpointTool.Body(aArgs: TJSONObject; out aErr: string): string;
 var
   api: TLMIdeApi;
-  act, fn, val, e, lps: string;
+  act, fn, val, e, lps, note: string;
   ln: Integer;
   o: TJSONObject;
 begin
@@ -1139,8 +1146,12 @@ begin
   if act = 'set' then
   begin
     if not DbgAddBreakpoint(fn, ln, aArgs.Get('condition', ''), e) then Exit(e);
-    Exit('breakpoint at ' + fn + ':' + IntToStr(ln) + ' now stands; '
-      + 'debugger_state shows when the program stops on it');
+    note := IdeApi.BreakpointFileNote(fn);
+    if note = '' then
+      Exit('breakpoint at ' + fn + ':' + IntToStr(ln) + ' now stands; '
+        + 'debugger_state shows when the program stops on it')
+    else
+      Exit('breakpoint at ' + fn + ':' + IntToStr(ln) + ' set, but: ' + note);
   end;
   if act = 'remove' then
   begin
@@ -1743,10 +1754,18 @@ end;
 constructor TOpenProjectTool.Create;
 begin
   inherited Create('open_project',
-    'Opens a project file (.lpi) in the IDE, replacing the current project. The current project is saved first if modified.');
-  SetLength(Spec, 1);
+    'Opens a project file (.lpi) in the IDE, replacing the current project. '
+    + 'A project that was never saved blocks this on purpose, because the IDE '
+    + 'would ask where to put it; with discard_unsaved the empty standard '
+    + 'project the IDE makes when it starts without one is given up quietly - '
+    + 'nothing is asked and nothing of value is lost, because such a project '
+    + 'has no file at all.');
+  SetLength(Spec, 2);
   Spec[0].Name := 'filename'; Spec[0].Typ := ptPath; Spec[0].Required := True;
   Spec[0].Description := 'path to the .lpi project file';
+  Spec[1].Name := 'discard_unsaved'; Spec[1].Typ := ptBoolean;
+  Spec[1].Required := False;
+  Spec[1].Description := 'give up a project without a file on disk instead of refusing it';
 end;
 
 function TOpenProjectTool.Body(aArgs: TJSONObject; out aErr: string): string;
@@ -1756,16 +1775,29 @@ var
 begin
   aErr := '';
   fn := PathArg(aArgs, 'filename');
-  e := IdeApi.OpenProject(fn);
-  if e <> '' then Exit(e);
+  e := IdeApi.OpenProject(fn, aArgs.Get('discard_unsaved', False));
+  if e <> '' then
+  begin
+    if Pos('no file on the disk', e) > 0 then
+      e := e + ' This tool has a third way: discard_unsaved with true gives '
+        + 'that empty project up - the IDE asks nothing about it, because '
+        + 'there is no file to put anywhere.';
+    Exit(e);
+  end;
   Result := 'opened project: ' + fn;
 end;
 
 constructor TCloseProjectTool.Create;
 begin
   inherited Create('close_project',
-    'Closes the currently open project (saves modified files first).');
-  SetLength(Spec, 0);
+    'Closes the currently open project (saves modified files first). A project '
+    + 'with no file on disk is refused unless discard_unsaved is set: the IDE '
+    + 'would otherwise ask where to save it, and the empty standard project of '
+    + 'a fresh IDE is exactly that case.');
+  SetLength(Spec, 1);
+  Spec[0].Name := 'discard_unsaved'; Spec[0].Typ := ptBoolean;
+  Spec[0].Required := False;
+  Spec[0].Description := 'give up a project that has no file on disk';
 end;
 
 function TCloseProjectTool.Body(aArgs: TJSONObject; out aErr: string): string;
@@ -1773,8 +1805,15 @@ var
   e: string;
 begin
   aErr := '';
-  e := IdeApi.CloseProject;
-  if e <> '' then Exit(e);
+  e := IdeApi.CloseProject(aArgs.Get('discard_unsaved', False));
+  if e <> '' then
+  begin
+    if Pos('no file on the disk', e) > 0 then
+      e := e + ' This tool has a third way: discard_unsaved with true gives '
+        + 'that empty project up - the IDE asks nothing about it, because '
+        + 'there is no file to put anywhere.';
+    Exit(e);
+  end;
   Result := 'project closed';
 end;
 

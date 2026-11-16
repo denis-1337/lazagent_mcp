@@ -672,3 +672,54 @@ InitPseudoTerminal`), Prozessliste zum Anhaengen (Punkt 20), Callstack eines
 Halts erst eine Spur spaeter (Punkt 21), und der geerbte MCP-Port des
 gestarteten Programms (Punkt 22).
 
+
+## Die IDE-Pruefung laeuft durch (2026-11-16)
+
+`tests/live_ide_check.py` und `run_live_check.sh` sind jetzt der End-zu-End-Beweis
+der IDE-Steuerung: ein Hilfsprojekt unter `/tmp`, oeffnen, bauen, Haltepunkt,
+anhalten, ansehen, setzen, weiter, stoppen — 23 Pruefungen, alle erfuellt, der
+ganze Lauf in fuenf Sekunden gegen eine warme IDE (gemessen 09:58:14 bis 09:58:19,
+`OK: die Pruefungen gegen die laufende IDE sind erfuellt`).
+
+Was die Runde gebracht hat, gemessen:
+
+* `open_project` und `close_project` nehmen `discard_unsaved`. Ohne das war ein
+  autonomer Lauf nach einem IDE-Start ohne Projekt ausgesperrt: die IDE haelt
+  dann ihr eigenes Standardprojekt (`name: "project1"`, `project_file: ""`,
+  `project1.lpr` mit `exists: false`), und beide Werkzeuge verweigerten es, weil
+  die IDE sonst einen Speicherdialog zeigt. Gemessen: `close_project
+  {"discard_unsaved":true}` → 'project closed', danach oeffnet `open_project`
+  sein eigenes Projekt, `project_info` meldet 'no project is open in this IDE'.
+* `debug_breakpoint` sagt, wenn eine Datei zum offenen Projekt gehoert oder
+  nicht. `TLMIdeApi.BreakpointFileNote` (in `src/ide/lm.ideapi.pas`) vergleicht
+  den genannten Pfad mit den Projektdateien und antwortet sichtbar, wenn der
+  Haltepunkt nie halten kann: 'the open project does not build this file at all,
+  so the debugger will not stop in it. What the project carries: project1.lpr,
+  unit1.pas.' — das ist die haeufigste stille Sackgasse agentischer Laeufe.
+* Die Pruefung selbst war zweimal schuld, nicht die IDE: (1) ihr Warteluft las
+  `debugger_state` milliseconds nach `debug_run` und hielt das dort stehende
+  `stopped` fuer das Ende — gemessene Folge ist `running` → `paused`; (2) sie
+  las Ausdrueke unter dem falschen Schluessel, die Antworten heissen
+  `{"answers": […]}` (`debugger_values`, `debugger_locals`), nicht `values`/
+  `locals`. Seit dem Wechsel haelt die Pruefung in fuenf Sekunden durch.
+* Antworten, wie sie wirklich aussehen: `debugger_evaluate` → `{"started":
+  "asked; the debugger answers in its own time …"}`, eine Sekunde spaeter
+  `debugger_values` → `{"answers": [{"at": "09:48:39", "ok": "yes", "type": "",
+  "text": "3"}]}`; `debugger_set` → `{"done": "the debugger was told to set
+  sum := 42; …"}`; nach `debug_stop` ist `debugger_state` `stopped` mit
+  `allowed_commands: ["run", "step_over", …]`.
+* Kein Lauf wartet ohne Frist (auf Zuruf): `run_live_check.sh` mit
+  `LM_LIVE_TIMEOUT` (900 s) und im Programm `LM_LIMIT_SEC` (600 s) — jede
+  Warteluft bricht dort ab und jede HTTP-Anfrage kappt sich auf die
+  Restzeit (`left_sec()`); `smoke_mcp.sh` curlt mit `-m 20`, `run_e2e.sh` holt
+  seine Sonde mit `stop_pid` spaetstens nach zehn Sekunden per SIGKILL. Beweis:
+  `LM_LIMIT_SEC=3 ./run_live_check.sh` endet nach 4 s mit rc 1 und der Zeile
+  'die Frist des Laufs reichte aus (lauf dauerte 3 s von 3 s)'; gegen einen
+  toten Port endet der Lauf nach 1 s mit rc 2 und einer klaren Meldung.
+* Zwei Fallen sind dokumentiert (LIMITATIONS 24-26): die Elementnamen eines
+  handgeschriebenen `.lpi` (`<Linking><Debugging><DebugInfoType>` und
+  `<Other><CustomOptions>`; falsch geschrieben bedeutet still `auto` und damit
+  eine DWARF-Verweigerung bei jedem Start), `stopped` direkt nach dem Start
+  (Punkt 25), und das Fenster 'Ausfuehrung beendet', das ein von selbst endendes
+  Programm hinterlaesst — sichtbar mit `ide_windows`, wegzuraeumen mit
+  `ide_close_window`.

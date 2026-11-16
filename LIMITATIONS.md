@@ -539,3 +539,36 @@ Auch Exception-Haltepunkte ('bei einer unbehandelten Ausnahme anhalten') fehlen:
 ein öffentlicher Angriffspunkt dafür ist in den IDE-Quellen nicht zu finden
 (`grep` nach `BreakOnException`/`ExceptionBreakpoint` in `ide/*.pas`,
 `ide/*.pp` liefert nichts).
+
+## 24. Ein handgeschriebenes `.lpi` muss die Elemente der IDE benutzen
+
+Autonome Läufe bauen ihr Projekt gern selbst. Zwei Elementnamen sind dabei
+stillen Fehler: Debug-Info gehört in `<Linking><Debugging><DebugInfoType
+Value="dsDwarf3"/>`, eigene Optionen in `<Other><CustomOptions Value="…"/>`.
+Geschrieben als `<Linking><Debug_Info>` und `<OtherOptions><CustomOptions>`
+liest die IDE kommentarlos nicht — das Projekt meldet `debug_info_type:
+"auto"`, und jeder `debug_run` antwortet mit der DWARF-Verweigerung (Punkt 4).
+Geprüft wird das mit `project_options {"action": "get"}`, nicht am Ausbleiben
+eines Fehlers. Die IDE baute beim Speichern ihre eigene Form: `<PathDelim>` und
+`<RequiredPackages>` fehlen hinterher, Unitpfade stehen wieder relativ da.
+
+## 25. `debugger_state` direkt nach `debug_run` darf `stopped` melden
+
+Der Start wird übergeben und nicht abgewartet. Der erste Blick milliseconds
+später sieht den Zustand, der **vor** dem Lauf galt: gemessen zuerst
+`stopped`, dann `running`, dann `paused`. Ein Warteluft, der `stopped` für das
+Ende einer Sitzung hält, bricht zu früh ab und hält das Werkzeug für kaputt —
+obwohl Debugger, Haltepunkt und Programm in Ordnung waren (genau so entstand
+der Eindruck, die IDE fahre sich beim `debug_run` fest). Regel: erst `running`
+sehen, `stopped`/`none` erst danach als Ende werten, und zwischen zwei Blicken
+schlafen. Die IDE-Prüfung (`./run_live_check.sh`) macht das so und hält in
+fünf Sekunden durch.
+
+## 26. Ein Programm, das von selbst endet, hinterlässt ein Fenster
+
+Endet das laufende Programm ohne Haltepunkt, bleibt in der IDE ein Fenster
+'Ausführung beendet' zurück (gemessen als eigener Fenster-Eintrag:
+`0x04e013f3 0 lazarus.Lazarus … Ausführung beendet`). Kein Werkzeug fragt es
+ab, aber `ide_windows` zeigt es und `ide_close_window` räumt es weg. Ein
+autonomer Lauf, der den Debugger ohne Haltepunkt startet, sollte danach auf
+das Fenster sehen — sonst steht es beim nächsten Schritt im Weg.

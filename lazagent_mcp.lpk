@@ -2,7 +2,7 @@
 <CONFIG>
   <Package Version="5">
     <Name Value="lazagent_mcp"/>
-    <Version Value="0.2"/>
+    <Version Value="0.3"/>
     <Author Value="muckl"/>
     <Email Value=""/>
     <APIVersion Value=""/>

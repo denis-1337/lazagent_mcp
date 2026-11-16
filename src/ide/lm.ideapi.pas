@@ -37,6 +37,10 @@ type
       AMinUrgency: TMessageLineUrgency);
   public
     function Available: Boolean;
+    { Ein Projekt muss nicht gespeichert sein, aber eines muss offen sein,
+      sonst sind Name, Einheiten und Suchpfade leer - und die Antwort darf dann
+      nicht nach einem nie gespeicherten Projekt klingen. }
+    function HasActiveProject: Boolean;
     function IdeVersion: string;
     function ActiveProjectName: string;
     function ActiveProjectFile: string;
@@ -109,6 +113,12 @@ type
       Plattendatei hat: jede IDE-eigene Speicherstrasse oeffnet dann einen
       Speichern-unter-Dialog. '' heisst: es geht. }
     function VirtualProjectWorkNote: string;
+    { Ein Haltepunkt in einer Datei, die das offene Projekt nicht baut, feuert
+      nie - der Debugger der IDE findet den Herkunftscode sonst nicht. Das sieht
+      aus wie ein Defekt des Werkzeugs, ist aber die fragwuerdigste Art, wie ein
+      agentischer Lauf stillscheitern kann. '' heisst: die Datei gehoert zum
+      Projekt; sonst der Hinweis, was die IDE stattdessen kennt. }
+    function BreakpointFileNote(const AFileName: string): string;
     { Dasselbe, aber mit den Editoren, die gerade eigene Arbeit halten. }
     function UnsavableWorkNote: string;
     function EditorIndexOfFile(const AFileName: string): Integer; { -1 }
@@ -184,8 +194,13 @@ type
       absolute Pfad. '' wenn nichts eingetragen wurde (fehlerhaft oder schon
       vorhanden). } 
     function AddSearchPath(const APath: string; out AWritten: string): string;
-    function OpenProject(const AFileName: string): string;
-    function CloseProject: string;
+    { ADiscardUnsaved: ein Projekt ohne Plattendatei - meistens das leere
+      Standardprojekt, das die IDE ohne Projekt anlegt - still aufgeben, statt
+      abzusagen. Die IDE fragt dabei nicht, siehe CloseProject in
+      ide/sourcefilemanager.pas. }
+    function OpenProject(const AFileName: string;
+      ADiscardUnsaved: Boolean): string;
+    function CloseProject(ADiscardUnsaved: Boolean): string;
     { Build }
     function IsBuildRunning: Boolean;
     { Titel des modalen Dialogfelds, das die IDE gerade offen hat ('' = keins).
@@ -308,6 +323,11 @@ end;
 function TLMIdeApi.IdeVersion: string;
 begin
   Result := lcl_version + ' (LCL)';
+end;
+
+function TLMIdeApi.HasActiveProject: Boolean;
+begin
+  Result := (LazarusIDE <> nil) and (LazarusIDE.ActiveProject <> nil);
 end;
 
 function TLMIdeApi.ActiveProjectName: string;
@@ -1188,6 +1208,45 @@ begin
     Result := ExpandFileName(projDir + f);
 end;
 
+function TLMIdeApi.BreakpointFileNote(const AFileName: string): string;
+var
+  proj: TLazProject;
+  projDir, want, alt, f, full, names: string;
+  i, shown: Integer;
+begin
+  Result := '';
+  if (LazarusIDE = nil) or (LazarusIDE.ActiveProject = nil) then
+    Exit('no project is open in this IDE: the debugger stops only in code that '
+      + 'a project builds, so a breakpoint here can never fire.');
+  proj := LazarusIDE.ActiveProject;
+  want := ExpandFileName(AFileName);
+  projDir := IncludeTrailingPathDelimiter(ExtractFilePath(proj.ProjectInfoFile));
+  alt := '';
+  names := '';
+  shown := 0;
+  for i := 0 to proj.FileCount - 1 do
+  begin
+    f := proj.Files[i].Filename;
+    full := ResolveInProjectDir(projDir, f);
+    if CompareText(full, want) = 0 then Exit('');
+    if CompareText(ExtractFileName(full), ExtractFileName(want)) = 0 then
+      alt := full;
+    if shown < 6 then
+    begin
+      if names <> '' then names := names + ', ';
+      names := names + f;
+      Inc(shown);
+    end;
+  end;
+  if alt <> '' then
+    Exit('the breakpoint stands at the path as given, but the open project '
+      + 'carries this file as ' + alt + ': the debugger matches the file the '
+      + 'project builds. If the program does not stop there, set the breakpoint '
+      + 'again with that name.');
+  Result := 'the open project does not build this file at all, so the debugger '
+    + 'will not stop in it. What the project carries: ' + names + '.';
+end;
+
 function TLMIdeApi.ActiveProjectFolder: string;
 var
   pf: string;
@@ -1560,25 +1619,40 @@ begin
   end;
 end;
 
-function TLMIdeApi.OpenProject(const AFileName: string): string;
+function TLMIdeApi.OpenProject(const AFileName: string;
+  ADiscardUnsaved: Boolean): string;
+var
+  note: string;
 begin
-  Result := VirtualProjectWorkNote;
-  if Result <> '' then Exit;
   Result := '';
   if not Available then Exit('IDE not available');
   if not FileExists(AFileName) then Exit('file does not exist: ' + AFileName);
+  note := VirtualProjectWorkNote;
+  if note <> '' then
+  begin
+    if not ADiscardUnsaved then Exit(note);
+    { Das Projekt, das hier im Weg steht, hat keine Datei auf der Platte, also
+      gibt es nichts zu speichern und die IDE fragt nicht nach: ihr
+      CloseEditorFile laeuft beim Projektschliessen ohne cfSaveFirst
+      (ide/sourcefilemanager.pas:4422) und verwirft die Puffer, Project1 wird
+      frei gegeben. Was verloren geht, ist nur das leere Standardprojekt. }
+    if LazarusIDE.DoCloseProject <> mrOK then
+      Exit('the unsaved project stayed open, so nothing was changed: ' + note);
+  end;
   if LazarusIDE.DoOpenProjectFile(AFileName,
        [ofQuiet, ofAddToRecent, ofOnlyIfExists]) <> mrOK then
     Result := 'could not open project: ' + AFileName;
 end;
 
-function TLMIdeApi.CloseProject: string;
+function TLMIdeApi.CloseProject(ADiscardUnsaved: Boolean): string;
+var
+  note: string;
 begin
-  Result := VirtualProjectWorkNote;
-  if Result <> '' then Exit;
   Result := '';
   if not Available then Exit('IDE not available');
   if LazarusIDE.ActiveProject = nil then Exit('no project open');
+  note := VirtualProjectWorkNote;
+  if (note <> '') and not ADiscardUnsaved then Exit(note);
   if LazarusIDE.DoCloseProject <> mrOK then
     Result := 'close cancelled (unsaved changes?)';
 end;
