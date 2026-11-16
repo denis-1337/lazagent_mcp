@@ -423,9 +423,11 @@ var
   i, k, j, stacks: Integer;
   o: TJSONObject;
   args: TJSONArray;
+  requested: Boolean;
 begin
   Result := TJSONArray.Create;
   aErr := '';
+  requested := False;
   m := DbgMgr;
   if m = nil then
   begin
@@ -442,7 +444,20 @@ begin
   for k := 0 to stacks - 1 do
   begin
     st := lst.Entries[k];
-    if (st = nil) or (st.Count <= 0) then Continue;
+    if st = nil then Continue;
+    if st.Count <= 0 then
+    begin
+      { Die IDE fuellt den Stapel nur fuer ihre eigenen Fenster. Wer ihn direkt
+        liest, muss ihn beim Debugger anfordern - derselbe Weg, den die IDE
+        selbst geht (components/lazdebuggers/lazdebuggerfp/fpdebugdebugger.pas
+        :813 'UpdateCallstack_DecRef; // This trigger PrepareRange'). }
+      try
+        st.PrepareRange(0, 24);
+        requested := True;
+      except
+      end;
+    end;
+    if st.Count <= 0 then Continue;
     for i := 0 to st.Count - 1 do
     begin
       e := st.Entries[i];
@@ -466,7 +481,11 @@ begin
   end;
   if Result.Count = 0 then
   begin
-    if m.State in [dsPause, dsInternalPause, dsStop] then
+    if requested and (m.State in [dsPause, dsInternalPause, dsStop]) then
+      aErr := 'the frames were asked of the debugger just now; they arrive in '
+        + 'its own time, so call debugger_frames once more. debugger_state '
+        + 'already names the line the program stands on (''execution_point_line'').'
+    else if m.State in [dsPause, dsInternalPause, dsStop] then
       aErr := 'the stack of this stop is not with the IDE yet: it asks its '
         + 'debugger thread for the frames in its own time, and the answer comes '
         + 'a moment later - ask again. debugger_state already names the line the '

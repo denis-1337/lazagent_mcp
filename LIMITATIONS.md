@@ -526,19 +526,29 @@ Programm ohne Debug-Informationen trotzdem übergabefähig wirkt, ist damit nich
 geklärt.
 
 
-## 21. Der Callstack eines Halts kann eine Spur später kommen
+## 21. Der Callstack eines Halts kommt in seiner eigenen Zeit
 
-Gleich nach einem Halt kann `debugger_frames` leer bleiben, obwohl
-`debugger_state` schon `paused` meldet: die IDE holt die Rahmen bei ihrem
-Debugger-Thread in deren eigenem Tempo. Seit der Korrektur lügt die Antwort
-nicht ('the call stack is empty: the program does not stand still.' war falsch)
-sondern sagt: 'the stack of this stop is not with the IDE yet: it asks its
-debugger thread for the frames in its own time, and the answer comes a moment
-later - ask again.' Nachgemessen um 05:50:57: erster Blick leer, zweiter Blick
-fünf Rahmen inklusive `AddUp(1, 10, '')`.
+Gleich nach einem Halt kann `debugger_frames` leer sein: die IDE holt sich die
+Rahmen von ihrem Debugger-Thread, und zwar nur fuer ihre eigenen Fenster. Das
+Paket fragt deshalb selbst nach — `st.PrepareRange(0, 24)` auf dem Stapel des
+Fadens, genau der Ausloeser, den die IDE intern benutzt
+(`components/lazdebuggers/lazdebuggerfp/fpdebugdebugger.pas:813`
+`UpdateCallstack_DecRef;  // This trigger PrepareRange`) — und sagt dann offen:
+'the frames were asked of the debugger just now; they arrive in its own time, so
+call debugger_frames once more. debugger_state already names the line the
+program stands on ('execution_point_line').'
 
-Regel für Agenten: nach `debug_run` erst `debugger_state` fragen, dann
-`debugger_frames`, und wenn die Rahmen fehlen, noch einmal.
+Gemessen laeuft der Regelfall ohne zweiten Aufruf durch: die IDE-Pruefung meldet
+'Rahmen nach 1 Versuch(en): ["AddUp(1, 10, '')", "$main", "FPC_SysEntry+12", …]'
+und haelt die Rahmen als Pruefpunkt ('debugger_frames zeigt AddUp im obersten
+Rahmen'); die Pruefung wiederholt den Aufruf bis dreimal mit einer halben Sekunde
+Abstand, weil der zweite Fall vorkommt. Auf dem Hauptthread schlafen kann das
+Paket nicht: der Debugger-Thread braucht ihn (Punkt 2).
+
+Wer nicht warten will, liest den Haltpunkt direkt: `debugger_state` nennt
+`execution_point_file` und `execution_point_line`, und `debugger_events` zeigt
+den Weg des Zustands.
+
 
 ## 22. Ein vom Debugger gestartetes Programm erbt den MCP-Port
 

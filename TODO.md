@@ -15,13 +15,16 @@ werden koennte.
    (`TRegisterDisplayValue.AddFormats`, `ValueObjFormat[rdhfHexadecimal]`) —
    Punkt 18.
 
-2. **Callstack eines Halts zuverlaessig liefern.** Gleich nach `debug_run` kann
-   `debugger_frames` leer sein (Punkt 21). Ansatze: (a) beim
-   Zustands-Abo (`TDbgWatcher.StateChanged` in `src/ide/lm.dbg.pas`) den
-   Callstack-Abruf der IDE anstossen, sobald `dsPause` erreicht ist; (b)
-   zweistufig wie bei `debugger_evaluate` — Anfrage annehmen, Rahmen bei
-   `debugger_frames` nachreichen. Auf dem Hauptthread schlafen geht nicht: der
-   Debugger-Thread braucht ihn.
+2. **Rahmen-Anzeige nach einem Halt beschleunigen.** Der Stapel wird jetzt selbst
+    beim Debugger angefragt (`st.PrepareRange(0, 24)` in `DbgFrameArray`,
+    src/ide/lm.dbg.pas) und die Antwort sagt, dass ein zweiter Blick reicht
+    (Punkt 21, gemessen: Regelfall nach einem Versuch). Offen ist, die Rahmen
+    schon beim Uebergang in `dsPause` vorzubereiten: im Zustands-Abo
+    (`TDbgWatcher.StateChanged` in `src/ide/lm.dbg.pas`) den Abruf anstossen —
+    der Laeuft in einem fremden Thread, deshalb ist Vorsicht noetig (die IDE
+    assertet an mehreren Stellen den Hauptthread,
+    fpdebugdebugger.pas:820). Auf dem Hauptthread schlafen geht nicht.
+
 3. **Programm-Konsole nur mit einem Debugger, der sie baut.** Der eingebaute
    Dwarf-Debugger erzeugt kein Pseudo-Terminal
    (`TDebuggerIntf.GetPseudoTerminal` gibt `nil` zurueck,

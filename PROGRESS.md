@@ -842,3 +842,41 @@ geht in `serverInfo.version` ein, gemessen `"version" : "0.5"` beim `initialize`
 Stand am Ende der Runde: 29 Pruefungen gegen die laufen IDE, alle `ok`, rc 0
 (`/tmp/lm_live20.log`), `Tests 70 0 0`, beide Compilienachweise OK,
 `git describe --tags` nach diesem Commit auf `v0.5`.
+
+## Rahmen anfordern statt warten (2026-11-16)
+
+Der Callstack eines frischen Halts war bisher Glueck: die IDE holt Rahmen nur
+fuer ihre eigenen Fenster, und `debugger_frames` konnte im ersten Blick leer
+antworten (LIMITATIONS Punkt 21). Das Paket fordert die Rahmen jetzt selbst an.
+
+Weg: in `DbgFrameArray` (src/ide/lm.dbg.pas) wird ein Stapel mit `Count <= 0`
+per `st.PrepareRange(0, 24)` beim Debugger angefordert — derselbe Ausloeser, den
+die IDE intern benutzt (`components/lazdebuggers/lazdebuggerfp/fpdebugdebugger.pas:813`
+`UpdateCallstack_DecRef;  // This trigger PrepareRange`, die auskommentierte IDE-Zeile
+`// FCallstack.PrepareRange(0, Min(CList.Count, 10));` ebd.:796). Oeffentlich sind
+`PrepareRange`, `Count`, `CurrentIndex` und `Entries[]` an `TCallStackBase`
+(`components/debuggerintf/dbgintfdebuggerbase.pp:902-921`). Bleibt der Stapel leer,
+heisst die Antwort jetzt: 'the frames were asked of the debugger just now; they
+arrive in its own time, so call debugger_frames once more. debugger_state already
+names the line the program stands on ('execution_point_line').'
+
+Absichtlich nicht gebaut: das Anstossen im Zustands-Abo (`TDbgWatcher.StateChanged`).
+Das Laeuft in einem fremden Thread, und die IDE assertet an mehreren Stellen den
+Hauptthread (`fpdebugdebugger.pas:820 assert(system.ThreadID = classes.MainThreadID…)`);
+ein Fehlgriff dort faehrt die IDE fest, und der Preis waehrend der Entwicklung war
+bereits hoch genug.
+
+Messung nach dem Neubau (dbg35, install rc 0, 0 Errors/Fatals, Port nach 11 s):
+die IDE-Pruefung meldet 'Rahmen nach 1 Versuch(en): ["AddUp(1, 10, '')", "$main",
+"FPC_SysEntry+12", "SI_PRC_$$__FPC_PROC_START+72", …]' und laeuft voll durch —
+`timeout 400 ./run_live_check.sh` → rc 0, 29 Pruefpunkte ('OK: die Pruefungen gegen
+die laufende IDE sind erfuellt'), dazu 'Konsole sagt: the debugger behind this IDE
+sets the program no console to read: …'.
+
+Fallstricke dieser Runde: ein python-Patch setzte `elif` in Pascal
+(`lm.dbg.pas(488,5) Fatal: Syntax error, ";" expected but "identifier ELIF" found`)
+— Pascal schreibt `else if`; und ein ausgegliederter print in der Pruefung kam vor
+seiner Variable zu stehen (`UnboundLocalError: cannot access local variable 'names'`),
+wodurch die IDE-Pruefung mit rc 1 abbrach, obwohl die IDE einwandfrei geantwortet
+hatte. Beide Male war die Meldung des Prueflaufs genauer als jede Vermutung ueber
+die IDE.

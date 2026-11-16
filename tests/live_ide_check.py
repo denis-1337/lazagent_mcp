@@ -402,11 +402,20 @@ def main():
         shutil.rmtree(WORK, ignore_errors=True)
         return 1
 
-    o, err = m.call('debugger_frames')
-    frames = o.get('frames', []) if isinstance(o, dict) else []
+    frames, sagtext = [], ''
+    for versuch in range(3):
+        o, err = m.call('debugger_frames')
+        frames = o.get('frames', []) if isinstance(o, dict) else []
+        sagtext = err or (o.get('note', '') if isinstance(o, dict) else str(o))
+        if any('AddUp' in f.get('function', '') for f in frames):
+            break
+        time.sleep(0.4)
     names = [f.get('function', '') for f in frames]
+    print(stamp(), '  Rahmen nach %d Versuch(en): %s'
+          % (versuch + 1, (str(names)[:80] if names else str(sagtext)[:80])))
     check('debugger_frames zeigt AddUp im obersten Rahmen',
-          any('AddUp' in n for n in names), str(names)[:200])
+          any('AddUp' in n for n in names),
+          str(names)[:200] if names else str(sagtext)[:200])
 
     o, err = m.call('debugger_registers')
     regs = o.get('registers', []) if isinstance(o, dict) else []

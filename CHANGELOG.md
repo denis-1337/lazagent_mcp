@@ -4,6 +4,16 @@ Die Nummern folgen dem Paket in `lazagent_mcp.lpk`. Jeder Stand ist auf diesem
 Rechner geprueft (Lazarus 4.8.0, FPC 3.2.2, Linux x86_64); Messungen und
 Beweisschritte stehen in `PROGRESS.md`, geprüfte Grenzen in `LIMITATIONS.md`.
 
+## 0.6 — 2026-11-16
+
+### Rahmen anfordern statt abwarten
+- `debugger_frames` fragt den Stapel jetzt selbst beim Debugger ab
+  (`st.PrepareRange(0, 24)`), wenn die Liste der IDE leer ist, und sagt offen,
+  dass ein zweiter Blick reicht — statt nur auf die IDE zu verweisen.
+- Die IDE-Pruefung zaehlt die Versuche und meldet sie ('Rahmen nach 1
+  Versuch(en): …'); sie wiederholt bis dreimal.
+- `LIMITATIONS.md` Punkt 21 neu gefasst, `TODO.md` Punkt 2 verkleinert.
+
 ## 0.5 — 2026-11-16
 
 Register mit Format, Programmliste aus `/proc`, und die Wahrheit ueber
