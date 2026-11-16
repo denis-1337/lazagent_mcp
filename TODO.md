@@ -125,3 +125,108 @@ werden koennte.
     damit ein aelteres IDE-Binaer nicht im Regen steht. Offen bleibt nur noch,
     die Schluessel auch in den **Werkzeugtexten** zu nennen, damit ein Agent sie
     nicht aus `TOOLS.md` holen muss.
+
+## Befunde aus der Uebungspraxis am 2026-11-16 (Projekt lmbudget)
+
+Diese Punkte sind bei der Praxis-Uebung aufgefallen ("kleines Programm bauen und
+die Funktionalitaet in der Praxis testen"): GUI-Projekt
+/home/muckl/mcp_praxis/lmbudget, gebaut und gehalten bei ubudget.pas:57, gemessen
+zwischen 17:55 und 19:05 mit dem Paket 0.11.
+
+17. **Leere Antwortzeile bei der Serienauswertung (offener Fehler).**
+    `debugger_evaluate {"expressions": […]}` fragt die Ausdroecke einzeln mit
+    Pause ab (`TEvalSpreadThread`, src/ide/lm.dbg.pas), damit der eingebaute
+    Debugger sie der Reihe nach beantwortet. Seitdem erscheint pro Ausdruck
+    **zusaetzlich** eine Zeile `"ok": "no"` mit leerem Text, direkt vor der
+    echten Antwort: gemessen 19:00:53 `v` zuerst `no`/leer, dann `yes`/120;
+    19:00:54 `sum` ebenso. Die leeren Meldungen des Debuggers faengt die
+    Vorpruefung in `TEvalSink.Res` ab (`FGhostAnswers`, Anstieg in
+    `skipped_empty_answers`) — der Zaehler blieb aber 0, die Zeile kommt also von
+    anderswo. Der Schreiber ist `TEvalSpreadThread.AskOne`: sie laeuft in den
+    Zweig fuer eine Absage, obwohl `DbgEvaluateStart` ablehnende Gruende setzt.
+    Die drei Zweig-Protokolle von `DbgEvaluateStart` (kein Manager, Zustand
+    erlaubt keine Auswertung, `m.Evaluate` sagt nein) sind im Binaer enthalten
+    (`strings` nachgewiesen), aber **keines** erschien im Protokoll. Stand:
+    AskOne protokolliert jetzt bei jeder Frage Ausdruck, Rueckgabe und Grund
+    (`lm.dbg: die Auswertung <x> brachte die Antwort […] und den Grund […]`) —
+    der naechste Lauf zeigt, ob die Funktion wirklich leer zurueckkommt oder die
+    Bedingung im Code das Problem ist. Verdaechtig: die Kette
+    `if DbgEvaluateStart(FCurrent, refused) = '' then` (Ergebnis eines
+    Funktionsaufrufs mit `out`-Parameter direkt mit '' vergleichen); dieselbe
+    Kette steht auch in src/ide/lm.ideapi.pas:792 (`if EditorSetText(…) <> ''`)
+    und an vier weiteren Stellen (grep: `if Funktion(…) = ''`). Angriffspunkt:
+    Rueckgabe erst in eine lokale Variable, dann pruefen, und eine
+    `check_sources.sh`-Regel gegen Vergleiche eines Funktionsaufrufs mit '' in
+    der Bedingung.
+
+18. **Haltepunkt auf einer Zeile ohne Code erklaert sich nicht.** Ein Haltepunkt
+    auf der Programmdeklaration (lmcheck.lpr Zeile 13) wird als gesetzt
+    bestaetigt, das Programm laeuft frei durch, `debugger_state` sagt `idle`
+    oder `running`, und nichts weist darauf hin, dass die Zeile keinen Code
+    traegt. LIMITATIONS Punkt 33 beschreibt es. Angriffspunkt:
+    `debug_breakpoint` (src/ide/lm.tools.code.pas / lm.ideapi.pas) kennt den
+    Text der Datei schon (`SourceTextForScan`) und die Gliederung
+    (`PascalOutline`, src/core/lm.textscan.pas) — eine Warnung 'diese Zeile
+    haelt keinen Code, der Haltepunkt kann nicht erreicht werden' ist billig und
+    ohne Debugger moeglich.
+
+19. **Unbelegte lokale Werte sehen aus wie Messwerte.** Am Funktionsanfang
+    (Haltepunkt auf der `begin`-Zeile) lieferte `debugger_locals`
+    `sum 2.39014344996191E-315`, `i 29632`, `v …E-315` — Rohe Speicherinhalte,
+    nachdem der Typ mitgegeben wird (`"type": "Double"`), aber ohne Markierung.
+    Die IDE zeigt an derselben Stelle einen Platzhalter im Lokal-Fenster (Screenshot
+    2026-11-16 18:07); der Text ist in den IDE-Quellen, in den .po-Dateien und im
+    Binaer nicht zu finden (`grep`/`strings` ohne Treffer), also ueber die
+    Anzeige-Kodierung des Lokal-Fensters suchen, nicht ueber die meldung.
+    Angriffspunkt: `TLocalsValue`/`TWatchResultData`
+    (ide/packages/idedebugger/idedebuggerbase.pas:244,
+    idedebuggerwatchresult.pas) — vermutlich entscheidet `ValueKind`
+    (`TWatchResultDataKind`) ueber 'noch keinen Wert'; die eigene Antwort koennte
+    `"reported_by_debugger"` auch fuer 'kein Wert' setzen statt den Rohspeicher
+    als Zahl zu zeigen.
+
+20. **Ausdrucks-Antworten sind ueber die Reihenfolge zugeordnet.** Der Debugger
+    schickt seine Antwort ohne die Frage, deshalb wird die aelteste offene Frage
+    aus `EvalAsked` abgeholt (`TEvalSink.Res`). Haelt der Debugger die Reihenfolge
+    nicht, gehort ein Wert zum falschen Ausdruck. Angriffspunkt: die
+    Rueckrufs-Signatur `procedure Res(Sender: TObject; ASuccess: Boolean;
+    ResultText: String; ResultDBGType: TDBGType)` — der `Sender` konnte das Objekt
+    sein, das den Ausdruck kennt; nachsehen, welche Klasse der Debugger dort
+    schickt (in `TWatchResultData`-Naehe, ide/packages/idedebugger/).
+
+21. **Nach einem IDE-Neustart ist der Debugger-Knopf zu, bis gebaut wurde.**
+    `debug_run` wurde abgewiesen, weil `ecRunWithDebugging` in der frischen
+    Sitzung nicht freigeschaltet war; die Antwort nennt jetzt den Grund und
+    `build_project` als Ausweg (`CommandRefusal`, src/ide/lm.ideapi.pas:1740).
+    Eine bequemere Form: `debug_run` koennte das Bauen selbst einreihen und in
+    der Antwort sagen, dass es erst gebaut hat — Entscheidung offen, weil ein
+    ungewollter Bau Zeit kostet und Grenzen ueberschreiten kann.
+
+22. **Ein fremder MCP-Klient haelt an einer toten Sitzung fest.** Nach einem
+    IDE-Neustart antwortete der in pi eingebaute Klient jeden Aufruf mit
+    `MCP HTTP request failed with status 400: {"error":{"code":-32602,"message":
+    "unknown or missing session: send the Mcp-Session-Id header that initialize
+    answered"}}`. Das ist richtig so (der Server erfindet keine Sitzung), aber ein
+    Klient ohne erneuten Handshake bleibt stumm. Angriffspunkt: nichts am Server
+    zu aendern — der Befund gehoert in die Doku (IDE_INTEGRATION.md) als Hinweis,
+    dass ein Klient nach einem IDE-Neustart `initialize` erneut senden muss.
+
+23. **Ein Zugrifffehler in `debug_breakpoint`, einmal, nicht wieder bekomen.**
+    Gleich nach der IDE-Pruefung (die ihr Hilflaufprojekt schliesst) meldete
+    `debug_breakpoint {"action":"set", …}`:
+    `tool debug_breakpoint failed: main-thread action failed: EAccessViolat…`
+    (der Rest der Meldung ist nicht aufgeschrieben). Beim direkten Nachschlag
+    kurz darauf antwortete dasselbe Werkzeug sauber: "breakpoint at
+    /home/muckl/mcp_praxis/lmbudget/ubudget.pas:57 set, but: no project is open
+    in this IDE …". Drei Nachbauten brachten den Fehler nicht: Projekt oeffnen,
+    Haltepunkt setzen, schliessen, dreimal setzen (zwei Durchlaeufe); Projekt
+    oeffnen, Haltepunkt setzen, Projektmapde loeschen, danach setzen; Projekt
+    schliessen, `build_project` (antwortet ehrlich `build_result: "no project
+    open"`), danach setzen. Stand: der Hauptthread-Helfer meldet solche
+    Fehlermeldungen (`src/ide/lm.maintread.pas:413`
+    `raise EMainThreadCall.Create('main-thread action failed: ' + err)`), das
+    Paketprotokoll unter `~/.lazarus/lazagent_mcp/server.log` traegt die Zeile.
+    Naechster Schritt, falls es wieder auftritt: die Stelle in
+    `debug_breakpoint` (src/ide/lm.tools.code.pas) nach dem Schliessen eines
+    Projekts prüfen — verdaechtig ist der Blick auf die Projektdateien, nachdem
+    die IDE ihr Projekt freigegeben hat.

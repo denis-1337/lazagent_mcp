@@ -139,7 +139,27 @@ for p2 in sorted(root.rglob('*.pas')):
             line = t2[:m.end() + u.start()].count('\n') + 1
             bad.append('%s:%d: %s wird nach DoCloseEditorFile noch benutzt - die '
                        'IDE hat es da schon freigegeben' % (p2, line, var))
+# 6) ein Funktionsergebnis in der Bedingung mit dem leeren Text vergleichen, wenn
+#    die Funktion einen out-Parameter hat. Gemessen 2026-11-16 im IDE-Binaer:
+#    "if DbgEvaluateStart(FCurrent, refused) = '' then" lief in den Absage-Zweig,
+#    obwohl der Aufruf "asked; ..." zurueckgab (Protokoll 19:00:53 gegen 19:11:55).
+#    Vier Nachbauten (Programmfunktion, Methode mit out-Parameter, Thread-Methode,
+#    eigene Unit mit Interface-Deklaration; je -O-, -O1, -O2, -OoREGVAR) zeigen es
+#    nicht, der Ausloeser ist unbekannt - die Regel bleibt als Schutz.
+for p3 in sorted(root.rglob("*.pas")):
+    t3 = p3.read_text(encoding="utf-8", errors="replace")
+    names = set()
+    for m in re.finditer(r"function\s+([A-Za-z_][A-Za-z_0-9]*)\s*\([^)]*\bout\b[^)]*\)\s*:\s*(?:string|ansistring)",
+                         t3, re.I):
+        names.add(m.group(1))
+    for name in sorted(names):
+        for m in re.finditer(r"\b(?:if|while|until)\b[^\n]*\b" + re.escape(name)
+                             + r"\s*\([^\n]*\)\s*(?:=|<>)\s*\x27\x27", t3):
+            line = t3[:m.start()].count("\n") + 1
+            bad.append("%s:%d: %s hat einen out-Parameter; sein Ergebnis nicht in "
+                       "der Bedingung mit dem leeren Text vergleichen - erst in "
+                       "eine lokale Variable, dann pruefen" % (p3, line, name))
 for b in bad:
-    print('FEHLER (stille Quelle):', b)
+    print("FEHLER (stille Quelle):", b)
 sys.exit(1 if bad else 0)
 PY

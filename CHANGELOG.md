@@ -4,6 +4,49 @@ Die Nummern folgen dem Paket in `lazagent_mcp.lpk`. Jeder Stand ist auf diesem
 Rechner geprueft (Lazarus 4.8.0, FPC 3.2.2, Linux x86_64); Messungen und
 Beweisschritte stehen in `PROGRESS.md`, geprüfte Grenzen in `LIMITATIONS.md`.
 
+## 0.11 — 2026-11-16
+
+### Praxis mit einem eigenen Projekt: Auswertungen, Rahmen, Zustands texte
+- Uebungsauftrag: "kleines Programm bauen und die Funktionalitaet in der Praxis
+    testen". Ergebnis ist ein GUI-Projekt aus fuenf Dateien
+    (`/home/muckl/mcp_praxis/lmbudget`: `lmbudget.lpr`, `lmbudget.lpi`,
+    `ubudget.pas`, `umain.pas`, `umain.lfm`), gebaut ueber `build_project`
+    (0 Fehler, anfaenglich zwei `DecimalSeparator`-Warnungen, ueber `edit_file`
+    behoben), gehalten bei `ubudget.pas:57` durch einen Klick auf den Knopf
+    `Auswerten` (`xdotool` fensterbezogen), gelesen ueber `debugger_frames`,
+    `debugger_locals`, `debugger_registers`, `debugger_evaluate`,
+    `debugger_values`.
+- `debugger_evaluate` nimmt jetzt auch `expressions` (Liste). Die Ausdruecke
+    werden einzeln abgefragt und mit 1,2 s Abstand gestellt
+    (`DbgEvaluateSpread`, `TEvalSpreadThread`), weil der eingebaute Debugger nur
+    eine Auswertung auf einmal beantwortet ( LIMITATIONS Punkt 34, gemessen: vier
+    Fragen in einem Zug — drei Antworten verloren).
+- Die Antworten bei `debugger_values` tragen den Ausdruck (`asked`) und die
+    Startnummer des Programms (`run`); der Ring-puffer ist auf sechs Felder
+    umgestellt, der Text bleibt zuletzt, damit ein Text mit `|` ganz bleibt. Das
+    Merkblatt (`run`, `skipped_empty_answers`) steht oben an der Antwort und
+    nicht mehr als letzte Zeile im `values[]`-Ring — die IDE-Pruefung zahlte die
+    Merkblaetter sonst als Antworten und verlor damit drei Pruefungen.
+- Ein einzelner Zugrifffehler in `debug_breakpoint` unmittelbar nach der
+    IDE-Pruefung ist in `TODO.md` Punkt 23 aufgeschrieben; drei Nachbauten
+    brachte ihn nicht hervor.
+- `debugger_locals` nennt den Typ (`type`) und markiert Zeilen, die der Debugger
+    selbst ablehnt (`reported_by_debugger: error`); die Antwort warnt, dass
+    Werte, die das Programm noch nicht geschrieben hat, Rohe Speicherinhalte sind.
+- `debugger_state` unterscheidet ein laufendes Programm von einem Halt: der Text
+    "the program stands still …" hing bisher auch an `running`.
+- `debug_run` sagt eine unmoegliche Aktion **sofort** ab, statt sie einzureihen
+    und die Absage spaeter im Notizfeld zu verstecken (`CommandRefusal`,
+    `src/ide/lm.ideapi.pas:1740`; gemessen nach einem IDE-Neustart, als der
+    Debugger-Knopf erst nach einem Bau freigeht).
+- Neue Schutzregel im Quellen-Pruefer: Regel 6 in `check_sources.sh` meldet den
+    Vergleich eines Funktionsergebnisses mit dem leeren Text in einer Bedingung,
+    wenn die Funktion einen `out`-Parameter hat ( LIMITATIONS Punkt 35).
+- Aufgeschrieben, was in der Praxis offen bleibt: `TODO.md` Punkte 17 bis 22
+    (leere Antwortzeile bei der Serienauswertung, Haltepunkt auf Code-Zeile,
+    unbelegte Lokalwerte, Reihenfolge der Ausdrucks-Antworten, Debugger-Knopf nach
+    Neustart, fremder Klient mit toter Sitzung).
+
 ## 0.10 — 2026-11-16
 
 ### Antwortschluessel und der Sockel, der nicht vererbt wird

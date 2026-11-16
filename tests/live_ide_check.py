@@ -162,7 +162,10 @@ def value_list(o):
     for key in ('values', 'answers'):
         v = o.get(key)
         if isinstance(v, list) and v:
-            return v
+            # Nur echte Antworten: das Merkblatt (run, note) haelt kein 'at'.
+            rows = [x for x in v if isinstance(x, dict) and 'at' in x]
+            if rows:
+                return rows
     return []
 
 
@@ -369,11 +372,21 @@ def main():
                 vals[it['name']] = it['value']
     check('debugger_locals nennt sum mit einem Wert',
           'sum' in vals, json.dumps(locals_)[:200])
+    check('debugger_locals nennt den Typ, den der Debugger kennt',
+          isinstance(locals_, list) and any('type' in it for it in locals_
+                                            if isinstance(it, dict)),
+          json.dumps(locals_[:3])[:200] if isinstance(locals_, list) else str(o)[:160])
+
+    o, err = m.call('debugger_evaluate', {})
+    check('ein leerer debugger_evaluate wird mit einem Rat abgewiesen',
+          (not accepted(o, err)) and 'say what to work out' in (err or str(o)),
+          (err or o or '')[:160])
 
     o, err = m.call('debugger_evaluate', {'expression': 'a+b'})
     check('debugger_evaluate nimmt einen Ausdruck an', accepted(o, err),
           (err or o or ''))
     got = ''
+    last_row = {}
     for _ in range(20):
         if out_of_time():
             break
@@ -383,10 +396,17 @@ def main():
             last = got_list[-1]
             if last.get('ok'):
                 got = last.get('text', '')
+                last_row = last
                 break
         time.sleep(0.5)
     check('debugger_values bringt 11 zurueck (a=1, b=10)', got == '11',
           'bekommen: %r' % got)
+    check('die Antwort nennt den Ausdruck, den sie beantwortet',
+          last_row.get('asked') == 'a+b' and ('run' in o or 'run' in last_row),
+          json.dumps(last_row)[:200])
+    check('die Antwort sagt, welcher Programmstart sie antwortete',
+          isinstance(o.get('run'), int) or isinstance(last_row.get('run'), int),
+          json.dumps(o)[:220] if isinstance(o, dict) else str(o)[:160])
 
     o, err = m.call('debugger_set', {'expression': 'sum', 'value': '42'})
     check('debugger_set setzt sum auf 42', accepted(o, err), (err or o or ''))

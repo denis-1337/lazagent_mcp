@@ -67,7 +67,11 @@ function DbgThreadsArray(out aErr: string): TJSONArray;
 { Ein Ausdruck wird angefragt und kommt spaeter zurück: DbgEvaluateStart sagt,
   dass die Frage gestellt ist, DbgEvalValuesArray holt die Antworten ab. }
 function DbgEvaluateStart(const aExpr: string; out aErr: string): string;
-function DbgEvalValuesArray: TJSONArray;
+function DbgEvalValuesArray(out aNote: string; out aRun: Integer;
+  out aSkipped: Integer): TJSONArray;
+{ Mehrere Ausdroecke, aber einer nach dem anderen: der eingebaute Debugger
+  beantwortet immer nur eine Auswertung auf einmal. } 
+function DbgEvaluateSpread(aExprs: TStrings; out aErr: string): string;
 function DbgModifyValue(const aExpr, aValue: string; out aErr: string): string;
 { Die Zustandswechsel, die der Debugger meldete, und die Konsole des Programms. }
 { Haelt die Meldungen des Debuggers fest: dieser Aufruf meldet ihn an, ab dort
@@ -99,9 +103,9 @@ uses
   LazConf, IDEIntf, LazIDEIntf, LazDebuggerIntfBaseTypes, LazDebuggerIntf,
   DbgIntfDebuggerBase,
   DbgIntfMiscClasses, DbgIntfPseudoTerminal, BaseDebugManager,
-  Debugger, IDEDebuggerBase,
+  Debugger, IDEDebuggerBase, IdeDebuggerWatchResult,
   {$ENDIF}
-  lm.ideapi;
+  lm.ideapi, lm.maintread, lm.log;
 
 {$IFDEF LM_HAS_IDEPROJECT}
 
@@ -385,7 +389,12 @@ begin
     Exit;
   end;
   AddExecutionPoint(aOut);
-  aOut.Add('note', 'the program stands still: debugger_frames now carries data.');
+  if m.State = dsRun then
+    aOut.Add('note', 'the program runs free: it stands still only where a '
+      + 'breakpoint, a step or debug_pause holds it, and until then there are no '
+      + 'frames, no locals and no values to read.')
+  else
+    aOut.Add('note', 'the program stands still: debugger_frames now carries data.');
   Result := True;
 end;
 
@@ -811,6 +820,7 @@ var
   ll: TLocalsList;
   ent: TDbgEntityValuesList;
   lv: TLocalsValue;
+  rd: TWatchResultData;
   o: TJSONObject;
   i: Integer;
 begin
@@ -883,6 +893,14 @@ begin
     lv := TLocalsValue(ent.Entries[i]);
     o := TJSONObject.Create;
     o.Add('name', lv.Name);
+    rd := lv.ResultData;
+    if rd <> nil then
+    begin
+      if rd.TypeName <> '' then
+        o.Add('type', rd.TypeName);
+      if rd is TWatchResultDataError then
+        o.Add('reported_by_debugger', 'error');
+    end;
     o.Add('value', lv.Value);
     Result.Add(o);
   end;
@@ -903,7 +921,12 @@ begin
       + 'names a function declares are only handed to the IDE''s own watch '
       + 'windows, so name them and ask debugger_evaluate')
   else
-    o.Add('note', 'these are the values the IDE itself shows for this frame');
+    o.Add('note', 'these are the values the IDE itself shows for this frame. A '
+      + 'variable the program has not written yet shows whatever memory holds - '
+      + 'the line of the frame says whether the assignment ran. `type` is the '
+      + 'type the debugger knows, `reported_by_debugger: error` marks a row the '
+      + 'debugger itself refuses, and a blank value means the debugger sent no '
+      + 'text for that name.');
   Result.Add(o);
 end;
 
@@ -1140,6 +1163,21 @@ type
 var
   FEvalSink: TEvalSink = nil;
   FEvalAnswers: TStrings = nil;
+  { Was gefragt wurde, in der Reihenfolge der Fragen: der Debugger schickt seine
+    Antwort ohne die Frage zurueck, also wird sie hier nachgetragen. }
+  FEvalAsked: TStrings = nil;
+  { Zaehlt die leeren Nichterfolgsmeldungen, die der Debugger zu jeder Frage
+    mitschickt: sie werden uebergangen und in der Antwort erwaehnt. }
+  FGhostAnswers: Integer = 0;
+  { Zaehlt die Anfange neuer Programme: die Antworten im Ring gehoeren sonst
+    verschiedenen Sitzungen und sind nicht mehr zuzuordnen. }
+  FRunTag: Integer = 0;
+
+function EvalAsked: TStrings;
+begin
+  if FEvalAsked = nil then FEvalAsked := TStringList.Create;
+  Result := FEvalAsked;
+end;
 
 function EvalSink: TEvalSink;
 begin
@@ -1156,10 +1194,31 @@ end;
 procedure TEvalSink.Res(Sender: TObject; ASuccess: Boolean; ResultText: String;
   ResultDBGType: TDBGType);
 var
-  s: string;
+  s, asked: string;
 begin
+  { Die Antwort kommt ohne die Frage: die aelteste offene Frage ist die Zuordnung,
+    die Auswertungen der IDE laufen der Reihe nach durch. }
   s := FormatDateTime('hh:nn:ss', Now) + '|';
   if ASuccess then s += 'yes' else s += 'no';
+  if (not ASuccess) and (ResultText = '') then
+  begin
+    { Der eingebaute Debugger meldet zu jeder Frage zunaechst eine leere
+      Nichterfolgsmeldung und danach die echte Antwort: gemessen am 2026-11-16 um
+      18:41 brachte jede der fuenf Fragen so eine leere Zeile und ihre Antwort.
+      Eine leere Zeile ist kein Bescheid, also bleibt sie weg - die offene Frage
+      steht sonst als Absage da, die der Debugger nie gegeben hat. } 
+    Inc(FGhostAnswers);
+    LogLn(llInfo, 'lm.dbg: the debugger sent an answer with no text and no '
+      + 'success - it is left out of the answers');
+    Exit;
+  end;
+  if EvalAsked.Count > 0 then
+  begin
+    asked := EvalAsked[0];
+    EvalAsked.Delete(0);
+  end;
+  s += '|' + asked;
+  s += '|' + IntToStr(FRunTag);
   s += '|';
   if ResultDBGType <> nil then s += ResultDBGType.TypeName;
   s += '|';
@@ -1179,19 +1238,31 @@ begin
   m := DbgMgr;
   if m = nil then
   begin
+    LogLn(llWarn, 'lm.dbg: no debugger manager, the question ' + aExpr +
+      ' cannot be asked');
     aErr := 'this IDE carries no debugger manager';
     Exit;
   end;
   if not (dcEvaluate in m.Commands) then
   begin
+    LogLn(llWarn, 'lm.dbg: the debugger in state ' + StateName(m.State) +
+      ' does not allow the evaluation of ' + aExpr);
     aErr := 'this debugger cannot evaluate expressions in its current state '
       + '(state: ' + StateName(m.State) + ') - debugger_state lists what it '
       + 'does allow right now';
     Exit;
   end;
+  EvalAsked.Add(aExpr);
+  while EvalAsked.Count > 40 do
+    EvalAsked.Delete(0);
   ok := m.Evaluate(aExpr, @EvalSink.Res);
   if not ok then
   begin
+    LogLn(llWarn, 'lm.dbg: the debugger said no to ' + aExpr + ' in state ' +
+      StateName(m.State));
+    { Keine Frage, keine Antwort: die eben eingereihte Frage faellt wieder raus. }
+    if (EvalAsked.Count > 0) and (EvalAsked[EvalAsked.Count - 1] = aExpr) then
+      EvalAsked.Delete(EvalAsked.Count - 1);
     aErr := 'the debugger refused "' + aExpr + '": it is not a name it knows in '
       + 'the frame where the program stands, or the debugger does not answer '
       + 'this kind of question';
@@ -1201,30 +1272,66 @@ begin
     + 'here yet - debugger_values shows it a moment later';
 end;
 
-function DbgEvalValuesArray: TJSONArray;
+function DbgEvalValuesArray(out aNote: string; out aRun: Integer;
+  out aSkipped: Integer): TJSONArray;
 var
   i: Integer;
   o: TJSONObject;
   parts: TStringList;
+  src, note: string;
+  p, f, upto: Integer;
 begin
+  aNote := '';
+  aRun := FRunTag;
+  aSkipped := FGhostAnswers;
   Result := TJSONArray.Create;
   for i := 0 to EvalAnswers.Count - 1 do
   begin
     parts := TStringList.Create;
     try
-      parts.StrictDelimiter := True;
-      parts.Delimiter := '|';
-      parts.DelimitedText := EvalAnswers[i];
+      { Sechs Felder, der Text zuletzt: ein Text mit '|' darf nicht zerhackt
+        werden, deshalb wird hier von Hand aufgeteilt. }
+      src := EvalAnswers[i];
+      for f := 1 to 5 do
+      begin
+        p := Pos('|', src);
+        if p = 0 then
+        begin
+          parts.Add(src);
+          src := '';
+          for upto := f to 5 do
+            parts.Add('');
+          Break;
+        end;
+        parts.Add(Copy(src, 1, p - 1));
+        Delete(src, 1, p);
+      end;
+      if parts.Count = 5 then
+        parts.Add(src);
       o := TJSONObject.Create;
       if parts.Count > 0 then o.Add('at', parts[0]);
       if parts.Count > 1 then o.Add('ok', parts[1]);
-      if parts.Count > 2 then o.Add('type', parts[2]);
-      if parts.Count > 3 then o.Add('text', parts[3]);
+      if parts.Count > 2 then o.Add('asked', parts[2]);
+      if parts.Count > 3 then o.Add('run', StrToIntDef(parts[3], 0));
+      if parts.Count > 4 then o.Add('type', parts[4]);
+      if parts.Count > 5 then o.Add('text', parts[5]);
       Result.Add(o);
     finally
       parts.Free;
     end;
   end;
+  { Das Merkblatt gehoert nicht zwischen die Antworten: es steht oben an der
+    Antwort selbst, damit `values[]` lauter Antworten enthaelt. }
+  note := '';
+  if FGhostAnswers > 0 then
+    note := ' ' + IntToStr(FGhostAnswers) + ' empty answer(s) the debugger '
+      + 'sent were left out: they carry no information and are not a refusal.';
+  aNote := 'the rows of one run belong to one program start: ' +
+    IntToStr(FRunTag) + ' is the current one, a smaller number came from an '
+    + 'earlier program. `asked` names the expression the debugger answered; it '
+    + 'comes from the order of the questions, because the debugger sends its '
+    + 'answer without the question.' + note +
+    ' An expression that is asked but never appears here is still waiting.';
 end;
 
 function DbgModifyValue(const aExpr, aValue: string; out aErr: string): string;
@@ -1285,6 +1392,9 @@ procedure TDbgWatcher.StateChanged(ADebugger: TDebuggerIntf;
 var
   s: string;
 begin
+  if (ADebugger <> nil) and (ADebugger.State = dsRun) and
+     (AnOldState in [dsNone, dsIdle, dsStop, dsError]) then
+    Inc(FRunTag);
   s := FormatDateTime('hh:nn:ss', Now) + ' ' + StateName(AnOldState);
   if ADebugger <> nil then s += ' -> ' + StateName(ADebugger.State)
   else s += ' -> (kein Debugger mehr)';
@@ -1662,6 +1772,112 @@ begin
     + '; debugger_console reads back what it answers';
 end;
 
+type
+  { Der eingebaute Debugger beantwortet immer nur eine Auswertung auf einmal.
+    Wer mehrere unmittelbar hintereinander fragt, bekommt auf alle ausser der
+    letzten eine leere Absage: gemessen am 2026-11-16 um 18:35 - vier Ausdroecke
+    in einem Abstand unter einer Millisekunde ergeben drei Antworten 'no' mit
+    leerem Text und eine richtige; dieselben Ausdrocke mit 1,3 s Abstand ergeben
+    vier richtige Antworten. Dieser Thread fragt deshalb einzeln im Hauptthread
+    und laesst der IDE dazwischen ihren Umlauf. } 
+  TEvalSpreadThread = class(TThread)
+  private
+    FExprs: TStringList;
+    FCurrent: string;
+    procedure AskOne;
+  public
+    constructor Create(aExprs: TStrings);
+    destructor Destroy; override;
+    procedure Execute; override;
+  end;
+
+constructor TEvalSpreadThread.Create(aExprs: TStrings);
+begin
+  inherited Create(True);
+  FreeOnTerminate := True;
+  FExprs := TStringList.Create;
+  if aExprs <> nil then
+    FExprs.Assign(aExprs);
+end;
+
+destructor TEvalSpreadThread.Destroy;
+begin
+  FExprs.Free;
+  inherited Destroy;
+end;
+
+procedure TEvalSpreadThread.AskOne;
+var
+  refused, answer: string;
+begin
+  { Erst zuordnen, dann pruefen: ein direkter Vergleich des Ergebnisses dieses
+    Aufrufs mit '' in der Bedingung hat im IDE-Binaer schon einmal in den
+    Absage-Zweig gefuehrt, obwohl die Funktion 'asked; …' zurueckgab (gemessen
+    2026-11-16 19:00:53 gegen 19:11:55). }
+  answer := DbgEvaluateStart(FCurrent, refused);
+  if answer <> '' then
+    Exit;
+  { Eine Absage gehort in die Antworten, damit der Agent sie mit dem Ausdruck
+    lesen kann und nicht nur im Zustand. }
+  LogLn(llWarn, 'lm.dbg: the spread question ' + FCurrent + ' was refused with '
+    + 'this reason: ' + refused);
+  EvalAnswers.Add(FormatDateTime('hh:nn:ss', Now) + '|no|' + FCurrent + '|' +
+    IntToStr(FRunTag) + '||' + refused);
+end;
+
+procedure TEvalSpreadThread.Execute;
+const
+  EVAL_SPREAD_MS = 1200;
+var
+  i: Integer;
+begin
+  for i := 0 to FExprs.Count - 1 do
+  begin
+    FCurrent := FExprs[i];
+    if not RunOnMainThreadTimeout(@AskOne, 0) then
+    begin
+      EvalAnswers.Add(FormatDateTime('hh:nn:ss', Now) + '|no|' + FCurrent + '|' +
+        IntToStr(FRunTag) + '||the question never reached the IDE main thread ' +
+        '(the IDE is closing, this package was unloaded or the wait ran out)');
+      Break;
+    end;
+    if i < FExprs.Count - 1 then
+      Sleep(EVAL_SPREAD_MS);
+  end;
+end;
+
+function DbgEvaluateSpread(aExprs: TStrings; out aErr: string): string;
+var
+  m: TBaseDebugManager;
+  t: TEvalSpreadThread;
+begin
+  Result := '';
+  aErr := '';
+  m := DbgMgr;
+  if m = nil then
+  begin
+    aErr := 'this IDE carries no debugger manager, so nothing can be asked';
+    Exit;
+  end;
+  if (aExprs = nil) or (aExprs.Count = 0) then
+  begin
+    aErr := 'no expressions to ask: give the names in `expressions`';
+    Exit;
+  end;
+  if not (dcEvaluate in m.Commands) then
+  begin
+    aErr := 'this debugger cannot evaluate expressions in its current state '
+      + '(state: ' + StateName(m.State) + ') - the answers would never arrive';
+    Exit;
+  end;
+  t := TEvalSpreadThread.Create(aExprs);
+  t.Start;
+  Result := 'asked ' + IntToStr(aExprs.Count) + ' expression(s) one after the '
+    + 'other: the debugger answers one at a time, so the questions go out with a '
+    + 'pause between them. debugger_values carries every answer with the '
+    + 'expression it belongs to.';
+end;
+
 {$ELSE}
 
 { Ohne die IDE-eigenen Debugger-Einheiten ist nichts zu sehen: ein Kopflos-Bau
@@ -1770,9 +1986,21 @@ begin
   Result := '';
 end;
 
-function DbgEvalValuesArray: TJSONArray;
+function DbgEvalValuesArray(out aNote: string; out aRun: Integer;
+  out aSkipped: Integer): TJSONArray;
 begin
+  aNote := 'this package was built without the IDE units (LM_HAS_IDEPROJECT is '
+    + 'off), so its debugger cannot be asked';
+  aRun := 0;
+  aSkipped := 0;
   Result := TJSONArray.Create;
+end;
+
+function DbgEvaluateSpread(aExprs: TStrings; out aErr: string): string;
+begin
+  aErr := 'this lazagent_mcp was built without the IDE''s own units '
+    + '(LM_HAS_IDEPROJECT is off), so its debugger cannot be asked';
+  Result := '';
 end;
 
 function DbgModifyValue(const aExpr, aValue: string; out aErr: string): string;

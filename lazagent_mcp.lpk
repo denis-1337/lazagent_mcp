@@ -3,8 +3,8 @@
   <Package Version="5">
     <Name Value="lazagent_mcp"/>
     <Type Value="DesignTime"/>
-    <Version Value="0.10"/>
     <Author Value="muckl"/>
+    <Version Value="0.11"/>
     <CompilerOptions>
       <Version Value="11"/>
       <SearchPaths>

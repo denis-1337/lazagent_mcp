@@ -1240,12 +1240,18 @@ begin
   ResultCharBudget := 8000;
   if aKind = 'evaluate' then
   begin
-    SetLength(Spec, 1);
+    SetLength(Spec, 2);
     Spec[0].Name := 'expression'; Spec[0].Typ := ptString;
-    Spec[0].Required := True;
+    Spec[0].Required := False;
     Spec[0].Description := 'the expression the debugger should work out in the '
       + 'place where the program stands: a name, a field, a pointer, an array '
       + 'element';
+    Spec[1].Name := 'expressions'; Spec[1].Typ := ptStringArray;
+    Spec[1].Required := False;
+    Spec[1].Description := 'several expressions in one call - the debugger '
+      + 'answers one at a time, so these questions go out one after another with '
+      + 'a pause between them; debugger_values names the expression each answer '
+      + 'belongs to';
   end
   else if aKind = 'set' then
   begin
@@ -1334,12 +1340,41 @@ function TDbgInfoTool.Body(aArgs: TJSONObject; out aErr: string): string;
 var
   o: TJSONObject;
   arr: TJSONArray;
-  txt, note, key: string;
+  list: TStringList;
+  txt, note, key, metanote: string;
+  runtag, skipped: Integer;
+  i: Integer;
 begin
   note := '';
   aErr := '';
   if FKind = 'evaluate' then
   begin
+    { Mehrere Ausdroecke in einem Aufruf: der Debugger beantwortet immer nur
+      einen auf einmal, also fragt die Anfrage-Funktion sie einzeln mit Pause. } 
+    arr := TJSONArray(aArgs.Find('expressions'));
+    if (arr <> nil) and (arr.Count > 0) then
+    begin
+      list := TStringList.Create;
+      try
+        for i := 0 to arr.Count - 1 do
+          list.Add(arr.Items[i].AsString);
+        txt := DbgEvaluateSpread(list, aErr);
+      finally
+        list.Free;
+      end;
+      if aErr <> '' then Exit('');
+      o := TJSONObject.Create;
+      o.Add('started', txt);
+      Result := o.FormatJSON;
+      o.Free;
+      Exit;
+    end;
+    if aArgs.Get('expression', '') = '' then
+    begin
+      aErr := 'say what to work out: expression (one) or expressions (several) '
+        + 'must be given';
+      Exit('');
+    end;
     txt := DbgEvaluateStart(aArgs.Get('expression', ''), aErr);
     if aErr <> '' then Exit('');
     o := TJSONObject.Create;
@@ -1457,14 +1492,23 @@ begin
         key := 'processes';
       end;
     'values':
-      arr := DbgEvalValuesArray;
+      begin
+        arr := DbgEvalValuesArray(metanote, runtag, skipped);
+        key := 'values';
+      end;
   else
     begin arr := DbgEventArray; key := 'events'; end;
   end;
   o := TJSONObject.Create;
   try
-    if aErr <> '' then o.Add('note', aErr);
-    if note <> '' then o.Add('note', note);
+    if aErr <> '' then o.Add('note', aErr)
+    else if note <> '' then o.Add('note', note)
+    else if metanote <> '' then o.Add('note', metanote);
+    if key = 'values' then
+    begin
+      o.Add('run', runtag);
+      if skipped > 0 then o.Add('skipped_empty_answers', skipped);
+    end;
     o.Add(key, arr);
     Result := o.FormatJSON;
   finally
@@ -1475,7 +1519,7 @@ end;
 constructor TDebugFramesTool.Create;
 begin
   inherited Create('debugger_frames',
-    'Der Aufrufstapel des angehaltenen Programms, wie die IDE ihn hat: index, ' + 'Funktion, Datei, Zeile und die argumente each frame. Leerer Stapel ist ' + 'kein Fehler an sich, sondern heisst: das Programm steht nicht.');
+    'Der Aufrufstapel des angehaltenen Programms, wie die IDE ihn hat: index, ' + 'Funktion, Datei, Zeile und die argumente jedes Rahmens. Leerer Stapel ist ' + 'kein Fehler an sich, sondern heisst: das Programm steht nicht.');
   Writing := False;
   Spec := [];
 end;
@@ -2046,10 +2090,13 @@ begin
   aReg.Add(TDebugStateTool.Create);
   aReg.Add(TDebugFramesTool.Create);
   aReg.Add(TDbgInfoTool.Create('debugger_locals',
-    'The local variables of the frame where the program stands, as the IDE own '
-    + 'local window shows them: name and value. Needs a stopped program '
-    + '(debug_breakpoint, debug_run); debugger_threads and debugger_frames say '
-    + 'which thread and frame to ask for.', 'locals'));
+    'The local variables of the frame where the program stands, as the IDE''s own '
+    + 'local window shows them: name, the type the debugger knows (`type`) and '
+    + 'the value. A variable the program has not written yet shows whatever '
+    + 'memory holds, and the line of the frame says whether the assignment ran; '
+    + '`reported_by_debugger: error` marks a row the debugger itself refuses. '
+    + 'Needs a stopped program (debug_breakpoint, debug_run); debugger_threads '
+    + 'and debugger_frames say which thread and frame to ask for.', 'locals'));
   aReg.Add(TDbgInfoTool.Create('debugger_registers',
     'The CPU registers of the stopped program - name and value per register, '
     + 'with the thread and frame they belong to. The values come from the '
@@ -2064,13 +2111,18 @@ begin
   aReg.Add(TDbgInfoTool.Create('debugger_evaluate',
     'Asks the debugger what an expression means in the place where the program '
     + 'stands: a variable, a field, a dereferenced pointer, an array element. '
-    + 'The debugger answers in its own time, so this call only starts the '
-    + 'question - debugger_values carries the answer a moment later.',
+    + 'One expression in `expression` or several at once in `expressions`, which '
+    + 'then go out one after another because the debugger answers a single '
+    + 'question at a time. The debugger answers in its own time, so this call '
+    + 'only starts the question - debugger_values carries the answer a moment '
+    + 'later.',
     'evaluate'));
   aReg.Add(TDbgInfoTool.Create('debugger_values',
-    'The answers the debugger gave to debugger_evaluate: time, whether it '
-    + 'worked, the type it found and the text. The answers stay in a ring, so '
-    + 'nothing is lost between calls.', 'values'));
+    'The answers the debugger gave to debugger_evaluate: the time, whether it '
+    + 'worked, the expression the answer belongs to (`asked`), which program '
+    + 'start it came from (`run`), the type it found and the text. The answers '
+    + 'stay in a ring, so nothing is lost between calls; rows of an earlier '
+    + 'program start stay visible and carry a smaller run number.', 'values'));
   aReg.Add(TDbgInfoTool.Create('debugger_set',
     'Writes a variable of the stopped program through the debugger: the name and '
     + 'the new value as text. Use it to walk a program past a state that would '

@@ -783,3 +783,45 @@ auf `running` oder `paused` im Zustand schauen. Das Erklaerungsstueck gehoert in
 die Antwort von `debugger_state`, und ein `stopped`/`none` gleich nach dem Start
 ist ohnehin legitim (Punkt 25). Die IDE-Pruefung sucht ihre Haltzeile selbst und
 nimmt die **letzte** Zeile mit dem Merker, nicht die erste.
+
+## 34. Der eingebaute Debugger beantwortet immer nur eine Auswertung auf einmal
+
+Vier Ausdruecke in einem Aufruf (`debugger_evaluate {"expressions": ["sum","i","v",
+"code"]}`) waren 2026-11-16 um 18:35 sofort alle vier angenommen ("4 question(s)
+are asked, 0 refused"), aber im Antwortenring standen drei Mal `"ok": "no"` mit
+leerem Text und nur bei `code` ein Wert. Dieselben Ausdruecke einzeln und mit
+1,3 s Abstand (18:36) brachten vier richtige Antworten: `sum` Double `0`, `i`
+LongInt `0`, `v` Double `120`, `aList.Count` `Member not found: Count`. Der
+eingebaute FpDebug-Debugger_traegt eine Auswertung nach der anderen ab; unmittelbar
+hintereinander gestellte Fragen verlieren ihre Antworten.
+
+Was das Paket dagegen tut: `DbgEvaluateSpread` in `src/ide/lm.dbg.pas` fragt die
+Ausdruecke einzeln ab und haelt `EVAL_SPREAD_MS = 1200` dazwischen (eigener Thread
+`TEvalSpreadThread`, jede Frage in den Hauptthread der IDE eingereiht). Der
+Werkzeugtext sagt, dass die Antworten kurz darauf bei `debugger_values` stehen, und
+jede Antwort tragt den Ausdruck, den sie beantwortet (`"asked": "sum"`), damit ein
+Agent sie zuordnen kann. Ein Agent kann die Serienauswertung nicht durch einen
+einzelnen Aufruf beschleunigen: wer alle Werte will, fragt und schaut dann erneut.
+
+## 35. Ein Funktionsergebnis in der Bedingung mit dem leeren Text vergleichen kann in den falschen Zweig fuehren
+
+Gemessen 2026-11-16 mit demselben Aufruf im selben Programm: um 19:00:53 stand im
+Protokoll `lm.dbg: the spread question "v" came back with no reason: ` — die
+Absage ohne Grund, obwohl keine der drei Absage-Stellen von `DbgEvaluateStart`
+protokolliert hatte (ihre Texte sind im Binaer mit `strings` nachgewiesen). Um
+19:11:55, nachdem die Frage erst in eine lokale Variable geschrieben und dann
+geprueft war, zeigte dieselbe Protokollstelle `brachte die Antwort [asked; the
+debugger answers in its own time, …] und den Grund []`. Die betroffene Zeile war
+`if DbgEvaluateStart(FCurrent, refused) = '' then` — Vergleich des Ergebnisses
+einer Funktion mit `out`-Parameter direkt mit `''` in der Bedingung.
+
+Vier Nachbauten zeigen es nicht: freie Funktion mit `out`-Parameter im
+Hauptprogramm, Methodenform mit Feld-Variablen, Thread-Methode, eigene Unit mit
+Interface-Deklaration und Aufruf aus einer Thread-Methode; jeweils mit `-O-`,
+`-O1`, `-O2` und `-OoREGVAR` gebaut (Unterlagen /tmp/lm_repro/m.pas,
+/tmp/lm_repro/v.pas, /tmp/lm_repro2/u.pas). Der Ausloeser ist also unbekannt, und
+im Lager steht die Regel dagegen: Regel 6 in `check_sources.sh` meldet jede Stelle,
+an der das Ergebnis einer Funktion mit `out`-Parameter in einer `if`/`while`/
+`until`-Bedingung mit dem leeren Text verglichen wird (mit einem Wegwerf-Aufbau
+bewiesen: `src/ide/lm_ruleproof_tmp.pas:14` wurde gemeldet, nach dem Loeschen war
+der Lauf wieder rc 0).

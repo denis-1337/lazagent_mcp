@@ -1749,6 +1749,31 @@ begin
   Result := c.Enabled;
 end;
 
+{ Ob die IDE einen Knopf in ihrem jetzigen Zustand annimmt, und wenn nicht, was
+  dem Agenten zu tun bleibt. Ohne diese Frage antwortet ein verschoepter Start
+  'started' und die Absage taucht erst spaeter in debugger_state auf. }
+function CommandRefusal(aCmdID: word; const aWhat: string): string;
+var
+  c: TIDECommand;
+begin
+  Result := '';
+  if IDECommandList = nil then Exit;
+  c := IDECommandList.FindIDECommand(aCmdID);
+  if c = nil then
+  begin
+    Result := aWhat + ': the IDE has no such command';
+    Exit;
+  end;
+  c.DoOnUpdate;
+  if not c.Enabled then
+    Result := aWhat + ': the IDE will not take this step in its current state '
+      + '(its own view of the debugger: ' + IdeApi.DbgStateName + '). Common '
+      + 'reasons: the project has not been built yet, the IDE is busy with a '
+      + 'question or a dialog, or another tool has the IDE at work. ide_windows '
+      + 'names a question that waits, build_project builds what is missing, and '
+      + 'debugger_state shows the state of a running session.';
+end;
+
 function TLMIdeApi.DbgStateName: string;
 begin
   if (LazarusIDE = nil) then Exit('none');
@@ -1854,6 +1879,10 @@ end;
 
 function TLMIdeApi.DebugStartDeferred: string;
 begin
+  { Erst die Frage, ob die IDE den Start annimmt: sonst steht hier 'started' und
+    die Absage des IDE-Zustands liest man erst spaeter in debugger_state. }
+  Result := CommandRefusal(ecRunWithDebugging, 'run with debugging');
+  if Result <> '' then Exit;
   Result := StartCommandDeferred(ecRunWithDebugging, 'run with debugging');
 end;
 

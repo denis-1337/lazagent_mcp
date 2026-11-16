@@ -1129,3 +1129,33 @@ installierte 0.10-IDE (dbg42), Haltepunkt auf Zeile 24 von
 Neuer Fallstritt in `LIMITATIONS.md` Punkt 33: ein Haltepunkt auf Zeile 13
 (`program lmcheck;`) wird von der IDE hingenommen, haelt aber nie — die Antwort
 bleibt fehlerfrei und der Zustand `idle`.
+
+## Die Uebungspraxis: ein eigenes GUI-Projekt durch alle Werkzeuge (2026-11-16)
+
+Auftrag: "bau mal ein kleines programm mit der ide und teste die funktionalität in
+der praxis aus". Gebaut wurde ein echtes GUI-Projekt mit fuenf Dateien in
+`/home/muckl/mcp_praxis/lmbudget` (`lmbudget.lpr`, handgeschriebene `lmbudget.lpi`
+mit `dsDwarf3`, `ubudget.pas` mit `CostList`/`TotalSum`/`Average`/`Remaining`,
+`umain.pas` und `umain.lfm` mit `TFrmBudget`, Knopf `Auswerten`, Felder fuer
+Einnahme und Posten). Die `.lpi` wurde anstandslos uebernommen: `open_project`
+meldete "opened project", `project_info` stellte `lmbudget.lpr` als Haupteinheit
+vor.
+
+Bauen und Aendern ueber die Werkzeuge: erster Build 1352 ms mit zwei Warnungen
+(`DecimalSeparator` ist veraltet), behoben mit `edit_file` (Grund `disk`, weil
+keine Editoren offen waren), danach 0 Fehler und 0 Warnungen. `project_options`
+setzte `optimization_level` auf 0 und `range_checks` an und sagte ehrlich, dass
+die `.lpi` dadurch nicht geschrieben wird.
+
+Debugger-Praxis: Haltepunkt `ubudget.pas:57`, `debug_run`, Fenster "Budget ueben"
+gefunden, Knopf mit `xdotool mousemove --window <id> 86 110 click 1` gedrueckt,
+`debugger_state` wechselte von `running` auf `paused`. Der Stapel zeigte
+`TotalSum` ← `TFrmBudget.ButtonEvaluateClick (umain.pas:59)` ← `TCONTROL.CLICK`,
+nach einem `debug_step_over` stieg `sum` von 0 auf 120, `registers` und `threads`
+antworteten nach Faden und Rahmen.
+
+Drei praktische Funde sind behoben, zwei sind als Punkte 17 bis 22 in `TODO.md`
+und als LIMITATIONS 34/35 aufgeschrieben: der Debugger beantwortet nur eine
+Auswertung auf einmal (Serienauswertung jetzt mit 1,2 s Abstand), eine Absage von
+`debug_run` kam zu spaet (jetzt sofort, `CommandRefusal`), und der Zustand
+nannte ein laufendes Programm einen Halt. Das Werfstueck 0.11 haelt diese Korrekturen.
