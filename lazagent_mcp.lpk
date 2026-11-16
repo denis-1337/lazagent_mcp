@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <Package Version="5">
+    <Name Value="lazagent_mcp"/>
+    <Version Value="0.2"/>
+    <Author Value="muckl"/>
+    <Email Value=""/>
+    <APIVersion Value=""/>
+    <Description Value="MCP server (Streamable HTTP on 127.0.0.1) inside the running Lazarus IDE: lets an external agent drive the IDE - editor, build, project options, CodeTools lookup, debugger commands."/>
+    <Copyright Value="LGPL v2.1+ with FPC/Lazarus linking exception"/>
+    <License Value="modified LGPL-2 with the FPC/Lazarus linking exception - see LICENSE"/>
+    <Compiled Value="0"/>
+    <Type Value="DesignTime"/>
+    <CompilerOptions>
+      <Version Value="11"/>
+      <SearchPaths>
+        <OtherUnitFiles Value="src/core;src/ide;src/mcp;$(LazarusDir)/ide/packages/ideproject/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/ide/packages/ideutils/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/ide/packages/ideconfig/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/ide/packages/idedebugger/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/ide/packages/idepackager/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/units/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/components/debuggerintf/lib/$(TargetCPU)-$(TargetOS);$(LazarusDir)/components/lazdebuggers/lazdebuggerintf/lib/$(TargetCPU)-$(TargetOS);$(LazarusDir)/components/lazdebuggers/lazdebuggerfp/lib/$(TargetCPU)-$(TargetOS)/nogui;$(LazarusDir)/components/fpdebug/lib/$(TargetCPU)-$(TargetOS)"/>>
+        <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
+      </SearchPaths>
+      <Checks>
+        { Bereichs- und IO-Pruefen bleiben an: ein Parameterfeld, das ueber seinen
+          Rand hinaus beschrieben wird (Spec[2] bei SetLength(Spec, 2)), hat die
+          IDE zum Schweigen gebracht — ohne Pruefung war es eine still ruinierte
+          Halde. Die IDE faengt den Bereichsfehler als Exception und meldet ihn. }
+        <RangeChecks Value="True"/>
+        <IOChecks Value="True"/>
+      </Checks>
+      <Other>
+        { Der Schalter gehoert zu lm.projops: er schuetzt den Teil, der die
+          IDE-eigenen Projektobjekte anfasst. Ohne ihn baut das Paket mit einer
+          Absage statt zu fehlen. }
+        <CustomOptions Value="-dLM_HAS_IDEPROJECT"/>
+        <CompilerPath Value="$(CompPath)"/>
+      </Other>
+    </CompilerOptions>
+    <Files>
+      <Item>
+        <Filename Value="lazagent_mcp_design.pas"/>
+        <HasRegisterProc Value="True"/>
+        <UnitName Value="lazagent_mcp_design"/>
+      </Item>
+      <Item>
+        <Filename Value="src/core/lm.log.pas"/>
+        <UnitName Value="lm.log"/>
+      </Item>
+      <Item>
+        <Filename Value="src/core/lm.jsonrpc.pas"/>
+        <UnitName Value="lm.jsonrpc"/>
+      </Item>
+      <Item>
+        <Filename Value="src/core/lm.textcut.pas"/>
+        <UnitName Value="lm.textcut"/>
+      </Item>
+      <Item>
+        <Filename Value="src/core/lm.textscan.pas"/>
+        <UnitName Value="lm.textscan"/>
+      </Item>
+      <Item>
+        <Filename Value="src/core/lm.tools.pas"/>
+        <UnitName Value="lm.tools"/>
+      </Item>
+      <Item>
+        <Filename Value="src/core/lm.roots.pas"/>
+        <UnitName Value="lm.roots"/>
+      </Item>
+      <Item>
+        <Filename Value="src/core/lm.procutil.pas"/>
+        <UnitName Value="lm.procutil"/>
+      </Item>
+      <Item>
+        <Filename Value="src/core/lm.projectsession.pas"/>
+        <UnitName Value="lm.projectsession"/>
+      </Item>
+      <Item>
+        <Filename Value="src/core/lm.projectmacros.pas"/>
+        <UnitName Value="lm.projectmacros"/>
+      </Item>
+      <Item>
+        <Filename Value="src/core/lm.projectpaths.pas"/>
+        <UnitName Value="lm.projectpaths"/>
+      </Item>
+      <Item>
+        <Filename Value="src/core/lm.tools.fsread.pas"/>
+        <UnitName Value="lm.tools.fsread"/>
+      </Item>
+      <Item>
+        <Filename Value="src/core/lm.tools.fs.pas"/>
+        <UnitName Value="lm.tools.fs"/>
+      </Item>
+      <Item>
+        <Filename Value="src/core/lm.tools.run.pas"/>
+        <UnitName Value="lm.tools.run"/>
+      </Item>
+      <Item>
+        <Filename Value="src/ide/lm.maintread.pas"/>
+        <UnitName Value="lm.maintread"/>
+      </Item>
+      <Item>
+        <Filename Value="src/ide/lm.config.pas"/>
+        <UnitName Value="lm.config"/>
+      </Item>
+      <Item>
+        <Filename Value="src/ide/lm.ideapi.pas"/>
+        <UnitName Value="lm.ideapi"/>
+      </Item>
+      <Item>
+        <Filename Value="src/ide/lm.codetools.pas"/>
+        <UnitName Value="lm.codetools"/>
+      </Item>
+      <Item>
+        <Filename Value="src/ide/lm.dbg.pas"/>
+        <UnitName Value="lm.dbg"/>
+      </Item>
+      <Item>
+        <Filename Value="src/ide/lm.dbg.pas"/>
+        <UnitName Value="lm.dbg"/>
+      </Item>
+      <Item>
+        <Filename Value="src/ide/lm.projops.pas"/>
+        <UnitName Value="lm.projops"/>
+      </Item>
+      <Item>
+        <Filename Value="src/ide/lm.tools.ide.pas"/>
+        <UnitName Value="lm.tools.ide"/>
+      </Item>
+      <Item>
+        <Filename Value="src/ide/lm.tools.code.pas"/>
+        <UnitName Value="lm.tools.code"/>
+      </Item>
+      <Item>
+        <Filename Value="src/ide/lm.tools.proj.pas"/>
+        <UnitName Value="lm.tools.proj"/>
+      </Item>
+      <Item>
+        <Filename Value="src/mcp/lm.mcp.protocol.pas"/>
+        <UnitName Value="lm.mcp.protocol"/>
+      </Item>
+      <Item>
+        <Filename Value="src/mcp/lm.mcp.server.pas"/>
+        <UnitName Value="lm.mcp.server"/>
+      </Item>
+      <Item>
+        <Filename Value="src/ide/lm.controller.pas"/>
+        <UnitName Value="lm.controller"/>
+      </Item>
+      <Item>
+        <Filename Value="src/ide/lm.options.pas"/>
+        <HasResources Value="True">
+          <ResourceBaseClass Value="Frame"/>
+        </HasResources>
+        <UnitName Value="lm.options"/>
+      </Item>
+      <Item>
+        <Filename Value="src/ide/lm.register.pas"/>
+        <UnitName Value="lm.register"/>
+      </Item>
+    </Files>
+    <RequiredPkgs>
+      <Item>
+        <PackageName Value="LCL"/>
+      </Item>
+      <Item>
+        <PackageName Value="CodeTools"/>
+      </Item>
+      <Item>
+        <PackageName Value="IDEIntf"/>
+      </Item>
+      <Item>
+        <PackageName Value="FCL"/>
+      </Item>
+    </RequiredPkgs>
+    <UsageOptions>
+      <UnitPath Value="$(PkgOutDir)"/>
+    </UsageOptions>
+    <PublishOptions>
+      <Version Value="2"/>
+      <UseFileFilters Value="True"/>
+    </PublishOptions>
+  </Package>
+</CONFIG>

@@ -1,0 +1,525 @@
+# Grenzen — was geprüft nicht geht und wie man drumherum arbeitet
+
+Jeder Punkt ist auf diesem Rechner geprüft (Lazarus 4.8.0, FPC 3.2.2,
+Linux x86_64), nicht geraten. Die Prüfschritte stehen jeweils dabei.
+
+## 1. Der Server horcht nicht nur auf 127.0.0.1 — er **weist** fremde Absender ab
+
+Das installierte `fphttpserver`-ppu von FPC 3.2.2 hat kein `Address`-Feld an
+`TFPCustomHTTPServer`: `Error: identifier idents no member "Address"`. (Die
+Quelle unter `/usr/share/fpcsrc/3.2.2/packages/fcl-web/src/server/http/fphttpserver.pp:188`
+hat es schon — sie ist nur neuer als das ppu, das hier baut.) Ein Binden auf
+`127.0.0.1` ist darum nicht möglich.
+
+Ersatz: der Dienst prüft **je Anfrage** die Absenderadresse
+(`ARequest.RemoteAddr`) und antwortet mit **403**, wenn sie nicht loopback ist
+(`127.0.0.0/8`, `::1`, `::ffff:127.0.0.1`). Zusätzlich prüft er `Host` und
+`Origin` (DNS-Rebinding-Schutz) und optional ein Bearer-Token.
+
+Arbeit drumherum: Wer von einem andern Rechner aus arbeiten will, schaltet
+`allow_non_loopback` an **und** setzt ein Token, oder legt einen Tunnel
+(`ssh -L 4571:127.0.0.1:4571`). Ohne Token ist der Schalter offen — die
+Optionen-Seite sagt das deutlich.
+
+## 2. `code_outline` fehlt
+
+Die Gliederungs-API der CodeTools (Knoten eines gelesenen Units) hängt an der
+Unit `simpleparser` (`TSimpleParser`, `TCodeTreeNode`). Die ist auf diesem
+System weder als Quelle noch als ppu vorhanden:
+`Fatal: Can't find unit simpleparser`. `CodeToolBoss.Explore(...)` selbst
+kompiliert und liefert `true`, aber die Knotentypen sind nicht erreichbar.
+
+Ein Zeilen-Scanner als Notbehelf wurde verworfen: eine erratene Gliederung ist
+schlechter als keine.
+
+Arbeit drumherum: `read_file` und `search_files` (regulär nach
+`procedure|function|class|interface|implementation`) oder der IDE-Befehl
+`ecViewUnitInfo` durch `ide_command` — der öffnet aber ein IDE-Dialogfenster,
+das ein Agent nicht selbst schliesst (Punkt 7).
+
+## 3. Umbenennen: CodeTools schreibt auch in der IDE nicht — der Textweg ist der Weg
+
+Geprüft im laufenden IDE-Betrieb (Wegwerf-IDE über ein eigenes Profil).
+`CodeToolBoss.RenameIdentifier` und `ApplyChanges` melden Erfolg, **aber die
+Dateien auf der Platte bleiben unverändert** — headless ebenso wie in der IDE.
+Das Protokoll sagt es: `codetools rename left /tmp/.../umain.pas unchanged;
+renaming at the found positions instead`. `rename_symbol` benennt deshalb an den
+von CodeTools gemeldeten Stellen textlich um und meldet
+`"method":"text_positions"`.
+
+Dabei war ein echter Fehler in unserer Wortgrenz-Prüfung: `WordAt` prüfte das
+Zeichen an `aPos + 1` für das Wortende — das ist der zweite Buchstaben des Wortes
+selbst, also fand `RenameInText` **überall** nichts (Antwort war trotzdem
+"erfolgreich"). Ersetzt durch `WordBoundary(aText, aPos, aWord)` in
+`src/core/lm.textscan.pas`; der Prüfbefehl `TestRenameActuallyWritesTheFiles`
+liest die Datei nach dem Umbauen und verlangt den neuen Namen.
+
+Was der Textweg kosten kann: die Undo-Kette der IDE kennt die Änderung nicht und
+das "geaendert"-Zeichen stimmt nicht mehr. Deshalb gilt: war der IDE-Puffer vor
+dem Aufruf sauber, wird er nach dem Schreiben neu geladen (`editors_reloaded` in
+der Antwort); hielt der Puffer eigene ungespeicherte Aenderungen, bleibt er
+stehen und die Antwort nennt `stale_editors` mit `stale_note`. Cross-Unit-Umbauten
+bleiben lückenhaft, solange CodeTools die Units nicht auflösen kann (Punkt 13):
+die Antwort sagt mit `complete: false`, `remaining[]` und `missed_note` genau,
+welche Stellen den alten Namen noch tragen — stiller Teilumbau ist damit nicht
+möglich.
+
+## 4. Debugger: gesteuert bis auf drei Löcher, und der Start braucht DWARF
+
+Der Debugger wird über seine IDE-eigenen Stellen gesteuert: `DebugBossManager`
+(global, Einheit `DbgIntfDebuggerBase`) als `TBaseDebugManager`
+(`ide/packages/idedebugger/basedebugmanager.pas`). Das bringt Haltepunkte,
+Callstack, Threads, lokale Werte, Ausdrücke, Zustands-Ereignisse und
+Schritt-Kommandos — Messungen dazu in `PROGRESS.md`.
+
+Was die erste Fassung nicht konnte, ist Geschichte und steht hier, weil die
+Ursachen beim nächsten Mal wichtig sind: `debug_run` öffnete ein Fenster
+`Running your application with debugger`, **kein Programm-Prozess** entstand,
+und die Anfrage lief über 120 s durch. Zwei Ursachen, beide behoben:
+
+1. **Start synchron in den Hauptthread gegeben** — der Start braucht den freien
+   Hauptthread, weil die IDE in ihm die Ereignisse des Debuggers abholt. Heute
+   übergibt `TLMIdeApi.StartCommandDeferred` (`src/ide/lm.ideapi.pas`) den
+   Befehl aus einem `TDeferredCmdThread` und die Antwort kommt sofort
+   (`last_action_note` nennt den erledigten Befehl).
+2. **Debug-Info-Format passte nicht zum Debugger** — `TMainIDE.DoInitProjectRun`
+   (`ide/main.pp:7360`) fragt, ob auf DWARF umgestellt werden soll, wenn
+   `dcrDwarfOnly` gilt und `DebugInfoType` nicht `dsDwarf2`/`dsDwarf2Set`/
+   `dsDwarf3` ist, und `DoRunProjectWithDebug` (`ide/main.pp:7723`) bricht bei
+   allem anderen still ab (`if (DoInitProjectRun <> mrOK) or (ToolStatus <>
+   itDebugger)`). Das Fragefenster war der Grund, warum nichts lief. Heute prüft
+   `DbgBlockingQuestion` (`src/ide/lm.dbg.pas`) genau diese Bedingungen und
+   `debug_run` antwortet mit dem Weg (`project_options` →
+   `{"debug_info_type": "dwarf3"}`). Gemessen: keine Fenster mehr, und nach dem
+   Umstellen hält ein Haltepunkt das Programm zuverlässig an.
+
+Die drei Löcher, die bleiben, stehen in den Punkten 18 (Register), 19 (Konsole)
+und 20 (Prozessliste zum Anhängen).
+
+## 5. Formular-Designer: nicht von aussen formbar
+
+`formediting.pas` und `customformeditor.pas` gehören zu keiner installierbaren
+Paket-Schnittstelle; erreichbar ist aus `lazideintf` nur
+`LazarusIDE.DoOpenComponent(UnitFilename, …)` (`components/ideintf/lazideintf.pas:359`).
+Ein Formular lässt sich also **öffnen**, aber kein Control setzen, verschieben
+oder löschen.
+
+Arbeit drumherum: die `.lfm` als Textdatei mit `write_file`/`edit_file`
+bearbeiten, dann `editor_revert` oder `open_file` — die IDE liest das Formular
+neu. Undo in der IDE bleibt dabei auf der Strecke.
+
+## 6. `fpcunit`-Tests laufen nicht aus der IDE heraus
+
+Es gibt in den IDE-Paketen keine aufrufbare Test-Lauframme (kein
+Runner-Einstieg über `fpcunitideintf`/`fpcunit`). Ein Agent kann also keinen
+Testlauf der IDE anstossen.
+
+Arbeit drumherum: den Testkopf selbst bauen und starten —
+`run_program` mit `fpc … tests/test_mcp.lpr` und danach die Ausgabe lesen; oder
+`lazbuild` auf ein Testprojekt. Genau so macht es dieses Paket selbst
+(`run_tests.sh`).
+
+## 7. Modale IDE-Dialoge kann niemand wegdrücken — und unsere eigenen Schreib-Werkzeuge haben einen davon ausgelöst
+
+`idedialogs.pas` hat keine Warteschlange und keinen Weg, eine offene Rückfrage
+von aussen zu beantworten. Ein Werkzeug, das einen modalen Dialog auslöst,
+blockiert den IDE-Hauptthread — und damit **alle** Handoffs.
+
+Der wichtigste Fall ist im Betrieb aufgetreten und war hausgemacht: die IDE
+fragt `Dateien auf dem Datenträger wurden geändert:` (`ide/diskdiffsdialog.pas:206
+`ShowDiskDiffsDialog`, aufgerufen aus `ide/main.pp:8891`), wenn ein geöffneter
+Editor einen anderen Puffer hält als die Platte. Genau das erzeugen
+`write_file`, `edit_file` und `rename_symbol`. Die Folge war ein Bau, der
+scheinbar nie fertig wurde (`build_project` meldete 82 s `running`, kein fpc-Kind,
+leeres Ausgabeverzeichnis) — erst das Wegdrücken des Dialogs liess den Bau
+fertig werden. Gegenmassnahme: nach dem Schreiben wird der IDE-Puffer neu geladen
+(`TLMIdeApi.RefreshCodeBufferFromDisk` / `ForceRefreshCodeBufferFromDisk` in
+`src/ide/lm.ideapi.pas`, Hook `SetAfterDiskWriteHook` in `src/ide/lm.tools.fs.pas`,
+IDE-Seite `IdeAfterDiskWrite` in `src/ide/lm.tools.ide.pas`). Puffer mit eigenen
+ungenutzten Aenderungen bleiben absichtlich stehen; die Antwort nennt dann
+`stale_editors`. Zusätzlich melden `build_project` und `build_status` eine offene
+Rückfrage als `modal_dialog` (Fenstertitel) mit `modal_note`, statt nur
+"läuft noch" zu sagen.
+
+Weitere Fälle: `editor_close` an einer ungespeicherten Datei, `ecViewUnitInfo`,
+`ecClean…`. Die Editoren-Werkzeuge antworten trotzdem sauber: sie melden den
+Modalergebnis-Wert (`modal_result`, `meaning`) und sagen, dass die IDE nachgefragt
+hat.
+
+Arbeit drumherum: erst `save_all` oder `editor_revert`, dann schliessen; vor einem
+Bau `editor_list` schauen (Spalte `modified`). Hängt die IDE in einem Dialog, ist
+der Titel in `build_status` zu sehen. Seit dieser Runde nehmen zwei Werkzeuge die
+Fenster selbst in die Hand: `ide_windows` zählt sie inklusive `kind` (eine Frage,
+die auf eine Antwort wartet) und `ide_close_window` beantwortet oder schliesst
+eine Nummer davon (nachgemessen: `window_count` fiel von 11 auf 10, das
+Assembler-Fenster war weg; das Hauptfenster der IDE bleibt unangetastet). Ein
+X11-Wegwerkzeug ist damit nicht mehr nötig.
+## 8. Zeitgrenzen: 55 s pro Anfrage — aber ein übernommener Aufruf wird nie aufgegeben
+
+Ein IDE-Aufruf wird in den IDE-Hauptthread hinübergericht. Diese Übergabe gibt
+nach einer Frist auf, **solange die IDE die Übergabe noch nicht angenommen hat**.
+Für den MCP-Dienst gilt `MCP_REQUEST_HANDOFF_MS = 55000`
+(`src/mcp/lm.mcp.server.pas`), damit die Antwort vor der CLIENT-Frist liegt: pi
+wartet standardmäsig 60 s pro MCP-Aufruf.
+
+Hat die IDE die Übergabe einmal übernommen, wartet der Dienst weiter, bis die
+IDE-Aktion fertig ist (`src/ide/lm.maintread.pas`: `giveUp` nur bei Abbruch-Flag
+oder Frist **und** `TakeBack(h)`; Kommentar: uebernommen, aber nicht fertig —
+ein Abbruch waere ein halbes Ergebnis). Messung: `debug_run` lief nach 120 s immer
+noch ohne Antwort durch, `build_project` nach 82 s — in beiden Fällen hielt ein
+modales Fenster der IDE fest (Punkt 7). Warnung im Log nach 5 s:
+`main-thread action has been running for 5000 ms (a modal IDE dialog or a long
+build holds the main thread)`.
+
+Ein Bau blockiert den IDE-Hauptthread, aber die IDE pumppt während des Baus
+ihre Meldeschleife (`components/buildintf/ideexterntoolintf.pas:949`
+`TExternalToolGroup.WaitForExit` → `components/ideintf/exttoolside.pas:108`
+`Application.ProcessMessages`). Andere Werkzeuge sind während eines Baus
+erreichbar; der Bau selbst antwortet nach `wait_ms` mit `"status":"running"`.
+Gemessene Bauzeiten an der Beispiel-`project1`: Erstbau 38 s, inkrementell 150-250 ms.
+
+## 9. Transport und Protokoll: bewusst schmal
+
+* ein Endpunkt `POST /mcp`; **keine** SSE-Linie, kein GET-Stream, keine
+  `listChanged`-, `logging/*`- oder Elicitation-Nachrichten. GET gibt 405.
+* **eine** Anfrage pro Körper: Batching wird mit einer klaren Meldung
+  abgelehnt (MCP 2025-06-18 hat es entfernt).
+* Anmeldungen ohne `id` beantworten 202 mit leerem Körper.
+* verhandelte Protokollversionen: `2025-11-25`, `2025-06-18`, `2025-03-26`,
+  `2024-11-05`. Unbekannte Versionen fallen auf die eigene Vorlage zurück.
+* keine Ressourcen, keine Prompts, kein OAuth — nur Werkzeuge.
+* keine TLS-Verbindung (nur HTTP auf loopback, Absenderprüfung laut Punkt 1).
+
+## 10. Nebenläufigkeit
+
+`TFPHTTPServer.Threaded := True`, `QueueSize := 8`. Mehrere Clients können
+gleichzeitig fragen; was die IDE angeht, ordnet die Hauptthread-Übergabe von
+selbst. Ein zweiter `build_project` während eines laufenden Baus startet nichts
+Neues, sondern meldet den laufenden Auftrag (`"note"` in der Antwort).
+
+## 11. Die Platten-Werkzeuge kennen keine Wurzel-Liste
+
+`read_file`, `write_file`, `edit_file`, `list_dir`, `search_files` und
+`run_program` arbeiten auf Pfaden, wie sie der Aufrufer nennt — eine
+Wurzelliste (in lazagent das Stueck `la.policy`) ist nicht uebersetzt. Der Dienst
+kann also jede Datei lesen und schreiben, die der IDE-Benutzer lesen und
+schreiben kann, und jedes Programm starten.
+
+Das haelt die Kontrolle an zwei Stellen zusammen: die **Absenderpruefung**
+(127.0.0.1, sonst 403) und der **Read-only**-Schalter, der jedes schreibende
+Werkzeug ablehnt. Wer Agenten ohne Vertrauen ranlaesst, setzt zusaetzlich ein
+**Token** und – falls er die IDE nicht braucht – laesst den Dienst gleich ganz
+aus. Wer eine echte Wurzelliste will, haelt sie am besten aussen (Container,
+eigner Benutzer) oder ergaenzt sie in `ValidateToolArgs`
+(`src/core/lm.jsonrpc.pas`, Typen `ptPath` und `ptWritePath`).
+
+## 12. Was beim Paket-Entladen passiert
+
+Beim Entladen des Pakets (IDE-Ende) verweigert `lm.register` im `finalization`-
+Zweig erst jede neue Hauptthread-Übergabe und fährt dann den Server hoch.
+Wartende Anfrage-Drahte geben sich nach der Frist geschlagen; eine Übergabe, die
+schon übernommen wurde, wird **nicht** zurückgenommen (ein halbes Ergebnis wäre
+schlimmer als ein Fehler). Einoptionsversuch gegen eine entladene Unit meldet
+`the IDE did not build the server` statt abzustürzen.
+
+## 13. CodeTools lösen Einheiten nicht auf, wenn die FPC-Quellen fehlen
+
+Auf diesem Rechner ist `fpc-src 3.2.2` nur teilweise brauchbar:
+`/usr/share/fpcsrc/3.2.2/rtl/` enthält zu `objpas` ein **Verzeichnis**, aber keine
+`objpas.pas`, und `system.pas` nur unter `rtl/os2` und `rtl/emx`. Die IDE hat
+`<FPCSourceDirectory Value="/usr/share/fpcsrc/$(FPCVER)/">` stehen
+(`/tmp/lazp_mcp/environmentoptions.xml:17`). Die Folge: jede Suche über
+Unit-Grenzen hinweg bricht mit der IDE-Meldung ab — gemessen
+`Unit nicht gefunden: ObjPas` (Text aus
+`components/codetools/codetoolsstrconsts.pas:125`
+`ctsUnitNotFound = 'unit not found: %s'`, vorgebracht in
+`components/codetools/finddeclarationtool.pas:8427`, deutsch in
+`components/codetools/languages/codetoolsstrconsts.de.po:934`). Konkret:
+`find_usages` fand von der Deklaration in `umain.pas` aus die Aufrufe in
+`project1.lpr` und `ucall.pas` nicht, `hover_info` und `find_definition` darüber
+schlugen fehl.
+
+Gegenmassnahme in den drei CodeTools-Werkzeugen: sie brechen nicht ab, sondern
+liefern die gesicherten Funde plus eine Durchsuchung der Projektdateien und
+sagen, was davon unbestätigt ist — `text_match_count`/`text_matches[]`/`note`
+(`find_usages`), `declarations[]`/`verified: false`/`note` (`hover_info`),
+Grund plus gemusterte Zeilen (`find_definition`). Der Kern der Prüfung bleibt
+CodeTools; die Ergänzung ist als solche gekennzeichnet.
+
+Arbeit drumherum: vollständige FPC-Quellen installieren (Paket `fpc-src` vollständig
+bzw. passend zur FPC-Version) — dann lösen die CodeTools wieder auf und die
+gemusterten Zusätze bleiben leer.
+
+**Nachtrag 2026-11-16: die Quelle ist nachgeruestet.** Vollstaendige FPC-3.2.2-
+Quellen liegen jetzt in `/home/muckl/src/fpc_3_2_2` (GitLab
+`https://gitlab.com/freepascal.org/fpc/source.git`, Tag `release_3_2_2`; darin
+`rtl/objpas/objpas.pp`, das das installierte `fpc-src` nicht hat), und
+`~/.lazarus/environmentoptions.xml` zeigt mit `<FPCSourceDirectory
+Value="/home/muckl/src/fpc_3_2_2">` darauf. Gemessen danach:
+`find_definition` auf `TStringList` antwortet
+`defined at /home/muckl/src/fpc_3_2_2/rtl/objpas/classes/classesh.inc:816:3`,
+und `find_usages` auf `Form1` (unit1.pas:19:3) bringt `count: 2` aus CodeTools
+(`project1.lpr:25`, `unit1.pas:19`) statt frueher `count: 0` plus zwei
+Wortfunden. Bedingung: der Klon muss an dieser Stelle bleiben — das Paket
+`fpc-src` der Distribution liefert `objpas.pp` nicht.
+
+## 14. `DoRunFile` und `DoBuildFile` brechen in dieser Umgebung still ab
+
+`TMainIDE.DoRunFile` (`ide/main.pp:8329`) läuft an `exit(mrCancel)` bei
+`if (not GlobalMacroList.SubstituteStr(RunCommand)) then exit(mrCancel)`
+(`ide/main.pp:8405`), weil das Laufkommando der Einzel-Datei
+`IDEDirDefaultRunCommand = '$MakeExe($(EdFile))'`
+(`ide/buildfiledlg.pas:106`) hier nicht zu ersetzen ist. `DoBuildFile`
+(`ide/main.pp:8227`) beginnt mit `DoSaveProject([])` und landet damit bei der
+Rückfrage aus Punkt 7. Messung: beides `modal_result: 2` ohne Rückmeldung, vorher
+war dasselbe Verhalten als "hängt" fehlgedeutet.
+
+`run_without_debugger` fällt deshalb auf das IDE-Kommando `ecRunWithoutDebugging`
+zurück und meldet das offen (`fallback_command`, `fallback_executed`); bewiesen:
+das Programm lief wirklich (die Build-Ziel-Datei wurde neu gestartet).
+
+Arbeit drumherum: Programm-Ausgabe braucht `run_program` (gemessen
+`exit=0 --output-- 301`) — die IDE-Ausgabe der Startknöpfe sieht kein Werkzeug.
+
+## 15. Eine Quelle ohne Plattendatei kann nur im IDE-Puffer gesucht, aber nicht
+auf der Platte umbenannt werden
+
+Gemessen 2026-11-14 mit dem aktiven Projekt des Nutzers: `project_info` nannte
+`project_file: ""` und Einheiten `unit1.pas` / `project1.lpr` — ein **nie
+gespeichertes Projekt**. Die IDE hat dafuer keinen Projektordner
+(`TLazProject.GetProjectFile` / `ProjectInfoFile` sind leer), und der
+Arbeitsordner des IDE-Prozesses ist ein ganz anderer (`readlink
+/proc/<ide>/cwd` → `/home/muckl`, die Dateien lagen in `/home/muckl/tmp`). Die
+IDE selbst macht es genauso: `ide/findrenameidentifier.pas:176` ueberspringt
+relative Suchmasken, wenn `ActiveProject.IsVirtual` ist, und setzt sonst
+`ActiveProject.Directory` davor.
+
+Seit dieser Änderung loesen die Such-Werkzeuge solche Namen selbst auf — in
+dieser Reihenfolge: Projektordner, Ordner einer offenen Datei mit demselben
+Tragenamen, Ordner der schon gefundenen Projektquellen, Ordner der Dateien aus
+der IDE-Sitzungsliste (`IDEEnvironmentOptions.GetRecentFiles(irhOpenFiles, …)`,
+die volle Pfade fuehrt, waehrend die Editoren selbst nach dem Wiederherstellen
+nur den relativen Namen tragen), zuletzt der Arbeitsordner der IDE — und
+geprueft wird jeder Kandidat mit `FileExists`. Gelesen wird der IDE-Puffer statt
+der Platte, sobald der Puffer ungespeicherte Aenderungen traegt oder die
+Plattendatei fehlt.
+
+Nachgewiesen im laufenden IDE-Betrieb (dieselbe wiederhergestellte Sitzung, IDE
+cwd `/home/muckl`, Dateien in `/home/muckl/tmp`): `find_usages` mit dem
+relativen Namen `unit1.pas` (Zeile 19, Spalte 3) findet
+`/home/muckl/tmp/project1.lpr:25` (`Application.CreateForm(TForm1, Form1);`)
+— die Antwort damals war `count: 1`, `text_match_count: 0`, diese Stelle fehlte
+still. Mit dem vollen Pfad loest sogar CodeTools selbst beide Fundstellen
+(`count: 2`, unit1.pas:19 und project1.lpr:25). Ein Editor mit ungespeicherten
+Aenderungen wird am Puffer gelesen: in
+`/home/muckl/tmp/lm_live/buffer_probe.pas` (Zeile 4, Spalte 11) meldet die Suche
+die Zeile 12, die es auf der Platte nicht gibt (Datei: 9 Zeilen), mit
+`text_matches_from_unsaved_buffers: 1`. Eine Quelle ohne Plattendatei
+(`never_saved.pas`, nach dem Oeffnen geloescht) erscheint in
+`unsaved_buffer_files[]` und wird trotzdem gefunden (`count: 2`).
+
+Was dabei nicht auf der Platte ankommt: **Umbenennen** einer Quelle, die keine
+Plattendatei hat. CodeTools aendert nur seinen eigenen Puffer; in eine Datei, die
+es nicht gibt, kann kein Werkzeug schreiben, und nachpruefen liesse sich an der
+Platte nichts. `rename_symbol` sagt das offen (`unsaved_buffer_files[]`,
+`data_note`, `files_written: []` mit Grund), statt eine Umbenennung zu melden, die
+nirgends steht.
+
+Nachtrag desselben Tages: `rename_symbol` bekommt — wie `find_usages` — auch die
+Puffer-Namen in die CodeTools-Liste. Ohne sie meldete es bei einer Quelle ohne
+Plattendatei grundlos `no reference to <name> found`. Live gemessen an
+demselben Wegwerfobjekt (`never_saved.pas`, nach dem Oeffnen von der Platte
+geloescht): `renamed_count: 2`, `method: codetools`, `files_written: []`,
+`note: "no file had to be written: CodeTools kept the changes in the IDE editors
+(unsaved)"`, `unsaved_buffer_files: ["/home/muckl/tmp/lm_live/never_saved.pas"]`,
+`complete: true` — und `editor_read` zeigt den neuen Namen tatsaechlich im Puffer.
+Der Hinweistext sagt jetzt, dass die Aenderung nur im IDE-Puffer lebt und fort ist,
+wenn der Editor ohne Speichern geschlossen wird; das `unsaved_note` ueber die
+Ordner der Sitzungsliste erscheint erst, wenn wirklich etwas auf die Platte
+geschrieben wurde.
+
+Arbeit drumherum: Projekt speichern (`Datei ▸ Speichern unter`) und dann
+umbenennen, oder die Stelle direkt im Editor aendern (`editor_edit`, danach
+`editor_read` als Nachweis). Und weil die Einheiten-Aufloesung ohne vollstaendige
+FPC-Quellen weiterhin fehlt (Punkt 13), bleibt die Wort-Suche der eigentliche
+Nachweis — jetzt aber ueber alle Traeger, auch die ungespeicherten.
+
+Zweiter Nachtrag desselben Tages: die **Platten-Werkzeuge** waren die letzte
+Stelle, die von demselben Irrtum ausging — sie fragten nur die Platte. Ein
+`write_file` auf einer Datei, deren Editor eigene ungespeicherte Aenderungen
+haelt, haette diese Arbeit ersatzlos ersetzt
+(`TLMIdeApi.WriteFileThroughEditor` setzt den Editor-Text und speichert, ohne zu
+fragen), und `edit_file` suchte `oldText` in einer Plattenfassung, die niemand
+mehr sieht. Deshalb fragen `read_file`, `write_file` und `edit_file` jetzt die
+IDE (`TLMFSBufferConflict` und `TLMFSBufferText` in `src/core/lm.tools.fs.pas`,
+beantwortet von `IdeBufferConflict`/`IdeBufferText` in
+`src/ide/lm.tools.ide.pas`): `write_file` antwortet `refused:` und will
+`force=true` (oder erst `save_all` / `editor_revert`), `edit_file` will `base`
+(`buffer` oder `disk`), `read_file` zeigt den Unterschied an und liest mit
+`view="buffer"` die Editorfassung. Eine Quelle **ohne Plattendatei** ist damit
+lesbar und — ueber ihren Editor — auch bearbeitbar; nur umbenennen auf der
+Platte bleibt unmoglich.
+
+Live nachgewiesen (Wegwerfobjekte unter `/home/muckl/tmp/lm_live/`): Editor
+geaendert und nicht gespeichert → `write_file` ohne `force`
+`refused: … the unsaved work in the editor would be gone …`, mit `force=true`
+`overwrote …` und der Editor danach nicht mehr geaendert; `read_file` mit
+`view="buffer"` zeigt die Editorzeilen, das normale `read_file` die Plattenzeilen
+plus den Hinweis; ein `edit_file {"base":"buffer"}` auf einem **gespeicherten**
+Editor bearbeitet dessen Text (vorher war hier Schluss: `the IDE holds no editor
+text for …`); eine nach dem Oeffnen geloeschte Datei liest `read_file` aus dem
+Puffer (`(from the IDE, not from the disk: it has no file on disk: the open IDE
+editor is its only carrier)`) und `edit_file` bearbeitet sie, sagt aber
+`base="disk" is not possible here`. `open_file` probiert ohne den
+Projekt-Eintrag weiter, wenn ihn ein nie gespeichertes Projekt ablehnt — vorher
+blieb es bei `could not open` fuer eine Datei, die es gibt — und meldet
+nachgemessen, unter welchem Namen die IDE den Editor fuehrt.
+
+## 16. Mehrdeutige Tragenamen: die Aufloesung kennt eine Regel, keine Absicht
+
+Zwei `unit1.pas` an verschiedenen Orten — beim nie gespeicherten Projekt leicht
+da, weil ein relativer Name im Arbeitsverzeichnis der IDE genausogut etwas
+findet wie im Projektordner (gemessen: `/home/muckl/unit1.pas` und
+`/home/muckl/tmp/unit1.pas`). Eine Reihenfolge von Ankern waehlt hier eine von
+beiden, und welches die gemeinte war, weiss allein der Aufrufer. Still die
+erstbeste zu nehmen war der gefaehrlichste Rest des alten Fehlers: suchen in der
+falschen Datei, umbenennen in der falschen Datei.
+
+Deshalb: die Kandidatenliste liegt jetzt offen. `find_usages` und
+`rename_symbol` melden `ambiguous_files[]` mit `name`, `used` und
+`also_exists[]` samt `ambiguity_note`; `rename_symbol` mit einem relativen,
+mehrdeutigen Namen **lehnt ab** statt zu schreiben —
+`rename_symbol refused: this name exists at more than one place, and a rename
+cannot guess which one is meant. Pass unit_file with the full path of the file
+you mean; the places this project resolves it to are: …`. `project_info` loest
+dieselben Namen und nennt `resolved`, `in_ide_buffer_only` und
+`units_not_found`. Das Arbeitsverzeichnis der IDE ist aus der ersten und zweiten
+Aufloesungsstufe genommen (es war der Grundanker des alten Fehlers) und kommt
+zuletzt, nur fuer Namen, die sonst nirgends sind.
+
+Was offen bleibt: eine Regel, die aus zwei gleichnamigen Dateien die *richtige*
+waehlt, gibt es nicht — der volle Pfad ist die Antwort, und die Antwort nennt
+sie als solchen. Kopfzeile der Dateien vergleichen hilft meist.
+## 17. Oeffnen einer Datei traegt sie von selbst ins Projekt ein
+
+`open_file` oeffnet nicht nur: die IDE nimmt eine Pascal-Datei, die sie nicht
+kennt, als Projekteinheit in das aktive Projekt auf — gemessen 2026-11-16 mit
+`/tmp/lm_fremd.pas`, das nach dem Oeffnen in `project_info` zwischen den Einheiten
+stand, obwohl der Aufruf `ofAddToProject` gerade **nicht** gesetzt hatte (der
+erste Versuch ohne den Schalter war erfolgreich). Das Werkzeug raets nicht,
+sondern misst: es zaehlt die Projektdateien vor und nach dem Oeffnen und haengt
+an die Antwort
+
+`opened: <datei> (the IDE lists this file as a project file now - it did that
+itself while opening it; project_remove_file takes it out again)`
+
+wer die Datei nur ansehen wollte, nimmt sie mit `project_remove_file` wieder
+heraus. Ein Abschaltpunkt in der IDE dafuer ist nicht bekannt; die
+`TOpenFlag`-Liste in `components/ideintf/lazideintf.pas:83` kennt keinen
+"Gehoert-nicht-zum-Projekt"-Schalter.
+
+## 18. Roh-Register zeigt die IDE nur für ihr eigenes CPU-Fenster
+
+`debugger_registers` bleibt auch im angehaltenen Zustand leer
+(`no register values to show - they exist while the program stands still
+(state: paused)`), obwohl `debugger_state` `paused` meldet. Die IDE füllt ihre
+Registerliste erst, wenn ihr CPU-Fenster danach fragt:
+`TIdeRegistersMonitor.RequestData(ARegisters: TCurrentIDERegisters)` ist
+geschützt (`ide/packages/idedebugger/debugger.pp`), und der andere Weg — eine
+eigene `IDbgRegistersListIntf` beim Lieferanten `TRegisterSupplier`
+(`components/debuggerintf/dbgintfdebuggerbase.pp:797`) anzumelden — will rund
+zwanzig Methoden inklusive der Anfrage-Signalisierung. Das ist nicht gebaut,
+und erfundene Registerwerte wären schlimmer als eine leere Antwort.
+
+Was bleibt: `debugger_evaluate` nach Ausdrücken fragen und — für alles, was die
+IDE nicht selbst holt — `run_program` außerhalb des Debuggers.
+
+## 19. Die Konsole des Programms sieht kein Werkzeug
+
+`debugger_console` und `debug_console_input` treffen beim internen
+Dwarf-Debugger dieser IDE ins Leere. Die IDE richtet eine Programm-Konsole nur
+für einen Debugger ein, der sie unterstützt:
+`procedure TDebugManager.InitPseudoTerminal;` beginnt
+`if not HasConsoleSupport then exit;` (`ide/debugmanager.pas`, ebenso
+`ide/debugmanager.pas:1061`, `:1842`, `:2015`, und der Befehl
+`ecViewPseudoTerminal` in `ide/mainbase.pas:1208`, `ide/keymapping.pp:1437`).
+Das Fenster dazu gibt es in der IDE wohl
+(`ide_windows` zeigt `TPseudoConsoleDlg "Console In/Output"`), aber der interne
+Debugger speist es nicht, und der Text, den das Programm schreibt, bleibt in
+den privaten Dialogen des Debug-Fensters (`FDialogs`), an die das Paket nicht
+kommt.
+
+Gemessen: `debugger_console` → `{"text": "", "note": …}`, und
+`debug_console_input` tippt nichts, sondern sagt es
+(`nothing was typed: the program has no console the debugger feeds. …`). Ein
+Programm, das über seine Eingabe durchgespielt werden muss, läuft außerhalb des
+Debuggers mit `run_program` (Punkt 14).
+
+## 20. `debug_attach` hat nichts zum Auswählen
+
+`debugger_processes` bleibt leer:
+`the debugger would not name the programs it sees - it does this only when a
+debugging session is up or ready in the IDE`, auch während eine Session läuft.
+Der interne Debugger liefert seine Prozessliste nicht
+(`TDebugManager.FillProcessList` in `ide/debugmanager.pas` verlangt
+`MainIDE.ToolStatus in [itDebugger, itNone]` und einen Debugger, der die Liste
+füllt; FpDebug füllt sie nicht). `debug_attach` mit einer Pid von außen
+(`pgrep -a <programm>`) ist der Weg, das Anhängen selbst klappt
+(`TDebugManager.Attach(AProcessID)` setzt `FAttachToID` und stellt die
+`FRunTimer`-Weiche — deshalb sagt das Werkzeug, dass erst `debugger_state`
+zeigt, ob es geklappt hat).
+
+## 21. Der Callstack eines Halts kann eine Spur später kommen
+
+Gleich nach einem Halt kann `debugger_frames` leer bleiben, obwohl
+`debugger_state` schon `paused` meldet: die IDE holt die Rahmen bei ihrem
+Debugger-Thread in deren eigenem Tempo. Seit der Korrektur lügt die Antwort
+nicht ('the call stack is empty: the program does not stand still.' war falsch)
+sondern sagt: 'the stack of this stop is not with the IDE yet: it asks its
+debugger thread for the frames in its own time, and the answer comes a moment
+later - ask again.' Nachgemessen um 05:50:57: erster Blick leer, zweiter Blick
+fünf Rahmen inklusive `AddUp(1, 10, '')`.
+
+Regel für Agenten: nach `debug_run` erst `debugger_state` fragen, dann
+`debugger_frames`, und wenn die Rahmen fehlen, noch einmal.
+
+## 22. Ein vom Debugger gestartetes Programm erbt den MCP-Port
+
+Gemessen mit `ss -ltnp`:
+
+```
+LISTEN 0 8 0.0.0.0:4571 0.0.0.0:* users:(("project1",pid=272961,fd=16),("lazarus",pid=272896,fd=16))
+```
+
+Das Programm, das die IDE unter dem Debugger startet, bekommt den Socket der
+MCP-Stelle mit (fd 16) und hält ihn, solange es lebt. Überlebt das Programm die
+IDE, steht der nächste IDE-Start auf einem belegten Port.
+
+Warum das Paket das nicht abdreht: `close-on-exec` am Descriptor anbringen kann
+nur, wer den Descriptor kennt, und die Portstelle kommt aus fcl-web
+(`TFPHTTPServer`, `src/mcp/lm.mcp.server.pas:38/:47`); ihr Socket-Feld ist privat
+(`FServer : TInetServer;` in
+`packages/fcl-web/src/base/fphttpserver.pp:121`, kein öffentlicher Leser). Ein
+Überall-Durchsuchen von `/proc/self/fd` mit `FD_CLOEXEC` wäre möglich, aber
+gefährlich: die Rohre, die der Debugger in das Programm hineinreichen, würden
+damit beim `exec` zugemacht.
+
+Bisherige Regel (in `PROGRESS.md` festgehalten): das Programm unter der Pid des
+Debuggers beenden, bevor die IDE neu gestartet wird
+(`pgrep -a <programm>` → `kill <pid>`), und nach dem Start prüfen, dass die IDE
+der einzige Halter des Ports ist (`ss -ltnp | grep 4571`).
+
+## 23. Haltepunkt-Kommandos (Loggen, Weiterlaufen) sind nicht eingebaut
+
+Die IDE kennt sie — `TIDEBreakPoint.RunCmds`
+(`ide/packages/idedebugger/idedebuggerbase.pas`) trägt Kommandos pro Haltepunkt,
+und ein loggender Haltepunkt wäre für autonome Läufe praktisch (Beobachtung ohne
+Anhalten). Aber die Ausgabe dieser Kommandos geht in dasselbe Debug-Ausgabefenster,
+das kein Werkzeug lesen kann (Punkt 19). Eingebaut würde ein Werkzeug Meldungen
+versprechen, die niemand zurückholt — deshalb nicht gesetzt. Nachholbar, sobald
+ein Weg zu dem Text da ist.
+
+Auch Exception-Haltepunkte ('bei einer unbehandelten Ausnahme anhalten') fehlen:
+ein öffentlicher Angriffspunkt dafür ist in den IDE-Quellen nicht zu finden
+(`grep` nach `BreakOnException`/`ExceptionBreakpoint` in `ide/*.pas`,
+`ide/*.pp` liefert nichts).

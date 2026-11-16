@@ -1,0 +1,4 @@
+object TLMOptionsFrame: TLMOptionsFrame
+  Width = 580
+  Height = 640
+end

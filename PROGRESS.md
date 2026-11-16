@@ -1,0 +1,632 @@
+# PROGRESS — Stand von lazagent_mcp
+
+## Was steht
+
+Ein eigenständiges DesignTime-Paket `/home/muckl/lazagent_mcp` (Paket-ID
+`lazagent_mcp`, Einheiten `lm.*`), das im laufenden Lazarus-4.8.0-IDE-Prozess
+einen MCP-Dienst (Streamable HTTP, `POST /mcp`, Port 4571) betreibt. 65
+Werkzeuge: Platte und Programme, IDE-Projekt/Editoren/Bau, Debugger
+(Haltepunkte, Schritt-Kommandos, Callstack, lokale Werte, Ausdrueke,
+Zustands-Ereignisse, Anhaengen), Fenster der IDE, CodeTools (Fundstellen, Hover,
+Umbenennen), Bauweisen, Compilerschalter, IDE-Kommandos aus einer Allowlist. Kein UI ausser der Optionen-Seite
+(`Werkzeuge ▸ Einstellungen ▸ Umgebung ▸ lazagent_mcp`), kein LLM-Client.
+
+27 Einheiten, davon 11 aus dem Kern von `/home/muckl/lazarus_agent` uebernommen
+und umbenannt (`la.*` → `lm.*`), 9 neu fuer IDE und MCP, 5 Anmeldung/Optionen.
+
+## Geprueft (automatisch, ohne IDE)
+
+| Pruefung | Befehl | Ergebnis |
+|---|---|---|
+| IDE-API-Kette dicht | `./compile_mcp.sh` | **OK: alle Einheiten kompilieren**, 0 Warnungen (`build/compile_mcp.log`) — enthält `lm.ideapi`, `lm.tools.ide/code/proj`, `lm.codetools`, `lm.mcp.*`, `lm.controller`, `lm.options`, `lm.register`, `lazagent_mcp` |
+| Protokoll und Rahmen | `./run_tests.sh` | **67 Tests, 0 Fehler, 0 Fehlermeldungen** (`build/run_tests.run.log`) |
+| HTTP wirklich | `./run_e2e.sh` | **OK** (`build/e2e.out`): `initialize` mit Session, `tools/list` 6 Werkzeuge, `tools/call read_file` → `1\|muckl-System-Product-Name`, fremder Origin **403**, `GET /mcp` **405**, `DELETE` **204**; mit Token: ohne **401**, falsch **403**, richtig **200** |
+
+Die Tests decken ab: `initialize` (Version, Session, `capabilities`,
+`serverInfo`), Notifications → 202 ohne Körper, Batching → klare Absage,
+kaputtes JSON → -32700, leere Anfrage → -32600, Anfrage ohne Session → -32602,
+`ping`, unbekannte Methode → -32601, `DELETE`-Session, Absender-/Host-/Origin-
+Regeln, Token-Regeln, Werkzeug-Schemata (`required`, Typen, `items`,
+`listChanged: false`), Verstecken von Werkzeugen, Zeichenbudget
+(`MCP_MAX_RESULT_CHARS = 40000`), `tools/call` mit `content[]` +
+`structuredContent`, Werkzeugfehler als `isError`, fehlende Pflichtparameter,
+unbekanntes Werkzeug, und dass eine Hauptthread-Uebergabe in einem fremden
+Draht verweigert wird, nach der Frist aufgit und die zurueckgenommene Aktion
+nicht mehr laeuft.
+
+## Befunde aus der Arbeit (Korrekturen, die die Tests erzwungen haben)
+
+* `tools/call` antwortete ohne JSON-RPC-Huelle (nur das nackte Ergebnis). Korrigiert
+  in `src/mcp/lm.mcp.protocol.pas`: `ToolResultObject(...)` + `ResultText(idd, …)`.
+* `HostIsLocal` verwarf `[::1]:4571` (Schnitt an einem Doppelpunkt). Korrigiert
+  (Klammer-Zweig).
+* `RunOnMainThreadTimeout` ignorierte seine eigene Frist
+  (`src/ide/lm.maintread.pas:385` verglich mit `_HandoffTimeoutMs` statt
+  `aTimeoutMs`) — ohne die Korrektur hätte die 55-s-Grenze des MCP-Dienstes nur
+  auf dem Papier gestanden.
+* Die vorgebauten Einheiten von FPC 3.2.2 sind **älter** als die Quelle unter
+  `/usr/share/fpcsrc`: `TFPHTTPServer` hat dort kein `Address`-Feld, die Antwort
+  heisst `Code` (nicht `ResponseNo`), `TRequest` hat kein `Document`. Darum ist
+  das Binden auf 127.0.0.1 nicht möglich (siehe `LIMITATIONS.md` Punkt 1) und
+  die Absenderpruefung noetig.
+* Die IDE-Anmeldungsseite: `TIDEOptionsFrame` gibt es in 4.8.0 nicht, die Basis
+  heisst `TAbstractIDEOptionsEditor` (`components/ideintf/ideopteditorintf.pas:70`),
+  Anmeldung mit `RegisterIDEOptionsEditor(GroupEnvironment, TLMOptionsFrame, 2140)`.
+  `TApplication.AddIdleHandler` existiert nicht — Auto-Start passiert direkt in
+  `TLMController.Create`, weil ein lauschender Port nichts von der IDE braucht.
+* Kopflos (ohne IDE) schreibt `CodeToolBoss.RenameIdentifier` + `ApplyChanges`
+  `true`, aber nicht auf die Platte. Der Fehlerpfad stimmt dagegen
+  (`ErrorMessage = 'expected FooBar, but ZzzRenamed found'`). Darum prüft
+  `rename_symbol` nach und sagt in `method`, welcher Weg gewirkt hat.
+
+## Noch nicht bewiesen (dafür ist die IDE noetig)
+
+1. Dass das Paket in der IDE anläuft: `lazbuild --add-package` + `--build-ide=`
+   und dann der IDE-Start. Compiliert ist alles, **gebunden** und gestartet noch nicht.
+2. Dass die IDE-Werkzeuge in der echten IDE antworten (`project_info`,
+   `editor_*`, `build_project`/`build_status`/`build_messages`, `find_usages`,
+   `hover_info`, `rename_symbol` auf dem Erfolgspfad, `ide_command`).
+3. Dass die Optionen-Seite in `Werkzeuge ▸ Einstellungen ▸ Umgebung` erscheint, ihre
+   Knöpfe (Starten/Stoppen/Protokoll) wirken und Read-only die schreibenden
+   Werkzeuge bremst.
+4. Dass der Server bei IDE-Ende sauber hochfährt und ein Neustart ohne
+   IDE-Neustart klappt.
+
+Das sind genau die Punkte, die `./install_ide.sh` und danach `./smoke_mcp.sh`
+plus ein pi-Verbindungstest zeigen. Der Bau des IDE-Binaries dauert einige
+Minuten und veraendert das IDE-Profil (Backup nach `~/.lazarus.bak`) — darum
+passiert er nur nach ausdruecklicher Freigabe.
+
+## Offene Punkte bewusst ausser Reichweite
+
+`LIMITATIONS.md` hält sie fest: keine Bindung auf 127.0.0.1 (Absenderpruefung
+stattdessen), kein `code_outline` (Unit `simpleparser` fehlt auf diesem System),
+Formular-Designer nicht formbar, keine `fpcunit`-Läufe aus der IDE, keine
+modalen IDE-Dialoge von aussen beantwortbar, Debugger nur auf Kommando-Stufe,
+und die Platten-Werkzeuge ohne Wurzel-Liste.
+
+## Ergaenzung: Beweis in der echten IDE (Wegwerf-Profil, ~/.lazarus unberuehrt)
+
+Gebaut nach `/tmp/lazsrc_mcp` (Quellenkopie) mit Profil `/tmp/lazp_mcp`, Binary
+`/tmp/lazsrc_mcp/lazarus`; `--build-ide=` rc 0, 24 eigene Einheiten ohne Warnung.
+Die IDE startet, der Dienst horcht von selbst auf 4571 (`GET` → 405, Listener
+`0.0.0.0:4571`), `smoke_mcp.sh` ist voll gruen (initialize/Session, **44** Werkzeuge,
+`project_info` mit `ide_version 4.8.0.0 (LCL)`, fremder Origin 403, DELETE 204).
+`tests/ide_drive.sh` zeigt zusätzlich: `open_project`, `project_info`,
+`editor_list/read`, `open_file`, `write_file`, `editor_edit` (Aenderung auf der
+Platte), `editor_revert`, `build_modes`, `project_options`, `build_status`,
+`save_all` arbeiten; SIGTERM faehrt alles sauber hoch (Port wieder frei).
+Bildschirm: `/tmp/pi-shot-1794604803.png` — IDE mit Projekt, kein modalem Dialog.
+
+Alle damals offenen Defekte sind inzwischen **gefixt und in der IDE bewiesen**
+(naechster Abschnitt): verbuggte Dateiliste (`aList.Add(u.Text)` statt
+`aList.Assign(u)`) plus Vorpruefung `CheckFileList`, `ide_command` ueber die
+Zahl-Kennung statt des uebersetzten Namens, `save_all` antwortet `ok`,
+`server.log` liegt jetzt im Profil (und faellt auf den Temp-Ordner zurueck, wenn
+das Profil nicht beschreibbar ist), und die Werkzeugzahl ist **42** — das
+Nachzaehlen im laufenden IDE-Betrieb bestaetigt 42, die fruehere 44 war ein
+ Zaehlfehler.
+
+## Beweis-Runde im laufenden IDE-Betrieb (2026-11-14)
+
+Wegwerf-IDE: Quellen `/tmp/lazsrc_mcp`, Profil `/tmp/lazp_mcp`, Binary
+`/tmp/lazsrc_mcp/lazarus`, Beispielprojekt `/tmp/lmct_proj` (project1.lpr,
+umain.pas, ucall.pas). Treiber war `curl` gegen `POST /mcp` mit der
+Session-Kennung aus dem Antwortkopf. Immer **eine** IDE, Nebenfenster wurden
+geschlossen.
+
+### protokollierte Werkzeugpruefung (live, mit Antwortauszuegen)
+
+| Werkzeug | Beweis |
+|---|---|
+| `initialize` / `tools/list` | `serverInfo lazagent_mcp`, Protokoll `2025-06-18`, **42** Werkzeuge, jedes mit `inputSchema`-Objekt |
+| `project_info` | `ide_version 4.8.0.0 (LCL)`, Einheiten mit `is_main`, `search_paths` nach dem Bau mit `lib` |
+| `build_project` | Erstbau 38 s (`job_id`, `elapsed_ms 38437`, `success true`, `error_count 0`), inkrementell 150-250 ms; Ausgabeverzeichnis `lib/{project1.compiled,project1.o,umain.o,umain.ppu}` wirklich neu; mit `unit_output_dir` umgestellt → `lib2` gefuellt |
+| `build_status` | `last_job` + `ide_building`; bei offener IDE-Rueckfrage `modal_dialog` + `modal_note` |
+| `build_messages` | Fehler als `{"severity":"error","file":"…/project1.lpr","line":9,"column":11,"message":"Identifier not found \"Quadruple\""}` |
+| `build_file` | `{"call":"DoBuildFile","modal_result":1,"meaning":"mrOk: …"}` |
+| `run_program` | `exit=0 --output-- 301` nach `editor_write` + Bau — das Programm hat wirklich gerechnet |
+| `run_without_debugger` | `DoRunFile` → `mrCancel`, Fallback `ecRunWithoutDebugging` ausgefuehrt (Programmstart beobachtet) |
+| `ide_command` | `ecRunWithoutDebugging` → `enabled true, executed true`; `ecSave`/`ecSaveAll` → `enabled false` mit Klartext, nichts ausgefuehrt; verbotener Name → Ablehnung mit der Allowlist im Text |
+| `editor_list/read/edit/write/close/revert` | `modified`-Wechsel verfolgt, `edit applied (unsaved)`, `written and saved: …`, `DoCloseEditorFile`/`DoRevertEditorFile` mit `modal_result 1` |
+| `save_all` | `ok` |
+| `open_file`, `open_identifier`, `find_definition` | Reiter entstanden; `open_identifier` → `mrOk`; `find_definition` mit Text-Fallback samt CodeTools-Grund |
+| `project_add_file` / `project_remove_file` | `uextra.pas` in `project_info` drin und wieder draussen |
+| `open_project` / `close_project` | nach `close_project` ist `project_info` leer, nach `open_project` wieder da, Bau laeuft danach |
+| `build_modes` | `list` (eine Bauweise, Optionen zusammengefasst), `set mode:"Default"` → `{"active_build_mode":"Default"}` |
+| `project_options` | `get` (Compilerschalter), `set unit_output_dir` → `changed:["unit_output_dir"]` + Nachbau im neuen Ordner |
+| `find_usages` | Deklaration in `umain.pas` → `count 2` (CodeTools) **plus** `text_match_count 1-2` (project1.lpr, ucall.pas) mit `note` |
+| `hover_info` | `var aValue: Integer` auf der Deklaration; ueber Unit-Grenze `declarations[]` mit `verified: false` |
+| `rename_symbol` | `renamed_count 2`, `method text_positions`, `editors_reloaded 1`, `complete false` + `remaining[]` (die anderen Dateien), nach `edit_file`-Nachbau wieder gruen |
+| `debug_state`, `debug_breakpoint` | `debugger state: none`; Haltepunkt ueber `ecToggleBreakPoint`; `list` nennt `source` (`.lps`) und `note` |
+| Read-only | mit `read_only: true`: `write_file`, `edit_file`, `run_program`, `editor_write`, `build_project`, `ide_command`, `project_options set` abgelehnt; `read_file`, `project_options get`, `build_modes list`, `debug_breakpoint list`, `find_usages` arbeiten |
+
+### Defekte, die diese Runde gefunden und gefixt hat
+
+1. **Der Bau wurde nie fertig.** Ursache: die IDE hielt ein modales Fenster
+   `Dateien auf dem Datenträger wurden geändert:` offen — ausgelöst durch unsere
+   eigenen Platten-Schreibwerkzeuge. Gegenmassnahme: IDE-Puffer nach dem
+   Schreiben neu laden (`RevertBuffer`, `RefreshCodeBufferFromDisk`,
+   `ForceRefreshCodeBufferFromDisk` in `src/ide/lm.ideapi.pas`; IDE-Seite
+   `IdeAfterDiskWrite` in `src/ide/lm.tools.ide.pas`, nur noch von dieser einen
+   Einheit installiert), Antwortfelder `editors_reloaded` / `stale_editors` /
+   `stale_note`, und `build_project`/`build_status` melden `modal_dialog`.
+2. **Read-only war luckenhaft.** `write_file`/`edit_file`/`run_program` schrieben
+   trotz `read_only: true`, weil die Pruefung nur in vier IDE-Werkzeugen stand.
+   Jetzt prueft `TLMToolRegistry.ExecuteTool` zentral anhand von `Writing` /
+   `WritesFor` (`src/core/lm.tools.pas`), mit vier neuen Tests
+   (`TTestReadOnlyGate`).
+3. **Umbenennen meldete Erfolg, ohne zu schreiben.** `WordAt` prüfte die falsche
+   Position fuer das Wortende; `RenameInText` fand nichts, und der CodeTools-Pfad
+   wurde als "schon geschrieben" gedeutet. Neu: `WordBoundary` in
+   `src/core/lm.textscan.pas`, ehrliche Pruefung gegen den Plattenstand
+   (`method`, `complete`, `remaining`, `missed_note`), Tests
+   `TestRenameActuallyWritesTheFiles`.
+4. **`build_project`-Antwort hatte zweimal `status`** — fpjson warf
+   `Duplicate object member: "status"`. Das Job-Feld heisst jetzt `build_result`.
+5. **`debug_breakpoint action:list`** las die gespeicherte `.lps` und schwieg
+   dazu. Jetzt nennt die Antwort `source` und `note`, und die Werkzeugbeschreibung
+   sagt, dass `set` ein Umschalter ist.
+6. **`FindDefinition` ohne Grund.** Die Meldung nannte nur "no declaration found";
+   jetzt haengt der CodeTools-Grund an (`… - CodeTools says: Unit nicht gefunden:
+   ObjPas`) und die Durchsuchung liefert die Deklarationszeilen.
+7. Kleinigkeiten: `log_level` als Einstellung (vorher gab es keinen Weg, die
+   Debug-Stufe zu erreichen, und damit war der Pufferstreit nicht sichtbar),
+   `WritableLogFileName` (Profil nicht beschreibbar → Temp-Ordner),
+   `SetConfigBaseDir` ueber `lm.register` (vorher war `LazarusIDE` beim Laden der
+   Einheit noch `nil`, die Einstellung lag im Home-Ordner).
+
+### Stand der automatischen Pruefung
+
+`./compile_mcp.sh` → OK, 0 Warnungen. `./run_tests.sh` → **53 Tests, 0 Fehler,
+0 Fehlermeldungen** (neu: `TTestTextScan`, `TTestCodeTools`, `TTestConfigLog`
+inkl. `TestRingKeepsAndCountsLines`, `TTestReadOnlyGate`). `./run_e2e.sh` →
+gruen (HTTP ohne IDE).
+
+### Beweis-Runde in der GUI (2026-11-14, 05:00-05:20)
+
+Gelauscht hat die IDE aus dem Wegwerf-Bau `/tmp/lazsrc_mcp/lazarus`
+mit Profil `/tmp/lazp_inst` und dem Versuchsprojekt `/tmp/lmct_proj`.
+
+1. **Optionen-Seite ist da**: `Werkzeuge ▸ Einstellungen` (Strg+Umsch+O) →
+   `Umgebung ▸ lazagent_mcp`. Sichtbar: Ankreuzen fuer Serverbetrieb, Auto-Start
+   und Read-only, Port (4571), Token plus "neues Token", der Schalter fuer
+   Absender ausserhalb von 127.0.0.1, die Protokoll-Stufe (`info`), dazu
+   "Server starten", "Server stoppen", "Protokoll holen" und das Protokoll-Memo.
+2. **Neustart des Servers ohne IDE-Neustart** ist geprueft: "Server stoppen" →
+   `ss -ltnp` zeigt keinen Hoerer auf 4571, `curl` liefert `Verbindung abgelehnt`,
+   im Protokoll `mcp: the server stopped`, die Statuszeile "Status: not
+   listening", das Merkblatt "Der Server steht."; "Server starten" →
+   `lazagent_mcp listening on 127.0.0.1:4571 (42 tools)`, neue Session-Kennung,
+   `tools/list` erneut 42 Werkzeuge. Zweimal wiederholt, weil ein Klick daneben
+   dieselbe Zeile liefern kann wie ein Treffer.
+3. **"Protokoll holen" wirkt**: das Merkblatt sagt danach
+   `Protokoll: 6 Zeilen aus dem Speicher, 0 fehlgeschlagene Schreibversuche,
+   Datei: /tmp/lazp_inst/lazagent_mcp/server.log`. Die Zahl ist neu
+   (`LogBufferLineCount` in `src/core/lm.log.pas`), weil ein Memo mit einer
+   sichtbaren Zeile nicht von sechs Zeilen zu unterscheiden war. Der Ring selbst
+   war schon immer in Ordnung — der neue Test `TestRingKeepsAndCountsLines`
+   belegt Fuellen, Ueberlaufen-Lassen und Leeren.
+4. **"Übernehmen" schreibt die Einstellungsdatei**: `/tmp/lazp_inst/lazagent_mcp/
+   config.json` mit `enabled`, `port`, `token`, **`autostart`** (ein Wort, nicht
+   `auto_start`), `read_only`, `allow_non_loopback`, `log_level`.
+
+### Installation und Deinstallation (Wegwerf-Profile, nie `~/.lazarus`)
+
+* `LAZARUS_CONFIG_DIR=/tmp/lazp_inst LAZARUS_DIR=/tmp/lazsrc_mcp
+   ./install_ide.sh --yes` → rc 0, Profil-Backup `/tmp/lazp_inst.bak`, das Paket
+   im Profil eingetragen, IDE neu gebaut (136620520 Bytes), und die so gestartete
+   IDE beantwortete `smoke_mcp.sh` komplett (`tools/list ok 42 werkzeuge`).
+* **`lazbuild` 4.8.0 hat kein `--remove-package`** — der alte Rueckweg endete
+   wirkungslos mit `Error: (lazbuild) Invalid option at position 3:
+   "remove-package"`. Das Profil haelt das Paket an drei Stellen, und alle drei
+   muss `uninstall_ide.sh` jetzt sauber zurueckbauen (mit `.uninstallbak` als
+   Sicherung): `packagefiles.xml` (`UserPkgLinks`), `staticpackages.inc` und
+   `miscellaneousoptions.xml` (`StaticAutoInstallPackages` — fehlt der Eintrag
+   dort, bricht der Neubaue mit `Error: (lazbuild) Kann Package nicht laden …
+   Es war zur Installation vorgemerkt`).
+* Beide Zweige sind geprueft: mit Backup stellt das Skript das Profil wieder her
+   (Paket danach nicht mehr vorhanden), ohne Backup entfernt es die drei
+   Eintraege und baut neu — das IDE-Praefix wird von 136621080 auf **133222688
+   Bytes** kleiner, das Profil nennt `lazagent_mcp` nirgends mehr, und die
+   gestartete IDE hoert **nicht** auf 4571 (`curl code=000`). Die Einstellungs-
+   und Protokollmappe laesst das Skript absichtlich liegen und nennt den Pfad.
+
+### Rauch-Folge erweitert (2026-11-14, 12:45-12:50)
+
+`smoke_mcp.sh` ruft jetzt zusaetzlich **list_dir**, **search_files**,
+**clear_build_messages** und **debug_state** auf — jedes nur, wenn es die
+Gegenstelle gibt (der Headless-Dienst aus `run_e2e.sh` kennt nur sechs
+Platten-Werkzeuge, die IDE antwortet mit 42). Vorher war die Frage, ob ein
+Werkzeug da ist, mit `grep '"name":"list_dir"'` gestellt — fpjson schreibt aber
+`"name" : "list_dir"` mit Leerzeichen, darum heissen vier Zeilen
+`uebersprungen (nicht vorhanden)`, obwohl die IDE 42 Werkzeuge nannte. Jetzt
+entscheidet ein Python-Auswerter ueber `result.tools[].name`. Ergebnis gegen die
+laufende IDE: alle vier **ok**, `smoke_mcp.sh` rc 0. Damit sind alle Platten- und
+Lese-Werkzeuge mindestens einmal live durch den HTTP-Rahmen gegangen; nur die
+Schritt-Werkzeuge des Debuggers (`debug_step_into/-over/-out/-pause`) bleiben
+unbelegt, weil in dieser Umgebung keine Debug-Sitzung zustande kommt
+(LIMITATIONS Punkt 4).
+
+Ausserdem ist der Zyklus **installieren → deinstallieren → wieder installieren**
+am Wegwerf-Profil `/tmp/lazp_mcp` durchgespielt: nach der Deinstallation fehlte
+das Paket überall und die IDE hoerte nicht auf 4571, nach `install_ide.sh --yes`
+(12:46, 0 Fehler) war das Binary wieder 136621080 Bytes und `tools/list` lieferte
+42 Werkzeuge.
+
+### Ungespeicherte Daten: blinde Fundstellen gefixt (2026-11-14, 13:20-14:20)
+
+**Befund (live, in der IDE des Nutzers).** Das aktive Projekt war ein **nie
+gespeichertes** Projekt: `project_info` antwortete `project_file: ""` mit den
+Einheiten `project1.lpr` und `unit1.pas` (relative Namen, kein Projektordner),
+der Arbeitsordner des IDE-Prozesses war `/home/muckl`, die Dateien lagen in
+`/home/muckl/tmp`. `find_usages` auf `Form1` in `unit1.pas:19` antwortete
+`count: 1`, `text_match_count: 0` — die Fundstelle
+`/home/muckl/tmp/project1.lpr:25` (`Application.CreateForm(TForm1, Form1);`)
+fehlte still. Ursache: ohne Projektordner gingen die relativen Einheiten-Namen
+ungeroestet in die Dateiliste, `ReadTextLines` fand sie nicht und schwieg, und
+`PositionArgs` liess nur Plattendateien zu (`file not found: unit1.pas`).
+
+**Fix (fuenf Einheiten, keine neue IDE-Annahme erfunden).**
+
+* `src/core/lm.projectpaths.pas`: `PathIsAbsolute`, `SameUnitBaseName` und
+  `SourceFileCandidates(aName, aProjectDir, aKnownNames, aExtraDirs, aCwd, aOut)`
+  — Kandidaten in dieser Reihenfolge: der absolute Name selbst, der Projektordner,
+  der Ordner einer offenen IDE-Datei mit demselben Tragenamen, die Ordner der schon
+  aufgeloessten Dateien, zuletzt der Arbeitsordner der IDE. Nichts wird geraten;
+  ob es die Datei gibt, prueft der Aufrufer.
+* `src/ide/lm.ideapi.pas`: `CollectSearchFilesEx(aList, aBufferOnly, aUnresolved,
+  aFromHistory)` (drei Durchgaenge — erst die direkten Anker, dann die gelernten
+  Ordner, zuletzt die Ordner der von der IDE gemerkten offenen Dateien:
+  `TLMIdeApi.RecentOpenFileNames` ueber `IDEEnvironmentOptions.GetRecentFiles
+  (irhOpenFiles, …)`; noetig, weil die wiederhergestellten Editoren eines nie
+  gespeicherten Projekts selbst nur `unit1.pas` tragen),
+  `TLMIdeApi.WorkingDir`, `EditorIndexOfSourceName` (nur zum Suchen und Melden,
+  nicht als Pfad eines Schreibers) und `SourceTextForScan(aFile, out aText,
+  aOrigin)` mit `aOrigin` = `editor buffer` | `codetools buffer` | `disk` — ein
+  IDE-Puffer mit eigenen Aenderungen oder ohne Plattendatei wird im Puffer gelesen,
+  nicht auf der Platte. `CollectSearchFiles` bleibt als Huelle (Bestandsaufrufer
+  laufen weiter), `CollectDeclarationLines` nutzt die neuen Wege.
+* `src/core/lm.textscan.pas`: `ScanTextForWord`, `WordAtTextPosition` und der
+  gemeinsame Durchsucher `ScanLinesForWord`; `ScanFileForWord` und `WordAtPosition`
+  sind jetzt die Huellen ueber der Platte.
+* `src/ide/lm.codetools.pas`: `SourceLineOf(aCode, aFile, aLine, aCache)` holt den
+  Zeilentext aus dem CodeTools-Puffer (`aCode.Source`), nur ohne Puffer von der
+  Platte; die Ablage ist jetzt pro Datei indeksiert (`procedure FreeLineCache`).
+  Nebenbei ein alter Fehler gefixt: die Ein-Slot-Ablage wurde je Datei nur einmal
+  gefuellt, bei Fundstellen in mehreren Dateien konnte eine fremde Zeile im `text`
+  stehen. `CTRenameSymbol` bekam `aBufferOnly` — ohne Plattendatei wird im Puffer
+  nachgesehen (`CodeToolBoss.FindFile`), **nicht** geschrieben, und die Antwort
+  nennt den Grund.
+* `src/ide/lm.tools.code.pas`: Positionen duerfen jetzt auch eine Quelle nennen,
+  die nur die IDE haelt (`IdeHoldsSource`; sonst sagt die Antwort
+  `file not found: <x> - no such file on disk, and the IDE holds no open editor or
+  CodeTools buffer under this name either`). `find_usages` meldet `files_searched`,
+  `unsaved_buffer_files[]`, `text_matches_from_unsaved_buffers`,
+  `unreadable_project_files[]` und `data_note`; `rename_symbol` meldet
+  `unsaved_buffer_files[]` + `data_note` und zaehlt Puffer-Stellen ehrlich in
+  `remaining`. Die Dateiliste fuer CodeTools bekommt zusaetzlich die Puffer-Namen:
+  ohne sie war sie bei einem nie gespeicherten Projekt leer und CodeTools brach
+  mit `the file list is empty` ab — genau dem Fall, um den es geht.
+
+**Beleg.** `./run_tests.sh` → **61 Tests, 0 Fehler, 0 Fehlermeldungen** (neue
+Suite `TTestUnsavedSources`: Pfadkandidaten — eigener Name, Projektordner, Anker
+ueber einen offenen Editor, fremde Editoren erfinden keinen Ordner, der gelernte
+Ordner vor dem Arbeitsordner — und Text-Suche/Position im Puffer; die
+Platten-Suche bleibt auf derselben Quelle blind, der Test haelt genau diesen
+Unterschied fest). `./compile_mcp.sh` → **OK: alle Einheiten kompilieren**
+(`build/compile_mcp.log`, enthaelt `lm.ideapi`, `lm.tools.code`, `lm.codetools`).
+Doku: `TOOLS.md` (drei Werkzeug-Zeilen und der Abschnitt ueber den laufenden
+IDE-Betrieb), `LIMITATIONS.md` Punkt 15 (was mit einer Quelle ohne Plattendatei
+nicht geht: umbenennen nicht, nur im Editor aendern oder erst speichern).
+
+**Live belegt (2026-11-14, 14:05-14:12, IDE des Nutzers).** Der Nutzer hatte
+ausdruecklich gewaehlt: "Deine echte IDE neu bauen". Neu gebaut mit
+`LAZARUS_CONFIG_DIR=/home/muckl/.lazarus LAZARUS_DIR=/tmp/lazsrc_mcp
+./install_ide.sh --yes` (Log `/home/muckl/lm_install2.log`, Binary
+`/tmp/lazsrc_mcp/lazarus`, in `~/.lazarus/bin/lazarus` kopiert; das alte liegt als
+`~/.lazarus/bin/lazarus.pre-fix-1253` bereit, Profil-Backup
+`~/.lazarus.bak`). Die wiederhergestellte Sitzung trug dasselbe ungespeicherte
+Projekt (`project_file: ""`, Editor `unit1.pas` relativ). Aufgerufen wurde mit
+`/home/muckl/lmcall.sh <werkzeug> '<argumente-json>'` (eigene Session, weil pi
+nach dem IDE-Neustart eine abgelaufene `Mcp-Session-Id` mitschleppte —
+Antwort: `unknown or missing session`).
+
+* `find_usages {"unit_file":"unit1.pas","line":19,"column":3}` (relativer Name,
+  vorher `file not found`): `text_matches` finden `unit1.pas:19` **und**
+  `/home/muckl/tmp/project1.lpr:25` (`Application.CreateForm(TForm1, Form1);`),
+  dazu `found_via_ide_open_files_history: ["unit1.pas","project1.lpr"]` und
+  `data_note`. Vorher: `count: 1`, `text_match_count: 0`.
+* derselbe Suchlauf mit vollem Pfad: CodeTools selbst loest jetzt beide auf —
+  `count: 2`, Fundstellen unit1.pas:19 und project1.lpr:25.
+* Puffer gegen Platte: nach `editor_edit` (ungenutzt gespeichert) an
+  `/home/muckl/tmp/lm_live/buffer_probe.pas` meldet `find_usages` (Zeile 4,
+  Spalte 11) die Zeile 12 mit `MarkerProc;` — auf der Platte existiert diese
+  Zeile nicht (Datei hat 9 Zeilen); Antwort traegt
+  `text_matches_from_unsaved_buffers: 1`.
+* Quelle ohne Plattendatei: `never_saved.pas` nach dem Oeffnen von der Platte
+  geloescht — `find_usages` findet `count: 2` im IDE-Puffer und meldet die Datei
+  in `unsaved_buffer_files[]`.
+* `hover_info` (relativer Name) antwortet `var Form1: TForm1 = class(TForm)`,
+  `find_definition` (relativ) liefert den Muster-Fund
+  `/home/muckl/tmp/unit1.pas:11` statt `file not found`.
+* `./smoke_mcp.sh` gegen den neugebauten Dienst: **OK** (42 Werkzeuge,
+  Ursprung-403, GET 405, DELETE 204).
+
+**Zwei Nachfaelle, erst live aufgefallen (14:10-14:20).** (1) `rename_symbol`
+meldete bei einer Quelle ohne Plattendatei `no reference to GhostMarker found at
+/home/muckl/tmp/lm_live/never_saved.pas:4:11` — die CodeTools-Liste kannte nur
+die Plattendateien, der Puffername fehlte. Seid umbauen gilt: `ctfiles := files`
+plus Puffer-Namen (bei beiden Werkzeugen), und ohne Plattendatei wird im Puffer
+geaendert, nicht geschrieben. Live: `renamed_count: 2`, `method: codetools`,
+`files_written: []`, `unsaved_buffer_files: [".../never_saved.pas"]`,
+`complete: true`; `editor_read` zeigt den neuen Namen im Puffer. (2) Das
+`unsaved_note` ("the rename was written to those disk files") erschien auch, wenn
+nichts geschrieben wurde — es haengt jetzt an `changed.Count > 0`.
+Nach beiden Anderungen: `./compile_mcp.sh` OK, `./run_tests.sh` 61 Tests 0 Fehler,
+IDE neu gebaut (`/home/muckl/lm_install4.log`, Binary 14:16, nach
+`~/.lazarus/bin/lazarus` kopiert) und die Suche gegen dieselbe wiederhergestellte
+Sitzung erneut bestaetigt (`unit1.pas` relativ → Fundstelle project1.lpr:25,
+`found_via_ide_open_files_history`). Wegwerfobjekte unter `/home/muckl/tmp/lm_live`
+sind wieder geloescht; am Projekt des Nutzers wurde nichts umbenannt.
+
+### Stille Quellen gefixt: Mehrdeutigkeit, ueberschriebene IDE-Arbeit, zwei Zugriffsfehler (2026-11-14, 14:30-17:40)
+
+**Auftrag.** Der Nutzer fragte "also keine bugs mehr?" und sagte dann: "du fixt
+bitte alle bugs die du kennst. teste es. mach autonom. die ide darfst du neu
+compilieren wie du willst." Abgearbeitet sind die bekannten Fehler an der
+Datei-Aufloesung und an den Platten-Werkzeugen; was Werkzeuge braucht, die es
+nicht gibt (Punkt 2, 4, 5, 6, 14 in LIMITATIONS.md), steht dort weiter.
+
+**1) Mehrdeutigkeit statt erster Fund.** `SourceFileCandidates` entschied still:
+der erste existierende Kandidat gewann. Neu `ExistingSourceFiles(...)` in
+`src/core/lm.projectpaths.pas` (alle Kandidaten, Reihenfolge behalten, reine
+Funktion) und in `CollectSearchFilesEx` (`src/ide/lm.ideapi.pas`) die
+`ambiguous_files[]`-Meldung mit `name`, `used`, `also_exists[]`; der
+Arbeitsordner der IDE ist aus der ersten und zweiten Aufloesungsstufe genommen
+(er war der Grundanker des alten Fehlers) und wird erst fuer Namen benutzt, die
+sonst nirgends sind, mit drittem Durchgang ueber die IDE-Sitzungsliste.
+`rename_symbol` mit einem relativen, mehrdeutigen Namen **lehnt ab** (Live:
+`rename_symbol refused: this name exists at more than one place, and a rename
+cannot guess which one is meant. … /home/muckl/tmp/unit1.pas |
+/home/muckl/unit1.pas`). Der Hinweistext bei einer *gelungenen* Umbenennung sagt
+ausdruecklich, dass die Liste die Projekt-Namen beschreibt und nicht behauptet,
+das umbenannte Ziel waere mehrdeutig gewesen.
+
+**2) Die Platten-Werkzeuge fragten nur die Platte.** `write_file`
+(`TLMIdeApi.WriteFileThroughEditor` setzt Editor-Text und speichert) haette die
+ungespeicherte Arbeit des Nutzers ersatzlos ersetzt; `edit_file` suchte `oldText`
+in der Plattenfassung. Neu zwei Haken in `src/core/lm.tools.fs.pas` —
+`TLMFSBufferConflict` (Abweichung, Puffer-Text, `bufferOnly`) und
+`TLMFSBufferText` (Text der IDE, auch ohne Abweichung) — beantwortet von
+`IdeBufferConflict`/`IdeBufferText` in `src/ide/lm.tools.ide.pas`
+(`TBufferStateJob` mit `WantText`, ueber `RunOnMainThread`). Antworten jetzt:
+`write_file` → `refused: … force=true … save_all … editor_revert …`;
+`edit_file` → will `base` (`buffer`/`disk`), sagt `base="disk" is not possible
+here` wenn es keine Plattendatei gibt; `read_file` → Hinweis auf die Abweichung
+und `view="buffer"` fuer die Editorfassung. Die Suche (`find_usages`) liest
+ebenbei auch einen **gespeicherten** Editor aus dem Puffer, wenn der Aufrufer
+`view`/`base` will — vorher endete das bei `the IDE holds no editor text for …`.
+
+**3) Zwei Zugriffsfehler, die die IDE statt einer Antwort hatten.** (a)
+`rename_symbol` mit mehrdeutigem Namen verliess seinen `try` vor
+`ctfiles := TStringList.Create;` — das `finally` gab einen unverwerteten Zeiger
+frei (Access Violation, vorher schon in `CTRenamingSymbol` mit `held`). (b)
+`project_info` las `unres.Count` **nach** `unres.Free` im `finally` — live:
+`tool project_info failed: main-thread action failed: EAccessViolation: Access
+violation`. Beide behoben; der statische Pruefer (`check_sources.sh`, vor
+`compile_mcp.sh` und `run_tests.sh`) hat dafuer zwei Regeln: Objekt nur im `try`
+erzeugt, immer im `finally` frei (Regel 3) und **nach** dem `finally` noch
+benutzt (Regel 4). Regel 4 ist bewiesen, indem der Fehler in einer
+Quelle-Kopie wieder eingebaut wurde: `FEHLER (stille Quelle):
+…/lm.tools.ide.pas:191: unres wird im finally freigegeben und danach noch
+benutzt — Zugriff auf Freigegebenes`, Rueckgabe 1; am echten Quellbaum bleibt
+sie still.
+
+**4) `project_info` loest dieselben Namen.** `resolved`, `exists` auf dem
+aufgeloesten Pfad, `in_ide_buffer_only`, `units_not_found` und `data_note` fuer
+das nie gespeicherte Projekt. Live vorher/nachher: Einheiten `unit1.pas` /
+`project1.lpr` mit `exists: false` → jetzt `resolved:
+"/home/muckl/tmp/unit1.pas"` / `"/home/muckl/tmp/project1.lpr"`, `exists: true`.
+
+**5) `open_file` hielt eine Datei fuer nicht oeffnbar, die es gibt.** Mit einem
+nie gespeicherten Projekt schlug `DoOpenEditorFile(…, [ofAddToProject, …])` fehl
+(`could not open /home/muckl/tmp/lm_live/guard.pas`, waehrend ein schon offener
+Editor `opened:` meldete). Es probiert jetzt ohne `ofAddToProject` weiter und
+meldet nachgemessen denEditor-Namen der IDE (`opened: … (asked as: …)`);
+`ModalResultName` nennt die IDE-Antwort in der Fehlermeldung. Compile-Fehler auf
+dem Weg: die Flag-Menge ist `TOpenFlags`, nicht `TEditorFileOptions`
+(`lm.ideapi.pas(670,10) Error: Identifier not found "TEditorFileOptions"`).
+
+**Nachweis.** Kopflos: `./check_sources.sh` still, `./run_tests.sh` → **67
+Tests, 0 Fehler, 0 Fehlermeldungen** (neu: Mehrdeutigkeits-Faelle der
+Kandidatenliste, `write_file`-Ablehnung, `edit_file`-Rueckfrage und
+`base="buffer"` an einem gespeicherten Editor, `read_file view="buffer"`),
+`./compile_mcp.sh` OK, `./smoke_mcp.sh` OK. Live (IDE aus `/tmp/lazsrc_mcp`
+neu gebaut, `install_ide.sh --yes`, Log `lm_install13.log`/`lm_install14.log`/
+`lm_install15.log`, Binary nach `~/.lazarus/bin/lazarus`): die obigen
+Antworten samt `ambiguous_files`, `found_via_ide_open_files_history`,
+`text_matches_from_unsaved_buffers: 2`, `unsaved_buffer_files[
+"/home/muckl/tmp/lm_live/ghost_clean.pas"]`; am Projekt des Nutzers wurde nichts
+geaendert (`Form1` in `unit1.pas` 2× und `project1.lpr` 1×, kein
+`Hauptformular`).
+
+**Wegwerfobjekte.** Die Mehrdeutigkeit wurde mit Dateien im IDE-Arbeitsverzeichnis
+nachgewiesen (`/home/muckl/project1.lpr`, `/home/muckl/unit1.pas`) und die
+Puffer-Probe unter `/home/muckl/tmp/lm_live/` (`guard.pas`, `clean_edit.pas`,
+`ghost_clean.pas`, `rn_demo.pas`, `plain.txt`); aufraeumen laeuft ueber
+`editor_close` vor dem Loeschen, sonst fragt die IDE beim Schliessen modal nach
+(Punkt 7). Der Helfer `/home/muckl/lmcall.sh` (MCP-Aufruf ueber HTTP mit Session
+— pi's eigener MCP-Client war nach jedem IDE-Neustart mit veralteter Session) und
+die Logs `lm_install*.log`, `lm_ide_run*.log`, `lm_envoptions.pre-kill.xml`
+bleiben im Home-Ordner liegen.
+
+### Echte IDE-Integration aus den Original-Quellen: arbeiten ohne Speicher-Fallstricke (2026-11-15, 22:00 - 2026-11-16, 01:30)
+
+**Auftrag.** "versuche mit dem original sourcecode (gitlab) eine komplette
+integration in die ide hinzubekommen ohne probleme mit nicht gespeicherten
+dateien - es muss einfach sein damit zu arbeiten ohne fallstricke. immer
+speichern nach jeder änderung ist kacke."
+
+**Quelle und Bau.** Lazarus-Tag `lazarus_4_8` nach `/home/muckl/src/lazarus_4_8`
+klont (anonymous HTTPS geht nur auf den `freepascal.org`-Gruppenpfaden;
+`gitlab.freepascal.org` loest hier nicht auf), komplette FPC-Quellen
+`release_3_2_2` nach `/home/muckl/src/fpc_3_2_2`. IDE aus dem Originalbaum gebaut
+(`make bigide`), das eigene Paket bekommt Suchpfade auf die **gebauten** Einheiten
+(`/home/muckl/src/lazarus_4_8/ide/packages/{ideproject,ideutils,ideconfig,
+idedeb...ger,idepackager}/lib/x86_64-linux/gtk2` und
+`units/x86_64-linux/gtk2`) — mit `$(LazarusIDE)`/`$(LCLWidgetType)`-Makros oder
+nur `<PackageName Value="IdePackager"/>` im .lpk heisst es
+`Can't find unit Project` / `Can't find unit InputHistory`. Damit ist der Zugriff
+auf `TProject`, `TUnitInfo` und `WriteProject` moeglich, den die Basis-Klassen
+aus `components/buildintf` nicht hergeben.
+
+**Nichts wird mehr implizit gespeichert.** `DoSaveAll([])` ist aus dem
+Schreib-Hook, `EditorSave` und `save_all` verschwunden; ein Wechseln geht in den
+offenen Editor (Undo bleibt, "geaendert"-Zeichen stimmt), `save_file` ist der
+einzige Zwang auf die Platte und traf live genau eine Datei (zwei dreckige
+Editoren: `saved: /home/muckl/tmp/unit1.pas`, der andere blieb
+`modified true`, seine Plattendatei unveraendert).
+
+**Neue Werkzeuge.** `save_file` (eine Datei) und `save_project_as(dir, base,
+confirm)`: schreibt jede virtuelle Einheit, haengt sie mit
+`nb := CodeToolBoss.LoadFile(tgt, False, False); ui.Source := nb;` an die
+Projekteinheit, schreibt das .lfm und macht mit `prj.ProjectInfoFile := lpi` und
+`prj.WriteProject([pwfIgnoreModified], '', nil)` ein echtes Projekt daraus -
+**ohne** Dialog. Live: aus dem nie gespeicherten project1 wurde
+`project_file: /home/muckl/tmp/project1.lpi`, Einheiten absolut, `build_project`
+danach `success true`.
+
+**Warum nicht anders.** Den CodeTools-Puffer umbenennen (`cb.Filename := tgt`)
+blutet mit Zugriffsfehler: `TCodeCache.OnBufferSetFileName`
+(`components/codetools/codecache.pas:891`) loescht ueber
+`FItems.Find(FindFile(OldFilename))` und fuer einen nackten Namen ist das `Find(nil)`
+(`EAssertionFailed: TNameToItemTree.Find(Nil) (10028)`). `TUnitInfo.SetFilename`
+ist protected und wirft `LazTracer.RaiseGDBException('TUnitInfo.SetFilename
+Source<>nil')`, solange eine Quelle haengt.
+
+**Stattdessen: ablehnen, nie nachfragen lassen.** `VirtualProjectWorkNote` und
+`UnsavableWorkNote` in `src/ide/lm.ideapi.pas` lassen `save_file`, `save_all`,
+`open_project`, `close_project`, `project_add_file`, `project_remove_file`,
+`add_search_path` und `build_project` bei einem Projekt ohne Projektdatei ehrlich
+ablehnen (build nennt die dreckigen Editoren namentlich). Live: kein einziges
+Dialogfenster (`wmctrl -l | grep -c speichern` = 0), vorher stand dort
+"Projekt project1 speichern (*.lpi)". `editor_close` fragt nicht mehr die IDE,
+sondern will `discard_changes=true`.
+
+**Vier weitere Fehler, die der laufende Betrieb zeigte.** (a)
+`TBufferStateJob` suchte den Editor mit dem exakten Namen und sah den nackten
+Namen nie - Hinweis auf die Editorfassung fehlte; jetzt `EditorIndexOfSameFile`.
+(b) `EditorCloseAt` las `ed.FileName` nach `DoCloseEditorFile` ->
+Zugriffsfehler in `save_project_as`; davor gelesen, und `check_sources.sh` hat
+dafuer jetzt Regel 5 (meldet die Kopie absichtlich kaputt:
+`/tmp/chk_bug2/ide/lm.ideapi.pas:542: ed wird nach DoCloseEditorFile noch
+benutzt`). (c) Ein nackter Name traf den ersten Editor mit demselben Tragenamen;
+`EditorBaseNameCandidates` zaehlt, und mehrere Treffer sind kein Treffer
+(`hits > 1 then Result := -1`). (d) `open_file` hat die Datei ins Projekt
+eingetragen, ohne es zu sagen (LIMITATIONS Punkt 17) - jetzt wird die
+Projektliste vor/nach verglichen und die Antwort nennt es.
+
+**CodeTools sehend gemacht.** `FPCSourceDirectory` auf
+`/home/muckl/src/fpc_3_2_2` gestellt: `find_definition` auf `TStringList` liefert
+`defined at /home/muckl/src/fpc_3_2_2/rtl/objpas/classes/classesh.inc:816:3`,
+`find_usages` auf `Form1` liefert `count: 2` von CodeTools (vorher `count: 0`
+plus zwei Wortfunden, weil `unit not found: ObjPas`).
+
+**Beleg.** `./check_sources.sh` still, `./compile_mcp.sh` OK,
+`./run_tests.sh` → **67 Tests, 0 Fehler, 0 Fehlermeldungen**, `./smoke_mcp.sh`
+OK, und die Live-Folge oben. Die IDE des Nutzers laeuft jetzt mit dem aus den
+Originalquellen gebauten Programm (`~/.lazarus/bin/lazarus`, Vorversionen als
+`lazarus.pre-fix-1253`, `lazarus.pre-official`, `lazarus.old` daneben).
+
+### Weiter offen
+
+1. **Installation ins echte Profil `~/.lazarus`** — erledigt am 2026-11-14
+   gegen 13:45/14:05: der Nutzer waehlte auf die Nachfrage, wie der Fix zu
+   pruefen sei, "Deine echte IDE neu bauen". Das Paket sitzt in
+   `~/.lazarus/packagefiles.xml`, das neugebaute IDE-Binary liegt in
+   `~/.lazarus/bin/lazarus` (das alte als `lazarus.pre-fix-1253` behalten,
+   Profil-Backup `~/.lazarus.bak`), der Dienst laeuft auf 127.0.0.1:4571.
+   Vorgefuehrt wie beschrieben: `LAZARUS_CONFIG_DIR=$HOME/.lazarus
+   LAZARUS_DIR=/tmp/lazsrc_mcp ./install_ide.sh --yes` (Quelle-Kopie, weil
+   `/usr/share/lazarus/4.8.0` nicht beschreibbar ist). Achtung: das Skript legt
+   das Binary neben der Quelle ab — der Startpfad des Nutzers
+   (`~/.lazarus/bin/lazarus`) bleibt unveraendert, er muss kopiert werden.
+   Rueckweg `./uninstall_ide.sh`.
+
+## Debugger-Runde im laufenden IDE-Betrieb (2026-11-16)
+
+Der Debugger ist nicht mehr nur Kommando-Stufe. Neue Einheit
+`src/ide/lm.dbg.pas` (mit ehrlichem Ersatzzweig, wenn die IDE-internen Einheiten
+fehlen) redet mit `DebugBossManager`/`TBaseDebugManager`; neue Werkzeuge in
+`src/ide/lm.tools.ide.pas`. Zusammen mit `debugger_state` und
+`debugger_frames` sind es jetzt 21 Debugger-Werkzeuge und 65 Werkzeuge insgesamt:
+
+`debug_state`, `debugger_state`, `debug_breakpoint`, `debug_run`,
+`debug_run_to_cursor`, `debug_step_to_cursor`, `debug_pause`,
+`debug_step_over`, `debug_step_into`, `debug_step_out`, `debug_stop`,
+`debug_detach`, `debug_attach`, `debugger_processes`, `debugger_frames`,
+`debugger_select_frame`, `debugger_locals`, `debugger_evaluate`,
+`debugger_values`, `debugger_set`, `debugger_threads`, `debugger_registers`,
+`debugger_events`, `debugger_console`, `debug_console_input` — und fuer die
+Fenster der IDE `ide_windows`, `ide_close_window`.
+
+### Bewiesen (Wegwerf-Projekt `/home/muckl/tmp/lmcon`, Haltepunkt Zeile 14)
+
+* `debug_run` → `debugger_state`: `{"state": "paused", "allowed_commands":
+  ["run","stop","step_over","step_into","step_out","step_to_cursor",
+  "run_to_cursor","detach","evaluate","modify","step_over_instruction",
+  "step_into_instruction","send_console_input"], "debugger_backend":
+  "FpDebug internal Dwarf-debugger", "execution_point_file": "lmcon.lpr",
+  "execution_point_line": 16}`. Das Programm ist ein echter Prozess
+  (`pgrep -a lmcon` → `274267 /home/muckl/tmp/lmcon/lmcon`). Kein einziges
+  IDE-Fenster blieb zurueck (`wmctrl -l | grep -ci "running your"` → 0).
+* `debugger_frames` → `{"index": 0, "is_current": true, "function":
+  "AddUp(1, 10, '')", "file": "lmcon.lpr", "line": 14}` … `frame_count: 5`.
+* `debugger_locals` → die Werte des Rahmens: `a=1`, `b=10`, `tag=`, `sum=11`,
+  `twice=0`, dazu `$result`/`ADDUP`/`RESULT` (uninitialisierte 32766) und ein
+  `note`. Der Weg dafuer fuehrt ueber `m.Locals.CurrentLocalsList` vor
+  `m.Locals.LocalsList` — die Liste fuellt die IDE beim Halt selbst.
+* `debugger_set {"expression":"sum","value":"42"}` und kurz darauf
+  `debugger_evaluate {"expression":"sum"}` → `{"ok":"yes","type":"LongInt",
+  "text":"42"}`; `a+b` → `11`. Auch die Fehlermeldung des Debuggers kommt
+  unveraendert durch (`Identifier not found: "ParamCount" at start of
+  expression`).
+* `debugger_threads` → zwei Threads mit `thread_id`, `os_thread_id`, `number`,
+  `name`, `state`, `top_function`, `current`.
+* `debugger_select_frame {"index":1}` → `is_current` wandert wirklich (nachgelesen).
+* `debug_run_to_cursor`/`debug_step_to_cursor` auf Zeile 16 → Halt auf Zeile 16,
+  im zweiten Durchlauf `AddUp(2, 10, '')` mit `sum=12`. Noetig dafuer war
+  `TLMIdeApi.EditorPlaceCaret` (`src/ide/lm.ideapi.pas`): die IDE laeuft bis zur
+  Caret-Zeile des Editors, den sie anspaeht, und `OpenFile` springt nicht, wenn
+  die Datei schon offen war — gemessen hielt sie vorher an der alten Caret-Zeile.
+* `debugger_events` → die Spur des ganzen Laufs seit IDE-Start
+  (`none -> idle -> stopped -> starting -> running -> paused -> …`), weil
+  `DbgWatchNow` in `RegisterIdeTools` das Zustands-Abo gleich bei IDE-Start
+  anmeldet.
+* `ide_windows` → `window_count: 11` mit Klassen wie `TMainIDEBar`,
+  `TBreakPointsDlg`, `TPseudoConsoleDlg "Console In/Output"`;
+  `ide_close_window {"index":6,"confirm":true}` → das Assembler-Fenster ist weg,
+  `window_count: 10`. Ohne `confirm` und am Hauptfenster lehnt das Werkzeug ab
+  (beides gemessen).
+
+### Was der Runde vorausging (die zwei Ursachen des festgefahrenen Starts)
+
+Der alte Befund aus Punkt 4 — Fragefenster `Running your application with
+debugger`, kein Prozess, Anfrage laeuft durch — hatte zwei Ursachen, beide
+behoben und gemessen: synchroner Start im Hauptthread (heute
+`StartCommandDeferred`/`DebugStartDeferred` aus einem `TDeferredCmdThread`) und
+das Debug-Info-Format (die IDE bricht den Start still ab, wenn ihr
+Dwarf-Debugger `dsDwarf2/dsDwarf2Set/dsDwarf3` verlangt — `ide/main.pp:7360`
+und `ide/main.pp:7723`). Die Pruefung heisst `DbgBlockingQuestion` und nennt den
+Weg (`project_options` mit `debug_info_type`, seit dieser Runde auch als
+Schluessel lesbar und setzbar: `debug_info_type`, `external_debug_info`).
+
+### Gebliebene Luecken (begruendet, nicht versprochen)
+
+Roh-Register (Punkt 18), Konsole des Programms (Punkt 19 — die IDE richtet sie
+nur fuer einen Debugger ein, der sie unterstuetzt, `ide/debugmanager.pas:
+InitPseudoTerminal`), Prozessliste zum Anhaengen (Punkt 20), Callstack eines
+Halts erst eine Spur spaeter (Punkt 21), und der geerbte MCP-Port des
+gestarteten Programms (Punkt 22).
+

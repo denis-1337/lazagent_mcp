@@ -1,0 +1,58 @@
+#!/bin/bash
+# lazagent_mcp — Installation ins IDE-Profil des Nutzers (Linux).
+# DesignTime-Pakete werden in das IDE-Binary hineingebaut: lazbuild haengt das
+# Paket an das Profil und baut das IDE-Binary neu. Das System-Lazarus unter
+# /usr/share/lazarus bleibt unveraendert; das neue Binary liegt im Profil.
+set -eu
+cd "$(dirname "$0")"
+
+PCP="${LAZARUS_CONFIG_DIR:-$HOME/.lazarus}"
+# Lazarus-Quellen: das System-Lazarus unter /usr/share/lazarus ist
+# unbeschreibbar. Wer ein eigenes Quellenverzeichnis hat (oder eine Kopie wie
+# beim Testlauf), setzt hier LAZARUS_DIR. Ohne es baut lazbuild das IDE-Binary
+# des Lazarus, zu dem es selbst gehoert.
+LDIR=()
+if [ -n "${LAZARUS_DIR:-}" ]; then LDIR=(--lazarusdir="$LAZARUS_DIR"); fi
+PKG="$PWD/lazagent_mcp.lpk"
+
+echo "== lazagent_mcp Installation =="
+echo "Profil (PCP): $PCP"
+echo "Paket:        $PKG"
+[ ${#LDIR[@]} -gt 0 ] && echo "Lazarus-Quellen: $LAZARUS_DIR"
+echo "Achtung: das IDE-Binary wird neu gebaut (einige Minuten)."
+if [ "${1:-}" != "--yes" ]; then
+  read -p "Fortfahren? [j/N] " ans
+  [ "${ans:-}" = "j" ] || { echo abgebrochen; exit 1; }
+fi
+
+if [ -d "$PCP" ]; then
+  cp -a "$PCP" "$PCP.bak" 2>/dev/null || true
+  echo "Profil-Backup: $PCP.bak"
+fi
+
+# Kompilate aus den Quellverzeichnissen nehmen (lazbuild meckert sonst)
+find src lib \( -name "*.ppu" -o -name "*.o" -o -name "*.compiled" \) -delete 2>/dev/null || true
+
+lazbuild --pcp="$PCP" "${LDIR[@]}" --add-package "$PKG"
+lazbuild --pcp="$PCP" "${LDIR[@]}" --build-ide=
+
+echo
+echo "== Fertig =="
+# lazbuild legt das neu gebaute IDE-Binary dorthin, wo die Lazarus-Quellen
+# liegen — nicht ins Profil. Nachmessen statt raten:
+BIN=""
+for c in "${LAZARUS_DIR:-/nonexistent}/lazarus" "$PCP/bin/lazarus"          "$(dirname "$(readlink -f "$(command -v lazbuild)")")/../../lazarus"; do
+  if [ -x "$c" ]; then BIN="$c"; break; fi
+done
+if [ -n "$BIN" ]; then
+  echo "Gebautes IDE-Binary:          $BIN"
+  echo "Starte Lazarus ab jetzt mit:  $BIN --pcp=$PCP"
+else
+  echo "Starte Lazarus ab jetzt mit:  $PCP/bin/lazarus"
+fi
+echo "Einstellungen:                 $PCP/lazagent_mcp/config.json"
+echo "Rückweg:                       ./uninstall_ide.sh (Profil-Backup $PCP.bak)"
+echo "(Der Desktop-Starter zeigt oft noch auf das System-Lazarus ohne Paket.)"
+echo "Der MCP-Dienst laeuft dann auf http://127.0.0.1:4571/mcp"
+echo "Einstellungen: Extras -> Optionen -> Umgebung -> lazagent_mcp"
+echo "Pruefen:       ./smoke_mcp.sh   (gegen den laufenden IDE-Dienst)"
