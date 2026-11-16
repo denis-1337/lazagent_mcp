@@ -926,3 +926,26 @@ IDE des Benutzers (pid 309986, Hafen 4571) unberuehrt.
 Merksatz fuer die naechste Runde: `pgrep -a "bin/lazarus"` findet nichts, weil
 `pgrep` gegen den Prozessnamen prueft — `pgrep -x lazarus` ist der Weg, und
 `ss -ltnp` nennt den Hafenhalter.
+
+## Rahmen beim Anhalten: der Callstack wird selbst angefordert (2026-11-16)
+
+Die Rahmen waren die letzte Debuggerstelle, die von der Launen der IDE abhing:
+ihre Vorratsliste fuellt sich nur, wenn ein IDE-Fenster sie braucht, und die
+Pruefung musste einen zweiten Blick riskieren. `DbgFramesArray`
+(src/ide/lm.dbg.pas) stellt jetzt die vier Anfragen, die ein Callstack kennt —
+`RequestCount`, `RequestAtLeastCount`, `RequestEntries`, `RequestCurrent` an
+`m.CallStack.Supplier` — und setzt danach mit `cs.PrepareRange(0, n)` den
+gewuenschten Bereich, wobei `n` aus `CountLimited(0)`, `HighestUnknown` und
+`LowestUnknown` von `TCallStackBase` folgt (Compilierfehler unterwegs: die
+Konstante `DefaultStackDepth` in `baseDebugManager` ist nicht exportiert,
+im Paket steht `DEFAULT_STACK_DEPTH = 64`).
+
+Gemessen nach dbg36 (install rc 0, Versionszeile des Pakets wieder eingetragen,
+Port nach 15 s): 'Rahmen nach 1 Versuch(en): ["AddUp(1, 10, ...)", '$main',
+'FPC_SysEntry+12', 'SI_PRC_$$__FPC_PROC_START+72', …]', 'debugger_frames zeigt
+AddUp im obersten Rahmen', 'debugger_registers fuer Rahmen 1: Werte oder eine
+Begruendung' mit `{"name": "rax", "value": "0", "thread_id": 312273,
+"stack_frame": 1}`; `./run_live_check.sh` rc 0 mit 29 `ok`-Zeilen
+(/tmp/lm_live21.log). Nicht gemessen: ein Programm mit zwei Faden (die
+`thread_id`-Frage ist gebaut, das Werfprogramm hat einen Faden) und das
+Zustaendigkeitsfeld `FrameDataState`, das die Antwort nicht nennt.

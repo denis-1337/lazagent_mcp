@@ -526,28 +526,36 @@ Programm ohne Debug-Informationen trotzdem übergabefähig wirkt, ist damit nich
 geklärt.
 
 
-## 21. Der Callstack eines Halts kommt in seiner eigenen Zeit
+## 21. Rahmen direkt nach dem Halt: das Paket fordert sie selbst an
 
-Gleich nach einem Halt kann `debugger_frames` leer sein: die IDE holt sich die
-Rahmen von ihrem Debugger-Thread, und zwar nur fuer ihre eigenen Fenster. Das
-Paket fragt deshalb selbst nach — `st.PrepareRange(0, 24)` auf dem Stapel des
-Fadens, genau der Ausloeser, den die IDE intern benutzt
-(`components/lazdebuggers/lazdebuggerfp/fpdebugdebugger.pas:813`
-`UpdateCallstack_DecRef;  // This trigger PrepareRange`) — und sagt dann offen:
-'the frames were asked of the debugger just now; they arrive in its own time, so
-call debugger_frames once more. debugger_state already names the line the
-program stands on ('execution_point_line').'
+Frueher galt: der erste Blick auf `debugger_frames` nach `debug_run` kann leer
+bleiben (Raten: erst `debugger_threads` ansehen, dann erneut fragen). Der Grund
+ist die Bauweise der IDE — ihr Callstack-Vorrat wird nur gefüllt, wenn ein IDE-
+Fenster ihn braucht.
 
-Gemessen laeuft der Regelfall ohne zweiten Aufruf durch: die IDE-Pruefung meldet
-'Rahmen nach 1 Versuch(en): ["AddUp(1, 10, '')", "$main", "FPC_SysEntry+12", …]'
-und haelt die Rahmen als Pruefpunkt ('debugger_frames zeigt AddUp im obersten
-Rahmen'); die Pruefung wiederholt den Aufruf bis dreimal mit einer halben Sekunde
-Abstand, weil der zweite Fall vorkommt. Auf dem Hauptthread schlafen kann das
-Paket nicht: der Debugger-Thread braucht ihn (Punkt 2).
+Das Paket fragt jetzt selbst an, wenn die Liste der IDE leer ist:
+`TCallStackSupplier` (components/debuggerintf/dbgintfdebuggerbase.pp:949) hat
+genau die vier Anfragen, die ein Callstack braucht — `RequestCount(ACallstack)`,
+`RequestAtLeastCount(ACallstack; ACount)`, `RequestEntries(ACallstack)` und
+`RequestCurrent(ACallstack)` — und `TCallStackBase` die dazugehörigen
+Zustandsfelder: `CountLimited(ALimit)`, `LowestUnknown`, `HighestUnknown`,
+`SetHasAtLeastCountInfo(ANum)` und das oeffentliche `PrepareRange(AIndex,
+ACount)`. Eingebaut ist das in `DbgFramesArray` (src/ide/lm.dbg.pas): Faden der
+IDE, Rahmen -1 (der aeusserste, das ist der Haltpunkt) oder eine Zahl aus
+`debugger_frames`, dann Vorratsliste der IDE, sonst `m.CallStack.Supplier` mit
+den vier Anfragen und `PrepareRange`, dann dieselbe Liste.
 
-Wer nicht warten will, liest den Haltpunkt direkt: `debugger_state` nennt
-`execution_point_file` und `execution_point_line`, und `debugger_events` zeigt
-den Weg des Zustands.
+Gemessen nach dem Neubau (dbg36: install rc 0, Paketversionszeile wieder da, Port
+nach 15 s): die IDE-Pruefung meldet 'Rahmen nach 1 Versuch(en):
+["AddUp(1, 10, '\"\"]", '$main', 'FPC_SysEntry+12', …]' und
+'debugger_frames zeigt AddUp im obersten Rahmen' — ein Versuch, kein zweiter
+Blick; rc 0, 29 Pruefungen (/tmp/lm_live21.log, 12:11:43).
+
+Was bleibt: der zweite Faden eines Programms ist nicht gemessen (die
+`thread_id`-Frage ist gebaut, aber das Werfprogramm hat nur einen Faden), und
+das Zustandsfeld `FrameDataState` wird nicht zurueckgegeben — wenn der Debugger
+nichts weiss, sagt die Antwort eine Zeile mit `note` und einem Hinweis auf
+`debugger_threads` und einen zweiten Versuch.
 
 
 ## 22. Ein vom Debugger gestartetes Programm erbt den MCP-Port

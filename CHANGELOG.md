@@ -6,6 +6,14 @@ Beweisschritte stehen in `PROGRESS.md`, geprüfte Grenzen in `LIMITATIONS.md`.
 
 ## 0.7 — 2026-11-16
 
+### Rahmen direkt nach dem Halt
+- `debugger_frames` fordert Callstack und Rahmen jetzt selbst beim Debugger an
+  (`TCallStackSupplier.RequestCount/RequestAtLeastCount/RequestEntries/
+  RequestCurrent`, `TCallStackBase.CountLimited/LowestUnknown/HighestUnknown/
+  SetHasAtLeastCountInfo`, `PrepareRange`); vorher konnte der erste Blick leer
+  ausgehen. Gemessen: 'Rahmen nach 1 Versuch(en)' mit `AddUp` oben
+  (`LIMITATIONS.md` Punkt 21).
+
 ### Die Pruefung stellt ihre eigene IDE her
 - `LM_SCRATCH_IDE=1 ./run_live_check.sh` startet eine IDE in einer eigenen Ablage
   auf einem eigenen Hafen, prueft gegen sie und faehrt sie wieder herunter
