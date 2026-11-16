@@ -880,3 +880,49 @@ seiner Variable zu stehen (`UnboundLocalError: cannot access local variable 'nam
 wodurch die IDE-Pruefung mit rc 1 abbrach, obwohl die IDE einwandfrei geantwortet
 hatte. Beide Male war die Meldung des Prueflaufs genauer als jede Vermutung ueber
 die IDE.
+
+## Die Pruefung stellt ihre eigene IDE her (2026-11-16)
+
+Bisher verlangte `run_live_check.sh` eine von Hand gestartete IDE auf 4571. Jetzt
+kann sie sich ihre Umgebung selbst bauen: `LM_SCRATCH_IDE=1 ./run_live_check.sh`
+startet eine IDE in einer eigenen Ablage (`LM_SCRATCH_PCP`, Default
+`/tmp/lm_pcp_check`) auf einem eigenen Hafen (`LM_PORT`, Default 4599), laesst den
+Prueflauf gegen sie laufen und beendet sie am Ende wieder (SIGTERM, maximal zehn
+Sekunden, dann SIGKILL).
+
+Weg dafuer: die Einstellungsdateien der echten Ablage werden kopiert (nur
+`*.xml`/`*.cfg` in der ersten Ebene, keine Bauordner), der MCP-Dienst der neuen
+IDE wird durch `<Ablage>/lazagent_mcp/config.json` mit `port` und `autostart`
+gesetzt (`TLMConfig.FromJSON` in `src/ide/lm.config.pas` liest `enabled`, `port`,
+`token`, `autostart`, `read_only`, `allow_non_loopback`, `log_level`), und die
+Logdatei der Hilfs-IDE kommt ueber `LAZAGENT_MCP_LOG` nach `/tmp/lm_scratch_ide`.
+
+Zwei Fallstricke, beide gemessen und beide behoben:
+
+1. Die IDE vergleicht in `ide/main.pp:1307-1345` das laufende Programm mit dem in
+   `environmentoptions.xml` gemerkten `LastCalledByLazarusFullPath` und mit
+   `<Ablage>/bin/<name>`. Passt keins, erscheint die Frage 'Incorrect
+   configuration directory found' (deutsch 'Fehlerhaftes Konfigurationsverzeichnis
+   gefunden'), und die IDE bringt keinen Dienst hervor: `/tmp/lm_pcp_man2` mit
+   den kopierten Dateien (`LastCalledByLazarusFullPath Value="/usr/share/lazarus/4.8.0/lazarus"`)
+   und gestartem `~/.lazarus/bin/lazarus` zeigte genau dieses Fenster, `ss -ltn`
+   keinen Hafen, die Pruefung endete nach 120 s mit rc 2. In `~/.lazarus` selbst
+   greift die Pruefung nicht, weil dort `<Ablage>/bin/lazarus` dem laufenden
+   Programm entspricht. Die Pruefung schreibt den Wert jetzt mit `sed` auf das
+   Programm, das sie startet.
+2. Ohne diese Korrektur wartet die Pruefung stumm bis zur Frist. Sie schaut
+   deshalb alle zwei Sekunden auf die Fenstertitel (`wmctrl -l`) und bricht mit
+   der Liste der Fenster ab, wenn einer nach Konfiguration, Assistent, Verzeichnis
+   oder Frage klingt. Ausserdem prueft sie vor dem Start, ob der Hafen schon
+   belegt ist ('Hafen 4599 ist schon belegt - die Pruefung weiss nicht, wer dort
+   antwortet'), weil die IDE ihren Hafen in keiner Antwort nennt.
+
+Messung nach den Korrekturen: `LM_SCRATCH_IDE=1 LM_LIVE_TIMEOUT=600
+./run_live_check.sh` → 'Hilfs-IDE in /tmp/lm_pcp_check auf Hafen 4599',
+'Hilfs-IDE antwortet nach 2s auf Hafen 4599', 29 `ok`-Zeilen, 'OK: die Pruefungen
+gegen die laufende IDE sind erfuellt', rc 0; die Hilfs-IDE war am Ende weg, die
+IDE des Benutzers (pid 309986, Hafen 4571) unberuehrt.
+
+Merksatz fuer die naechste Runde: `pgrep -a "bin/lazarus"` findet nichts, weil
+`pgrep` gegen den Prozessnamen prueft — `pgrep -x lazarus` ist der Weg, und
+`ss -ltnp` nennt den Hafenhalter.

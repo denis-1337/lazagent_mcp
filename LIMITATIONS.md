@@ -657,4 +657,35 @@ wieder in die Datei ein, und die maschinenlesbare Antwort kommt aus dem Paket
 selbst — `MCP_SERVER_VERSION` in `src/ide/lm.controller.pas` geht in
 `serverInfo.version` beim `initialize` ein. Fuer einen agentischen Lauf gilt:
 Version an `initialize` oder an `CHANGELOG.md` ablesen, nicht am `.lpk`.
+## 29. Eine IDE in einer fremden Ablage fragt nach ihrem eigenen Programm
+
+`LM_SCRATCH_IDE=1 ./run_live_check.sh` laesst fuer die Pruefung eine eigene IDE in
+einer leeren Ablage auf einem eigenen Hafen hoch. Nimmt man dabei die
+Einstellungsdateien einer anderen Ablage hin (ohne sie kaeme die
+Ersteinrichtung), fragt die IDE: 'Incorrect configuration directory found'
+(deutsch 'Fehlerhaftes Konfigurationsverzeichnis gefunden'). Der Grund steht in
+`ide/main.pp:1307-1345`: die Ablage merkt sich in
+`environmentoptions.xml` unter `LastCalledByLazarusFullPath`, mit welchem
+Programm sie zuletzt benutzt wurde, und vergleicht das mit dem laufenden
+Programm und mit `PCP/bin/<name>`. Passt keins von beiden, gibt es die Frage —
+und die beantwortet in einem agentischen Lauf niemand.
+
+Gemessen: die Ablage `/tmp/lm_pcp_man2` mit den Dateien aus `~/.lazarus`
+(`LastCalledByLazarusFullPath Value="/usr/share/lazarus/4.8.0/lazarus"`) und
+gestartetem `~/.lazarus/bin/lazarus` — ein Fenster mit genau diesem Titel, kein
+MCP-Dienst auf dem Hafen, die Pruefung endete nach 120 s mit rc 2. Dieselbe
+Konstellation laeuft in `~/.lazarus` selbst durch, weil dort `PCP/bin/lazarus`
+dem laufenden Programm entspricht und die Pruefung deshalb greift.
+
+Die Pruefung schreibt den Wert deshalb um (`sed` auf
+`LastCalledByLazarusFullPath`, `run_live_check.sh`). Wer eine IDE manuell in
+einer fremden Ablage starten will, hat dasselbe eine Zeile lang.
+
+## 30. Zwei IDEs auf einem Hafen sind nicht zu unterscheiden
+
+Der Prueflauf prueft vor dem Start, ob der Hafen schon belegt ist, und laesst
+dann ab ('Hafen 4599 ist schon belegt - die Pruefung weiss nicht, wer dort
+antwortet'). Welcher Prozess einen Hafen haelt, steht in `ss -ltnp`; die IDE
+selbst nennt ihren Hafen nirgends in einer Antwort, und `project_info` sagt nichts
+darueber.
 

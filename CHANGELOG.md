@@ -4,6 +4,18 @@ Die Nummern folgen dem Paket in `lazagent_mcp.lpk`. Jeder Stand ist auf diesem
 Rechner geprueft (Lazarus 4.8.0, FPC 3.2.2, Linux x86_64); Messungen und
 Beweisschritte stehen in `PROGRESS.md`, geprüfte Grenzen in `LIMITATIONS.md`.
 
+## 0.7 — 2026-11-16
+
+### Die Pruefung stellt ihre eigene IDE her
+- `LM_SCRATCH_IDE=1 ./run_live_check.sh` startet eine IDE in einer eigenen Ablage
+  auf einem eigenen Hafen, prueft gegen sie und faehrt sie wieder herunter
+  (gemessen: rc 0, 29 Pruefungen, Hafen nach 2 s erreichbar).
+- Noetig dafuer: `LastCalledByLazarusFullPath` in der uebernommenen
+  `environmentoptions.xml` auf das gestartete Programm setzen, sonst fragt die IDE
+  nach ihrer Ablage (`LIMITATIONS.md` Punkt 29), und ein Blick auf die
+  Fenstertitel, damit eine Frage nicht bis zur Frist wartet.
+- Hafen-Belegung wird vor dem Start geprueft (Punkt 30).
+
 ## 0.6 — 2026-11-16
 
 ### Rahmen anfordern statt abwarten

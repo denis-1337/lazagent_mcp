@@ -83,16 +83,17 @@ werden koennte.
     `find_usages`/`read_file` antworten heute mit Stueckelchen und Zaehlern, aber
     ohne die Wurzel, von der aus sie suchen, und ohne "brich bei N Zeichen pro
     Werkzeug und sag, was fehlt" — beides ist nachrustbar.
-12. **Die IDE-Pruefung braucht eine von Hand gestartete IDE.** Erfuellt ist, was
-    hier stand: `tests/live_ide_check.py` mit `run_live_check.sh` deckt die
-    Debugger-Folge (Haltepunkt, `debug_run`, Rahmen, lokale Werte, Ausdrueke,
-    Setzen, Threads, Ereignisse, `debug_stop`) samt Projekt, Gliederung und
-    Fenstern ab — 23 Pruefungen, gemessen 'OK: die Pruefungen gegen die laufende
-    IDE sind erfuellt'. Offen bleibt die Umgebung: der Lauf verlangt eine IDE auf
-    Port 4571 (sonst rc 2 mit Hinweis) und faehrt sie nicht selbst hoch. Weg: ein
-    eigener `--pcp`-Ordner plus `LM_PORT`, starten, pruefen, aufrumen — eventuell
-    ohne Bildschirm (`Xvfb`). Dabei nicht den Port der echten IDE besetzen und
-    kein Kind zurcklassen, das den MCP-Port geerbt hat (Punkt 7).
+12. **Die IDE-Pruefung auf eigener Umgebung ist ausbaufaehig.** Sie kann eine
+    eigene IDE hochfahren und wieder beenden: `LM_SCRATCH_IDE=1 ./run_live_check.sh`
+    (Ablage `LM_SCRATCH_PCP`, Default `/tmp/lm_pcp_check`; Hafen `LM_PORT`, Default
+    4599; Protokolle unter `/tmp/lm_scratch_ide`; gemessen rc 0, 29 Pruefungen,
+    'Hilfs-IDE antwortet nach 2s auf Hafen 4599'). Nodig dafuer war der
+    `LastCalledByLazarusFullPath`-Umzug (Punkt 29) und die Rueckfrage-Erkennung
+    ueber die Fenstertitel. Offen: ein Display wird vorausgesetzt (`DISPLAY`,
+    Default `:0`) — ohne X ist nichts geprueft; ein `Xvfb`-Zweig und das
+    Mitzaehlen der IDE-Fenster (eine Pruefung, die keine Fenster zuruecklaesst)
+    fehlen.
+
 13. **Antworttexte gemischt zweisprachig.** Werkzeugtexte sind Englisch (Agenten
     lesen sie), die Dokumentation Deutsch. Fuer eine veroeffentlichte Fassung
     sollte eine Sprache konsequent sein.
