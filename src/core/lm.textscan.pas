@@ -94,7 +94,13 @@ function UnitResolutionErrorMsg(const aMsg: string): Boolean;
   im CodeTools-Puffer. }
 function DeclarationSearchFailed(const aMsg: string): Boolean;
 
+{ Eine grobe Uebersicht ueber einen Quelltext (Mustertext, nicht der Parser der
+  IDE): art|name|zeile|bereich[|detail] pro Fund in aItems. }
+procedure PascalOutline(const aText: string; aMaxItems: Integer;
+  aItems: TStrings; out aTruncated: Boolean);
+
 implementation
+
 
 const
   DECL_KEYWORDS: array[0..6] of string =
@@ -362,4 +368,327 @@ begin
     if Pos(pats[i], m) > 0 then Exit(True);
 end;
 
+
+{ Eine grobe Uebersicht ueber einen Quelltext: Kopf, Abschnitte, uses-Namen,
+  Typen, Routinen, globale Groessen — mit Zeilennummern. Mustertext, nicht der
+  Parser der IDE: Kommentare und Zeichenketten werden uebersprungen, es wird
+  nichts geloest und nichts bewertet. Fuer eine gesicherte Deklaration ist
+  `find_definition` der Weg.
+  aItems bekommt pro Fund eine Zeile 'art|name|zeile|bereich[|detail]'. }
+procedure PascalOutline(const aText: string; aMaxItems: Integer;
+  aItems: TStrings; out aTruncated: Boolean);
+
+  function FirstWord(const s: string): string;
+  var p: Integer;
+  begin
+    Result := '';
+    p := 1;
+    while (p <= Length(s)) and not CharInSet(s[p], ['a' .. 'z', 'A' .. 'Z', '_']) do
+      Inc(p);
+    while (p <= Length(s)) and CharInSet(s[p],
+      ['a' .. 'z', 'A' .. 'Z', '0' .. '9', '_', '.']) do
+    begin
+      Result := Result + s[p];
+      Inc(p);
+    end;
+  end;
+
+  { Der Name am Anfang, aus der Zeile herausgeschnitten. }
+  function TakeName(var aCode: string): string;
+  var p, e: Integer;
+  begin
+    Result := '';
+    p := 1;
+    while (p <= Length(aCode)) and
+      not CharInSet(aCode[p], ['a' .. 'z', 'A' .. 'Z', '_']) do Inc(p);
+    e := p;
+    while (e <= Length(aCode)) and CharInSet(aCode[e],
+      ['a' .. 'z', 'A' .. 'Z', '0' .. '9', '_', '.']) do Inc(e);
+    Result := Copy(aCode, p, e - p);
+    Delete(aCode, 1, e);
+  end;
+
+  { Kommentare und Zeichenketten raus. aBlock traegt den Zustand ueber Zeilen
+    hinweg: 0 = ausserhalb, 1 = { … }, 2 = (* … *). }
+  function StripComments(const aLine: string; var aBlock: Integer): string;
+  var
+    p: Integer;
+    c: Char;
+    inStr: Boolean;
+    outS: string;
+  begin
+    outS := '';
+    inStr := False;
+    p := 1;
+    while p <= Length(aLine) do
+    begin
+      c := aLine[p];
+      if aBlock = 0 then
+      begin
+        if inStr then
+        begin
+          { der Inhalt einer Zeichenkette faellt weg: was darin steht, ist kein
+            Code (ein Dateiname in einer uses-Klausel, ein Schluesselwort in
+            einem Text) }
+          if c = '''' then
+          begin
+            inStr := False;
+            outS := outS + ' ';
+          end;
+          Inc(p);
+          Continue;
+        end;
+        if c = '''' then
+        begin
+          inStr := True;
+          outS := outS + ' ';
+          Inc(p);
+          Continue;
+        end;
+        if (c = '/') and (p < Length(aLine)) and (aLine[p + 1] = '/') then Break;
+        if c = '{' then
+        begin
+          aBlock := 1;
+          Inc(p);
+          Continue;
+        end;
+        if (c = '(') and (p < Length(aLine)) and (aLine[p + 1] = '*') then
+        begin
+          aBlock := 2;
+          Inc(p);
+          Continue;
+        end;
+        outS := outS + c;
+        Inc(p);
+      end
+      else if aBlock = 1 then
+      begin
+        if c = '}' then aBlock := 0;
+        Inc(p);
+      end
+      else
+      begin
+        if (c = '*') and (p < Length(aLine)) and (aLine[p + 1] = ')') then
+          aBlock := 0;
+        Inc(p);
+      end;
+    end;
+    Result := Trim(outS);
+  end;
+
+var
+  lines: TStringList;
+  i, n, block, q: Integer;
+  code, w, name, scope, detail, orig, head: string;
+  inUses, inType, inVar, inRoutine: Boolean;
+  varKind: string;
+begin
+  aTruncated := False;
+  if aItems = nil then Exit;
+  aItems.Clear;
+  block := 0;
+  inUses := False;
+  inType := False;
+  inVar := False;
+  inRoutine := False;
+  varKind := '';
+  { was keine Abschnittsueberschrift hat, erzaehlt von der Datei selbst }
+  scope := 'file';
+  lines := TStringList.Create;
+  try
+    lines.Text := aText;
+    for i := 0 to lines.Count - 1 do
+    begin
+      n := i + 1;
+      orig := lines[i];
+      code := StripComments(orig, block);
+      if code = '' then Continue;
+      if (aMaxItems > 0) and (aItems.Count >= aMaxItems) then
+      begin
+        aTruncated := True;
+        Break;
+      end;
+      if inUses then
+      begin
+        while True do
+        begin
+          q := Pos(';', code);
+          if q = 0 then
+          begin
+            { die Klausel laeuft ueber die Zeile hinaus: was hier steht, sind
+              Namen, und die naechste Zeile zaehlt weiter }
+            while True do
+            begin
+              name := TakeName(code);
+              if name = '' then Break;
+              if LowerCase(name) <> 'in' then
+                aItems.Add('uses|' + name + '|' + IntToStr(n) + '|' + scope);
+            end;
+            Break;
+          end;
+          head := Copy(code, 1, q - 1);
+          while True do
+          begin
+            name := TakeName(head);
+            if name = '' then Break;
+            if LowerCase(name) <> 'in' then
+              aItems.Add('uses|' + name + '|' + IntToStr(n) + '|' + scope);
+          end;
+          Delete(code, 1, q);
+          if LowerCase(FirstWord(code)) = 'uses' then
+            Delete(code, 1, Length('uses'))
+          else
+          begin
+            inUses := False;
+            Break;
+          end;
+        end;
+        Continue;
+      end;
+      w := LowerCase(FirstWord(code));
+      if w = '' then Continue;
+      if w = 'class' then
+      begin
+        { 'class procedure …' zaehlt als Routine derselben Art }
+        Delete(code, 1, Length('class'));
+        w := LowerCase(FirstWord(code));
+        if w = '' then Continue;
+      end;
+      if (w = 'unit') or (w = 'program') or (w = 'library') then
+      begin
+        Delete(code, 1, Length(w));
+        name := TakeName(code);
+        aItems.Add('unit|' + name + '|' + IntToStr(n) + '|header|' + w);
+        Continue;
+      end;
+      if (w = 'interface') or (w = 'implementation') or
+         (w = 'initialization') or (w = 'finalization') then
+      begin
+        scope := w;
+        aItems.Add('section|' + w + '|' + IntToStr(n) + '|' + scope);
+        Continue;
+      end;
+      if w = 'uses' then
+      begin
+        inUses := True;
+        Delete(code, 1, Length('uses'));
+        Continue;
+      end;
+      if w = 'type' then
+      begin
+        Delete(code, 1, Length('type'));
+        if Trim(code) = '' then
+        begin
+          { ein Block: die Namen stehen in den Zeilen danach }
+          inType := True;
+          Continue;
+        end;
+        name := TakeName(code);
+        if name = '' then Continue;
+        detail := LowerCase(TakeName(code));
+        if detail = 'packed' then detail := LowerCase(TakeName(code));
+        aItems.Add('type|' + name + '|' + IntToStr(n) + '|' + scope + '|' + detail);
+        Continue;
+      end;
+      if inType and (Pos('=', code) > 0) then
+      begin
+        { ein Name, dem ein '=' folgt, erklaert einen Typ — 'FA = 3;' in einem
+          Klassenkoffer ist keine Typdeklaration, deshalb muss das, was nach dem
+          '=' steht, ein Wort sein }
+        name := FirstWord(code);
+        detail := '';
+        q := Pos('=', code);
+        while (q <= Length(code)) and (code[q] <> '=') do Inc(q);
+        if q <= Length(code) then
+        begin
+          Delete(code, 1, q);
+          detail := LowerCase(TakeName(code));
+          if detail = 'packed' then detail := LowerCase(TakeName(code));
+        end;
+        if (name <> '') and (detail <> '') and
+           not CharInSet(detail[1], ['0' .. '9', '''']) then
+          aItems.Add('type|' + name + '|' + IntToStr(n) + '|' + scope + '|' +
+            detail);
+        Continue;
+      end;
+      if (w = 'procedure') or (w = 'function') or (w = 'constructor') or
+         (w = 'destructor') then
+      begin
+        Delete(code, 1, Length(w));
+        if (Trim(code) <> '') and (Trim(code)[1] = '=') then Continue;
+        name := TakeName(code);
+        if name = '' then Continue;
+        aItems.Add('routine|' + name + '|' + IntToStr(n) + '|' + scope + '|' + w);
+        { eine Zeile ohne Einrueckung in einem Abschnitt, der Koerper tragt,
+         oeffnet einen Kojper — eine Erklaerung im interface tut es nicht }
+        if (Length(orig) > 0) and (orig[1] <> ' ') and (orig[1] <> #9) and
+           (scope <> 'interface') then inRoutine := True;
+        Continue;
+      end;
+      if inRoutine and (w = 'end') and (Length(orig) > 0) and (orig[1] <> ' ') and
+         (orig[1] <> #9) then
+        inRoutine := False;
+      if (w = 'implementation') or (w = 'initialization') or (w = 'finalization')
+         or ((w = 'var') or (w = 'const')) and (Length(orig) > 0) and
+         ((orig[1] = ' ') = False) then
+        inType := False;
+      if ((w = 'var') or (w = 'const')) and (Length(orig) > 0) and
+         (orig[1] <> ' ') and (orig[1] <> #9) and not inRoutine then
+      begin
+        { nur was ohne Einrueckung dasteht und ausserhalb eines Routinenkorpers,
+          gilt als global — lokal waere es Rauschen }
+        Delete(code, 1, Length(w));
+        if Trim(code) = '' then
+        begin
+          { ein Block: die Namen stehen in den Zeilen danach }
+          inVar := True;
+          varKind := w;
+          Continue;
+        end;
+        name := TakeName(code);
+        if name = '' then Continue;
+        aItems.Add('global|' + name + '|' + IntToStr(n) + '|' + scope + '|' + w);
+        Continue;
+      end;
+      if inVar then
+      begin
+        { das Ende eines globalen Blocks kkuendigt eine Zeile ohne Einrueckung an,
+          die ein Schluesselwort bringt }
+        if (Length(orig) > 0) and (orig[1] <> ' ') and (orig[1] <> #9) and
+           ((w = 'begin') or (w = 'end') or (w = 'type') or (w = 'var') or
+            (w = 'const') or (w = 'procedure') or (w = 'function') or
+            (w = 'implementation') or (w = 'interface') or (w = 'unit') or
+            (w = 'initialization') or (w = 'finalization')) then
+        begin
+          inVar := False;
+          Continue;
+        end;
+        q := Pos(':', code);
+        detail := '';
+        if q > 0 then detail := ':';
+        if Pos('=', code) > 0 then detail := '=';
+        if detail = '' then Continue;
+        head := code;
+        while True do
+        begin
+          name := TakeName(head);
+          if name = '' then Break;
+          if Pos(name, detail) > 0 then Break;
+          aItems.Add('global|' + name + '|' + IntToStr(n) + '|' + scope + '|' +
+            varKind);
+          if Pos(',', head) <> 1 then
+          begin
+            while (Length(head) > 0) and (head[1] <> ',') and
+              (Pos(':', head) <> 1) and (Pos('=', head) <> 1) do Delete(head, 1, 1);
+            if Length(head) = 0 then Break;
+            if head[1] = ',' then Delete(head, 1, 1) else Break;
+          end;
+        end;
+        Continue;
+      end;
+    end;
+  finally
+    lines.Free;
+  end;
+end;
 end.

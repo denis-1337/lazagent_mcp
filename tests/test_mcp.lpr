@@ -1265,6 +1265,9 @@ type
     procedure TestWordColsInLineFindsWholeWordsOnly;
     procedure TestWordAtPositionReadsTheWholeWord;
     procedure TestScanFileForWordSkipsVerifiedPlaces;
+    procedure TestOutlineNamesTheImportantLines;
+    procedure TestOutlineSkipsCommentsAndLocalNames;
+    procedure TestOutlineStopsAtTheItemLimit;
     procedure TestDeclLineMatchesKnowsDeclarations;
     procedure TestUnitResolutionErrorMsgCoversBothLanguages;
     procedure TestDeclarationSearchFailedCoversBothKinds;
@@ -1365,6 +1368,178 @@ begin
   finally
     skip.Free;
     hits.Free;
+  end;
+end;
+
+{ Die Uebersicht: was ein Agent braucht, um eine Einheit zu ueberfliegen, ohne
+  sie zu lesen. }
+function OutlineParts(items: TStrings; const aIndex: Integer): TStringList;
+var
+  i: Integer;
+begin
+  Result := nil;
+  if (aIndex < 0) or (aIndex >= items.Count) then Exit;
+  Result := TStringList.Create;
+  Result.StrictDelimiter := True;
+  Result.Delimiter := '|';
+  Result.DelimitedText := items[aIndex];
+end;
+
+{ Ein Eintrag 'art|name|…': der Anfang muss passen, sonst findet ein Name im
+  Detail denselben Text. }
+function OutlineHas(items: TStrings; const aKind, aName: string): Boolean;
+var
+  i: Integer;
+  parts: TStringList;
+begin
+  for i := 0 to items.Count - 1 do
+  begin
+    parts := OutlineParts(items, i);
+    try
+      if (parts <> nil) and (parts.Count >= 2) and (parts[0] = aKind) and
+         (parts[1] = aName) then Exit(True);
+    finally
+      if parts <> nil then parts.Free;
+    end;
+  end;
+  Result := False;
+end;
+
+function OutlineLineOf(items: TStrings; const aName: string): Integer;
+var
+  i: Integer;
+  parts: TStringList;
+begin
+  Result := 0;
+  for i := 0 to items.Count - 1 do
+  begin
+    parts := OutlineParts(items, i);
+    try
+      if (parts <> nil) and (parts.Count >= 3) and (parts[1] = aName) then
+      begin
+        Result := StrToIntDef(parts[2], 0);
+        Exit;
+      end;
+    finally
+      if parts <> nil then parts.Free;
+    end;
+  end;
+end;
+
+procedure TTestTextScan.TestOutlineNamesTheImportantLines;
+var
+  items: TStringList;
+  trunc: Boolean;
+  txt: string;
+begin
+  txt := 'unit lmprobe;' + LineEnding
+    + 'interface' + LineEnding
+    + 'uses' + LineEnding
+    + '  Classes, SysUtils, lm.other in ''lm.other.pas'';' + LineEnding
+    + 'type' + LineEnding
+    + '  TProbe = class(TObject)' + LineEnding
+    + '  TA = Integer;' + LineEnding
+    + '  TPacked = packed record' + LineEnding
+    + '  end;' + LineEnding
+    + 'var' + LineEnding
+    + '  GCounter: Integer;' + LineEnding
+    + 'implementation' + LineEnding
+    + 'procedure Inside(aName: string);' + LineEnding
+    + 'begin' + LineEnding
+    + 'end;' + LineEnding
+    + 'function Second(const x: string): Integer;' + LineEnding
+    + 'begin' + LineEnding
+    + 'end.';
+  items := TStringList.Create;
+  try
+    PascalOutline(txt, 0, items, trunc);
+    AssertTrue('unit header found', OutlineHas(items, 'unit', 'lmprobe'));
+    AssertEquals('the header sits on line 1', 1, OutlineLineOf(items, 'lmprobe'));
+    AssertTrue('interface section', OutlineHas(items, 'section', 'interface'));
+    AssertTrue('implementation section', OutlineHas(items, 'section',
+      'implementation'));
+    AssertTrue('uses name Classes', OutlineHas(items, 'uses', 'Classes'));
+    AssertTrue('uses name lm.other, not the file name',
+      OutlineHas(items, 'uses', 'lm.other'));
+    AssertTrue('class type with its detail', OutlineHas(items, 'type', 'TProbe'));
+    AssertTrue('alias type', OutlineHas(items, 'type', 'TA'));
+    AssertTrue('packed record named', OutlineHas(items, 'type', 'TPacked'));
+    AssertTrue('routine', OutlineHas(items, 'routine', 'Inside'));
+    AssertTrue('function', OutlineHas(items, 'routine', 'Second'));
+    AssertTrue('global var', OutlineHas(items, 'global', 'GCounter'));
+    AssertTrue('the unit header names its kind',
+      Pos('|unit', items[0]) > 0);
+    AssertFalse('nothing cut off', trunc);
+  finally
+    items.Free;
+  end;
+end;
+
+procedure TTestTextScan.TestOutlineSkipsCommentsAndLocalNames;
+var
+  items: TStringList;
+  trunc: Boolean;
+  txt: string;
+begin
+  txt := 'program lmprobe;' + LineEnding
+    + '{ procedure NotHere; }' + LineEnding
+    + '(* function NeitherHere; *)' + LineEnding
+    + 'const' + LineEnding
+    + '  GRumour = ''procedure FakeInsideAString'';' + LineEnding
+    + 'procedure RealOne;' + LineEnding
+    + 'var' + LineEnding
+    + '  Local: Integer;' + LineEnding
+    + 'begin' + LineEnding
+    + '  Local := 0; // var NotAGlobal;' + LineEnding
+    + 'end;' + LineEnding
+    + 'type' + LineEnding
+    + '  // type NotATypeEither = class;' + LineEnding
+    + '  TReal = record' + LineEnding
+    + '  end;';
+  items := TStringList.Create;
+  try
+    PascalOutline(txt, 0, items, trunc);
+    AssertTrue('the program header', OutlineHas(items, 'unit', 'lmprobe'));
+    AssertTrue('the real routine', OutlineHas(items, 'routine', 'RealOne'));
+    AssertTrue('the real type', OutlineHas(items, 'type', 'TReal'));
+    AssertTrue('the global constant', OutlineHas(items, 'global', 'GRumour'));
+    AssertFalse('no routine out of a brace comment',
+      OutlineHas(items, 'routine', 'NotHere'));
+    AssertFalse('no routine out of a paren comment',
+      OutlineHas(items, 'routine', 'NeitherHere'));
+    AssertFalse('no routine out of a string',
+      OutlineHas(items, 'routine', 'FakeInsideAString'));
+    AssertFalse('a local var stays out of the globals',
+      OutlineHas(items, 'global', 'Local'));
+    AssertFalse('no type out of a line comment',
+      OutlineHas(items, 'type', 'NotATypeEither'));
+    AssertFalse('nothing cut off', trunc);
+  finally
+    items.Free;
+  end;
+end;
+
+procedure TTestTextScan.TestOutlineStopsAtTheItemLimit;
+var
+  items: TStringList;
+  trunc: Boolean;
+  txt, l: string;
+  i: Integer;
+begin
+  txt := 'unit lmprobe;';
+  for i := 1 to 20 do
+    txt := txt + LineEnding + 'procedure P' + IntToStr(i) + 'Marker;';
+  items := TStringList.Create;
+  try
+    PascalOutline(txt, 5, items, trunc);
+    AssertEquals('five entries', 5, items.Count);
+    AssertTrue('the answer says it stopped', trunc);
+    l := items[items.Count - 1];
+    AssertTrue('the last entry is a routine', Pos('routine|P4Marker', l) > 0);
+    AssertTrue('the limit is counted from the first entry',
+      Pos('unit|lmprobe', items[0]) = 1);
+  finally
+    items.Free;
   end;
 end;
 

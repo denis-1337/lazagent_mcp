@@ -34,6 +34,20 @@ Beweisschritte stehen in `PROGRESS.md`, geprüfte Grenzen in `LIMITATIONS.md`.
   der offenen Datei und macht sie zur angesprochenen — die IDE laeuft bis zu
   ihrer Caret-Zeile, und ein Werkzeuganruf brachte den Caret bisher nicht hin.
 
+### Gliederung einer Quelle
+
+* `code_outline`: Kopf, Abschnitte, uses-Namen, Typen, Routinen und globale
+  Groessen einer Datei mit Zeilennummern — durch die IDE gelesen, ein
+  ungepeicherter Editor zaehlt als der Stand, auf dem gearbeitet wird.
+* Die Gliederung selbst liegt in der Kern-Einheit: `PascalOutline` in
+  `src/core/lm.textscan.pas`, damit sie ohne IDE pruefbar ist. Drei neue
+  Faelle in `tests/test_mcp.lpr` (insgesamt 70) halten Kommentare,
+  Zeichenketten, mehrzeilige uses-Klauseln, globale `var`/`const`-Bloecke und
+  die Unterscheidung von Erklaerung und Koerper fest.
+* Begrenzung ausgedrueckt, nicht versteckt: keine Memberschaft einer Klasse,
+  keine Aufloesung von Units; der Antworttext nennt das und verweist auf
+  `find_definition`.
+
 ### Fenster der IDE
 
 * `ide_windows` zeigt, was die IDE auf dem Schirm hat, inklusive der Fragen, die

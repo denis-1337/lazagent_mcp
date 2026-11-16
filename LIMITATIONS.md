@@ -21,21 +21,37 @@ Arbeit drumherum: Wer von einem andern Rechner aus arbeiten will, schaltet
 (`ssh -L 4571:127.0.0.1:4571`). Ohne Token ist der Schalter offen — die
 Optionen-Seite sagt das deutlich.
 
-## 2. `code_outline` fehlt
+## 2. `code_outline` ist Mustertext, nicht die Gliederung der CodeTools
 
-Die Gliederungs-API der CodeTools (Knoten eines gelesenen Units) hängt an der
-Unit `simpleparser` (`TSimpleParser`, `TCodeTreeNode`). Die ist auf diesem
-System weder als Quelle noch als ppu vorhanden:
-`Fatal: Can't find unit simpleparser`. `CodeToolBoss.Explore(...)` selbst
-kompiliert und liefert `true`, aber die Knotentypen sind nicht erreichbar.
+Seit dieser Runde gibt es `code_outline`: Kopf, Abschnitte, uses-Namen, Typen,
+Routinen und globale Groessen mit Zeilennummern, gemessen an einer echten Einheit
+(`src/core/lm.textscan.pas`): `{"counts": {"routines": 27, "types": 1,
+"uses_names": 2, "globals": 1, "sections": 2, "other": 1}, "truncated": false}`
+und `unit lm.textscan | 19 header unit`, `section interface | 23`,
+`type TWordCols | 32 interface array`, `global DECL_KEYWORDS | 106 implementation
+const`, dazu 27 Routinen mit ihrem Abschnitt.
 
-Ein Zeilen-Scanner als Notbehelf wurde verworfen: eine erratene Gliederung ist
-schlechter als keine.
+Was es **nicht** leistet: keine Memberschaft einer Klasse (Felder, Properties,
+sichtbare Abschnitte), keine Aufloesung von Units, keine Auswertung von
+Direktiven. Gebaut ist es mit Mustertext in `src/core/lm.textscan.pas`
+(`PascalOutline`), nicht mit der Gliederungs-API der CodeTools: die haengt an der
+Unit `simpleparser` (`TSimpleParser`, `TCodeTreeNode`), die auf diesem System
+weder als Quelle noch als ppu existiert — `Fatal: Can't find unit simpleparser`.
+`CodeToolBoss.Explore(...)` kompiliert und liefert `true`, aber die Knotentypen
+sind nicht erreichbar. Der Antworttext sagt das ausdruecklich; fuer eine
+gesicherte Deklaration ist `find_definition` der Weg.
 
-Arbeit drumherum: `read_file` und `search_files` (regulär nach
-`procedure|function|class|interface|implementation`) oder der IDE-Befehl
-`ecViewUnitInfo` durch `ide_command` — der öffnet aber ein IDE-Dialogfenster,
-das ein Agent nicht selbst schliesst (Punkt 7).
+Vier Fallen, die der Mustertext-Scanner genommen hat (stehen in den Tests):
+Zeichenketten-Inhalt faellt weg (ein `in '"'"'lm.other.pas'"'"'` in einer
+uses-Klausel sonst als Name zaehlt), eine uses-Klausel mit mehreren Namen auf
+einer Zeile, ein globaler `var`/`const`-Block ohne Namen auf der Anfangszeile,
+und eine Routinen**erklaerung** im interface, die keinen Koerper oeffnet —
+sonst haelt man die lokalen Groessen der folgenden Routinen fuer globale.
+
+Arbeit drumherum fuer den Rest: `read_file` mit `offset`, `search_files`
+(regulaer nach `procedure|function|class|interface|implementation`) oder
+`ecViewUnitInfo` durch `ide_command` — der oeffnet ein IDE-Fenster, das sich mit
+`ide_windows` und `ide_close_window` wieder schliessen laesst (Punkt 7).
 
 ## 3. Umbenennen: CodeTools schreibt auch in der IDE nicht — der Textweg ist der Weg
 

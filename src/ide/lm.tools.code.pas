@@ -305,6 +305,108 @@ begin
   aObj.Add('column', StrToIntDef(tail, 0));
 end;
 
+{ --- code_outline --- }
+
+type
+  TCodeOutlineTool = class(TCodeBodyTool)
+  public
+    constructor Create;
+    function Body(aArgs: TJSONObject; out aErr: string): string; override;
+  end;
+
+constructor TCodeOutlineTool.Create;
+begin
+  inherited Create('code_outline',
+    'Structural view of one source file: header, sections, uses names, types, '
+    + 'routines and globals with line numbers. The text comes through the IDE, so '
+    + 'an editor with unsaved changes is seen as it stands (origin says which). '
+    + 'Pattern based, not the IDE''s parser: comments and strings are skipped and '
+    + 'nothing is resolved or evaluated - for a declaration you can rely on, use '
+    + 'find_definition. Answers {file, origin, outline:[{kind,name,line,scope,'
+    + 'detail}], counts, truncated, note}.');
+  Writing := False;  { liest nur }
+  ResultCharBudget := 12000;
+  SetLength(Spec, 2);
+  Spec[0].Name := 'filename'; Spec[0].Typ := ptString; Spec[0].Required := True;
+  Spec[0].Description := 'the source file to outline (absolute path)';
+  Spec[1].Name := 'max_items'; Spec[1].Typ := ptInteger; Spec[1].Required := False;
+  Spec[1].Description := 'how many entries at most (default 400, highest 5000)';
+end;
+
+function TCodeOutlineTool.Body(aArgs: TJSONObject; out aErr: string): string;
+var
+  fn, txt, origin: string;
+  items, parts: TStringList;
+  maxn, i, cu, ct, cr, cg, cs, cnn: Integer;
+  o, counts: TJSONObject;
+  arr: TJSONArray;
+  trunc: Boolean;
+begin
+  aErr := '';
+  fn := Trim(aArgs.Get('filename', ''));
+  if fn = '' then
+  begin
+    aErr := 'filename: the file to outline is needed.';
+    Exit('');
+  end;
+  maxn := aArgs.Get('max_items', 400);
+  if maxn <= 0 then maxn := 400;
+  if maxn > 5000 then maxn := 5000;
+  if not SourceTextForScan(fn, txt, origin) then
+  begin
+    aErr := 'no text for ' + fn + ': the IDE holds no editor for it and the file '
+      + 'could not be read from disk.';
+    Exit('');
+  end;
+  items := TStringList.Create;
+  parts := TStringList.Create;
+  try
+    parts.StrictDelimiter := True;
+    parts.Delimiter := '|';
+    PascalOutline(txt, maxn, items, trunc);
+    arr := TJSONArray.Create;
+    cu := 0; ct := 0; cr := 0; cg := 0; cs := 0; cnn := 0;
+    for i := 0 to items.Count - 1 do
+    begin
+      parts.DelimitedText := items[i];
+      if parts.Count < 3 then Continue;
+      o := TJSONObject.Create;
+      o.Add('kind', parts[0]);
+      o.Add('name', parts[1]);
+      o.Add('line', StrToIntDef(parts[2], 0));
+      if parts.Count > 3 then o.Add('scope', parts[3]);
+      if parts.Count > 4 then o.Add('detail', parts[4]);
+      arr.Add(o);
+      if parts[0] = 'routine' then Inc(cr)
+      else if parts[0] = 'type' then Inc(ct)
+      else if parts[0] = 'uses' then Inc(cnn)
+      else if parts[0] = 'global' then Inc(cg)
+      else if parts[0] = 'section' then Inc(cs)
+      else Inc(cu);
+    end;
+    counts := TJSONObject.Create;
+    counts.Add('routines', cr);
+    counts.Add('types', ct);
+    counts.Add('uses_names', cnn);
+    counts.Add('globals', cg);
+    counts.Add('sections', cs);
+    counts.Add('other', cu);
+    o := TJSONObject.Create;
+    o.Add('file', fn);
+    o.Add('origin', origin);
+    o.Add('outline', arr);
+    o.Add('counts', counts);
+    o.Add('truncated', trunc);
+    o.Add('note', 'the shape comes from text patterns, not from the parser of the '
+      + 'IDE: comments and strings are skipped, but a macro or a strange line can '
+      + 'fool it and no name is resolved. For a declaration you can lean on, ask '
+      + 'find_definition; for a whole unit hover_info names the type at a place.');
+    Result := o.FormatJSON;
+  finally
+    items.Free;
+    parts.Free;
+  end;
+end;
 { --- find_usages --- }
 
 type
@@ -879,6 +981,7 @@ end;
 
 procedure RegisterCodeTools(aReg: TLMToolRegistry);
 begin
+  aReg.Add(TCodeOutlineTool.Create);
   aReg.Add(TFindUsagesTool.Create);
   aReg.Add(THoverInfoTool.Create);
   aReg.Add(TRenameSymbolTool.Create);

@@ -4,7 +4,7 @@
 
 Ein eigenständiges DesignTime-Paket `/home/muckl/lazagent_mcp` (Paket-ID
 `lazagent_mcp`, Einheiten `lm.*`), das im laufenden Lazarus-4.8.0-IDE-Prozess
-einen MCP-Dienst (Streamable HTTP, `POST /mcp`, Port 4571) betreibt. 65
+einen MCP-Dienst (Streamable HTTP, `POST /mcp`, Port 4571) betreibt. 66
 Werkzeuge: Platte und Programme, IDE-Projekt/Editoren/Bau, Debugger
 (Haltepunkte, Schritt-Kommandos, Callstack, lokale Werte, Ausdrueke,
 Zustands-Ereignisse, Anhaengen), Fenster der IDE, CodeTools (Fundstellen, Hover,
@@ -553,6 +553,48 @@ Originalquellen gebauten Programm (`~/.lazarus/bin/lazarus`, Vorversionen als
    das Binary neben der Quelle ab — der Startpfad des Nutzers
    (`~/.lazarus/bin/lazarus`) bleibt unveraendert, er muss kopiert werden.
    Rueckweg `./uninstall_ide.sh`.
+
+## Gliederung aus Mustertext: `code_outline` (2026-11-16)
+
+Ein Werkzeug weniger auf der Liste der Luecken: `code_outline` gliedert eine
+Quelldatei — Kopf, Abschnitte, uses-Namen, Typen, Routinen, globale Groessen, mit
+Zeilennummern. Die Gliederung sitzt in der Kern-Einheit (`PascalOutline` in
+`src/core/lm.textscan.pas`) und ist damit ohne IDE pruefbar; das Werkzeug in
+`src/ide/lm.tools.code.pas` holt den Text durch die IDE (`SourceTextForScan`),
+sieht also einen ungepeicherten Editor so, wie er auf dem Schirm steht, und sagt
+mit `origin`, woher der Text kam.
+
+Gemessen an einer eigenen Einheit (`/home/muckl/lazagent_mcp/src/core/lm.textscan.pas`):
+`{"counts": {"routines": 27, "types": 1, "uses_names": 2, "globals": 1,
+"sections": 2, "other": 1}, "truncated": false}` mit `unit lm.textscan | 19
+header unit`, `section interface | 23`, `type TWordCols | 32 interface array`,
+`section implementation | 102`, `global DECL_KEYWORDS | 106 implementation const`
+und 27 Routinen samt ihrem Abschnitt. Am Konsolen-Projekt
+`/home/muckl/tmp/lmcon/lmcon.lpr` (ein Programm ohne Abschnitte) steht bei allen
+Eintraegen `scope: "file"` und beim Kopf `detail: "program"` — die Abschnitte
+einer Datei sind also nicht erfunden.
+
+Vier Fallen, jede mit einem Fall in `tests/test_mcp.lpr` festgehalten (Tests
+jetzt 70, alle gruen):
+
+1. **Erklaerung vor `implementation` gesetzt, nicht in den interface-Teil** —
+   der Compiler las die Folge als Koerper: `lm.textscan.pas(584,1) Fatal: Syntax
+   error, "BEGIN" expected but "END" found`.
+2. **Zeichenketten-Inhalt muss weg** — sonst zaehlt `in '"'"'lm.other.pas'"'"'`
+   aus einer uses-Klausel als Name (`uses name lm.other, not the file name`).
+3. **Eine uses-Klausel mit mehreren Namen auf einer Zeile** — vorher wurde beim
+   ersten Namen bis zum Semikolon abgeschnitten und die restlichen Namen
+   verschwanden; jetzt werden die Namen vor dem Semikolon gesammelt, eine
+   klausel ueber mehrere Zeilen bleibt in Ordnung.
+4. **Eine Erklaerung im interface oeffnet keinen Koerper** — sonst bleibt
+   `inRoutine` ab der ersten Deklaration an, und lokale Groessen der spaeteren
+   Routinen gelten als global (`global var`-Faelle schlugen fehl). Dazu kommt
+   ein globaler `var`/`const`-Block, dessen Namen erst in den Zeilen danach
+   stehen.
+
+Grenze, die der Antworttext selbst nennt: keine Memberschaft einer Klasse, keine
+Aufloesung von Units — fuer eine gesicherte Deklaration bleibt `find_definition`
+der Weg (Punkt 2 in `LIMITATIONS.md`).
 
 ## Debugger-Runde im laufenden IDE-Betrieb (2026-11-16)
 

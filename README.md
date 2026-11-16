@@ -29,7 +29,7 @@ Modell und redet mit keinem; es ist die Werkbank, nicht der Handwerker.
 | | |
 |---|---|
 | Paket | `lazagent_mcp` (DesignTime), Einheiten `lm.*` |
-| Werkzeuge | 65 (siehe `TOOLS.md`) |
+| Werkzeuge | 66 (siehe `TOOLS.md`) |
 | Transport | Streamable HTTP, ein Endpunkt `POST /mcp`, JSON-RPC 2.0 |
 | Protokollversionen | verhandelt: `2025-11-25`, `2025-06-18` (eigene Vorlage), `2025-03-26`, `2024-11-05` |
 | Geprüft mit | Lazarus 4.8.0, FPC 3.2.2, Linux x86_64 |
@@ -202,7 +202,7 @@ pi mcp add lazarus-ide --url http://127.0.0.1:4571/mcp
 pi mcp list
 ```
 
-44 Werkzeuge direkt in den Kopf zu legen kostet viel Platz. Die brauchbare
+66 Werkzeuge direkt in den Kopf zu legen kostet viel Platz. Die brauchbare
 Einstellung in `~/.pi/agent/mcp.json`:
 
 ```json
@@ -243,8 +243,8 @@ eines Baus erreichbar.
 ## Grenzen
 
 `LIMITATIONS.md` hält, was geprüft nicht geht und wie man drumherum arbeitet:
-fehlende Bindung auf 127.0.0.1, `code_outline`, Umbenennen ohne IDE-Seite der
-CodeTools, Formular-Designer, `fpcunit`-Läufe aus der IDE, modale IDE-Dialoge
+fehlende Bindung auf 127.0.0.1, `code_outline` nur als Mustertext ohne
+Memberschaft einer Klasse, Umbenennen ohne IDE-Seite der CodeTools, Formular-Designer, `fpcunit`-Läufe aus der IDE, modale IDE-Dialoge
 (heute mit `ide_windows`/`ide_close_window` behandelbar), und die drei Löcher im
 Debugger: Roh-Register, Konsole des Programms, Prozessliste zum Anhaengen
 (Punkte 18-20) — dazu der geerbte MCP-Port des gestarteten Programms (Punkt 22)

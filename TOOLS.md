@@ -1,6 +1,6 @@
 # Werkzeuge von lazagent_mcp
 
-65 Werkzeuge. Alle Antworten sind Text; gibt ein Werkzeug ein JSON-Objekt
+66 Werkzeuge. Alle Antworten sind Text; gibt ein Werkzeug ein JSON-Objekt
 zurück, liegt es zusätzlich als `structuredContent` in der Antwort. Ein Fehler
 des Werkzeugs kommt als MCP-Ergebnis mit `isError: true` und einem lesbaren
 Satz in `content[0].text` — nie als JSON-RPC-Fehler.
@@ -120,12 +120,13 @@ Werkzeuge machen die Fenster sichtbar und beseitigbar.
 
 ## CodeTools (Fundstellen, Hover, Umbenennen)
 
-Diese drei arbeiten auf Quelltext-Dateien, nicht auf IDE-Editoren. Die
+Diese vier arbeiten auf Quelltext-Dateien, nicht auf IDE-Editoren. Die
 Absuchmenge ist das aktuelle Projekt plus die offenen Editoren; sie laeuft in
 der IDE, weil die IDE-Seite der CodeTools (Puffer, Projektgraph) dort haengt.
 
 | Werkzeug | Parameter | was es tut |
 |---|---|---|
+| `code_outline` | `filename` (Text, **pflicht**), `max_items` (Zahl) | Gliederung einer Datei: Kopf, Abschnitte, uses-Namen, Typen, Routinen, globale Groessen — je Eintrag `kind`, `name`, `line`, `scope`, `detail`, dazu `counts` und `truncated`. Der Text kommt durch die IDE, ein ungepeicherter Editor wird so gesehen wie er steht (`origin` sagt, woher der Text kam). Mustertext, nicht der Parser der IDE: Kommentare und Zeichenketten werden uebersprungen, nichts wird aufgeloest — Klasse ohne Memberschaft, `find_definition` bleibt der gesicherte Weg |
 | `find_usages` | `unit_file` (Text, **pflicht**), `line` (Zahl, **pflicht**), `column` (Zahl, **pflicht**), `include_implementations` (Schalter) | jede Fundstelle des Bezeichners: `identifier`, `count`, `usages[]` mit `file`, `line`, `column`, `text` (`FindReferencesInFiles`). CodeTools findet in einer IDE ohne vollstaendige FPC-Quellen die Units nicht — dann kommen zusaetzlich `text_match_count` und `text_matches[]` (Wort-fuer-Wort-Funde aus einer bloßen Durchsuchung der Projektdateien) und ein `note`, der beides einordnet. Ohne den Bezeichner auf der genannten Position kommt `no identifier at <datei>:<zeile>:<spalte>`. **Ungespeicherte Daten sind mitgedacht**: `files_searched` (readbar durchsuchte Traeger), `unsaved_buffer_files[]` (durchsucht im IDE-Puffer, weil keine Plattendatei da ist), `text_matches_from_unsaved_buffers`, `unreadable_project_files[]` (Projekt-Eintrag, der weder auf der Platte noch im Editor zu finden ist — er wurde **nicht** durchsucht) und `data_note`, der das erklaert |
 | `hover_info` | `unit_file` (Text, **pflicht**), `line` (Zahl, **pflicht**), `column` (Zahl, **pflicht**) | was die IDE als Hint zeigt (`FindSmartHint`), z. B. `var aValue: Integer`; die Spalte muss auf den Bezeichner zeigen. Reicht CodeTools nicht, antwortet das Werkzeug `{"declarations":["datei:zeile: text", …],"verified":false,"note":…}` — Deklarationsmuster nach, unbestaetigt. Die Position darf auch eine Quelle nennen, die nur im IDE-Puffer liegt (nie gespeichert, keine Plattendatei) |
 | `rename_symbol` | `unit_file` (Text, **pflicht**), `line` (Zahl, **pflicht**), `column` (Zahl, **pflicht**), `old_name` (Text, **pflicht**), `new_name` (Text, **pflicht**), `confirm` (Schalter, **pflicht**) | Umbenennen ueber die CodeTools. Antwort: `renamed_count`, `method` (`codetools` nur wenn die Dateien auf der Platte wirklich den neuen Namen tragen, sonst `text_positions`), `files_written[]`, `editors_reloaded` und — falls die IDE Puffer mit eigenen ungespeicherten Aenderungen haelt — `stale_editors[]` mit `stale_note`. Vorher unbeschreibte IDE-Puffer werden nach dem Schreiben neu geladen, damit die IDE nicht beim naechsten Bau rueckfragt. `complete: false` plus `remaining[]` und `missed_note` meldet jede Stelle, an der der alte Name stehen geblieben ist — ein stiller Teilumbruch ist damit ausgeschlossen. Quellen ohne Plattendatei koennen **nicht** auf der Platte umbenannt werden: sie stehen in `unsaved_buffer_files[]` mit `data_note` (Projekt speichern oder `editor_edit` benutzen), und `complete`/`remaining` zaehlen sie ehrlich. Ohne `confirm: true` tut sie nichts; Read-only lehnt ab |
