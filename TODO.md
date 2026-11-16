@@ -6,11 +6,15 @@ werden koennte.
 
 ## Debugger
 
-1. **Register-Anzeigformate.** `debugger_registers` holt Werte beim Lieferanten
-   des laufenden Debuggers und nach Rahmen getrennt (gemessen: Rahmen 1 nennt
-   eigene Werte, `{"name": "rax", "value": "0", …, "stack_frame": 1}`). Offen sind
-   die Anzeigformate: rohe Hexwerte und Flag-Bits (`TRegisterDisplayValue.AddFormats`,
-   `ValueObjFormat[rdhfHexadecimal]`).
+1. **Register: Flag-Bits und rohe Bytes.** `debugger_registers` holt Werte beim
+   Lieferanten des laufenden Debuggers, nach Faden und Rahmen getrennt, und legt
+   zu einem verlangten `format` Hex und Binary aus eigener Rechnung bei
+   (`"other_forms": "hex $00481C20, bin 10010000001110000100000"`), weil der
+   Debugger pro Register nur `formats: "default"` anbietet. Was fehlt: die
+   Flag-Bits und rohe Bytes der CPU-Fenster
+   (`TRegisterDisplayValue.AddFormats`, `ValueObjFormat[rdhfHexadecimal]`) —
+   Punkt 18.
+
 2. **Callstack eines Halts zuverlaessig liefern.** Gleich nach `debug_run` kann
    `debugger_frames` leer sein (Punkt 21). Ansatze: (a) beim
    Zustands-Abo (`TDbgWatcher.StateChanged` in `src/ide/lm.dbg.pas`) den
@@ -18,17 +22,22 @@ werden koennte.
    zweistufig wie bei `debugger_evaluate` — Anfrage annehmen, Rahmen bei
    `debugger_frames` nachreichen. Auf dem Hauptthread schlafen geht nicht: der
    Debugger-Thread braucht ihn.
-3. **Konsolen-Text des Programms.** Die IDE richtet eine Programm-Konsole nur
-   fuer Debugger ein, die sie unterstuetzen (`ide/debugmanager.pas:
-   InitPseudoTerminal`, `if not HasConsoleSupport then exit;`). Fuer den
-   internen Dwarf-Debugger fehlt die Speisung; der Text liegt in den privaten
-   Debug-Fenstern (`FDialogs`). Nachholbar, wenn ein Weg zu diesem Text (oder zu
-   einem eigenen Pseudo_terminal-fuer-FpDebug) gefunden wird — Punkt 19.
-4. **Prozessliste zum Anhaengen.** `debugger_processes` bleibt leer, weil FpDebug
-   seine Liste nicht liefert (`TDebugManager.FillProcessList` in
-   `ide/debugmanager.pas`); `debug_attach` funktioniert nur mit einer Pid von
-   aussen — Punkt 20. Idee: die Liste selbst aus `/proc` bauen und die Antwort
-   als "vom Paket, nicht vom Debugger" kennzeichnen.
+3. **Programm-Konsole nur mit einem Debugger, der sie baut.** Der eingebaute
+   Dwarf-Debugger erzeugt kein Pseudo-Terminal
+   (`TDebuggerIntf.GetPseudoTerminal` gibt `nil` zurueck,
+   `components/debuggerintf/dbgintfdebuggerbase.pp:5704`; im ganzen Quelltext baut
+   nur `gdbmidebugger.pp:8636` eines), und die IDE-Bruecke `InitPseudoTerminal`
+   ist in 4.8 ein leerer Rumpf (`ide/debugmanager.pas:2011`). Nachholbar waere,
+   dem Programm selbst ein Pseudo-Terminal zu geben (eigener Start mit `forkpty`
+   und Weitergabe an den Debugger) — Punkt 19.
+
+4. **Angehaengte Programme: der Debugger sagt nichts zurueck.** Die Liste fehlt
+   nicht mehr — `debugger_processes` liesft sie aus `/proc`, deutlich als
+   Paket-Herkunft markiert. Aber eine UEbernahme meldet der eingebaute Debugger
+   nirgends: weder Absage noch Erfolg (gemessen an einem toten `sleep`, Punkt 20).
+   Angreifbar ueber das Zustands-Abo (`TDbgWatcher.StateChanged`) — wenn nach
+   `debug_attach` kein `dsPause` kommt, war die UEbernahme nichts.
+
 5. **Haltepunkt-Kommandos (Loggen, Weiterlaufen).** `TIDEBreakPoint.RunCmds`
    exists, aber die Ausgabe geht in dasselbe unlesbare Debug-Fenster — ohne
    lesbare Ausgabe bringt es nichts (Punkt 23). Erst nach Punkt 3 bauen.
@@ -87,7 +96,7 @@ werden koennte.
 
 ## Doku und Verpackung
 
-14. **Version und Verpackung**: `lazagent_mcp.lpk` traegt `0.3` seit dieser
+14. **Version und Verpackung**: `lazagent_mcp.lpk` traegt `0.5` seit dieser
     Runde (IDE-Pruefung, `discard_unsaved`, die Haltepunkt-Ansage, Fristen in den
     Skripten); beim naechsten Stand anheben und `CHANGELOG.md` weiterschreiben.
 15. **Beispiel-Projekt fuer die Dokumentation**: die Messungen dieser Runde

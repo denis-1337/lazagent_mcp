@@ -784,3 +784,61 @@ Letzte Messung der Runde: 26 Pruefungen gegen die laufen IDE, alle `ok`,
 10:53:13 bis 10:53:19, rc 0. Die Punkte heissen jetzt auch 'ein Projekt aus der
 letzten Sitzung ist aus dem Weg' und 'debugger_registers fuer Rahmen 1: Werte oder
 eine Begruendung'.
+
+## Formate, Programme und die offene Konsole (2026-11-16)
+
+`debugger_registers` bekam `format`. Der Enum der IDE heisst
+`TRegisterDisplayFormat = (rdDefault, rdHex, rdBinary, rdOctal, rdDecimal, rdRaw)`
+(`components/debuggerintf/dbgintfdebuggerbase.pp:685`), aber der eingebaute
+Dwarf-Debugger bietet pro Register nur `default`: gemessen
+`{"name": "rax", "formats": "default", "other_forms": "hex $00481C20, bin 10010000001110000100000",
+"value": "4725792", "thread_id": 305656, "stack_frame": 0}`. Hex, Oktal, Dezimalk
+und Binary rechnet das Paket jetzt selbst (`DbgNumberFromText`, `DbgToBin`), weil
+`ValueObjFormat[fmt]` laut Quelle ('Only use for setting data') nur zum Schreiben
+da ist und `IntToBin` es in SysUtils nicht gibt
+(`lm.dbg.pas(172,45) Error: Identifier not found "IntToBin"`).
+
+Die leere Prozessliste ist eine Aushilfe, keine Luecke mehr: `debugger_processes`
+liest `/proc` (300 Eintraege gemessen, Felder `pid`, `program`, `command`) und
+Kennzeichnet die Herkunft doppelt — im Feld `source`
+('the operating system (/proc), not the debugger') und in einer `note`. Der erste
+Versuch hatte den Hinweis in `aErr` gestellt und die Antwort kam als
+`isError: true` ohne Liste: In `TLMTool.Body(aArgs; out aErr)` bedeutet ein
+nicht-leerer zweiter Parameter eine Fehler-Antwort, kein Notizfeld. Neu deshalb
+`DbgProcessArray(out aErr, aNote: string)` und `if note <> '' then o.Add('note', note);`
+(dabei fiel ein nicht initialisiertes `note` auf, jetzt `note := '';` im Kopf des
+Werkzeugrumpfs).
+
+Anhaengen ist jetzt beim Namen genannt, was der Debugger zuruecklaesst: Im bereiten
+Zustand `idle` (erlaubte Kommandos `['run', 'step_over', 'step_into', 'run_to_cursor',
+'attach']`) nahm die IDE die UEbernahme eines `sleep 420` an, der Zustand blieb `idle`,
+der Prozess lief weiter, es kam weder Absage noch Fehlerfenster; waehrend einer
+laufenden Sitzung war die Antwort leer. `DbgAttach` sagt deshalb ausdruecklich, dass
+der Debugger nichts meldet, und der attach-Zweig wandelt eine leere Antwort in einen
+Satz um. Im Zustand `none` verweigert weiterhin das Paket
+('this debugger cannot take over a running program in its current state (state: none)').
+
+Die Konsole ist keine Paketluecke: `function TDebuggerIntf.GetPseudoTerminal` gibt
+`nil` (`components/debuggerintf/dbgintfdebuggerbase.pp:5704`), ein Pseudo-Terminal
+erzeugt im ganzen Quelltext nur der GDB-/MI-Debugger
+(`components/lazdebuggergdbmi/gdbmidebugger.pp:8636`), und
+`TDebugManager.InitPseudoTerminal` (`ide/debugmanager.pas:2011`) hat in 4.8 einen
+auskommentierten Rumpf. `HasConsoleSupport` ist einkompiliert
+(`{$IFDEF linux} {$DEFINE DBG_ENABLE_TERMINAL} {$ENDIF}` in
+`ide/packages/idedebugger/debugger.pp:38`) — es liegt am Debugger, nicht am Bau. Ein
+fruherer Eintrag in dieser Datei behauptete, die Konsole habe Text geliefert; die
+Quellen und die neue Messung (`debugger_console` → leer plus Begruendung) widerlegen
+das. Die IDE-Pruefung haelt den Zustand als Punkt fest, damit eine kuenftige IDE mit
+Konsole nicht unbemerkt bleibt.
+
+Versteckter Fallstrick an der Verpackung: Die IDE schreibt `lazagent_mcp.lpk` beim
+Einbau um, und die Versionszeile faellt dabei weg — der Commit, der `0.3` gesetzt
+hatte, enthielt am Ende weder `<Version Value="0.3"/>` noch `<APIVersion Value=""/>`.
+Dagegen traegt `install_ide.sh` die Version jetzt nach (`PKG_VERSION`, gemessen:
+'Paketversion in lazagent_mcp.lpk nachgetragen: 0.5'), und die maschinenlesbare
+Antwort kommt aus dem Paket: `MCP_SERVER_VERSION` in `src/ide/lm.controller.pas`
+geht in `serverInfo.version` ein, gemessen `"version" : "0.5"` beim `initialize`.
+
+Stand am Ende der Runde: 29 Pruefungen gegen die laufen IDE, alle `ok`, rc 0
+(`/tmp/lm_live20.log`), `Tests 70 0 0`, beide Compilienachweise OK,
+`git describe --tags` nach diesem Commit auf `v0.5`.

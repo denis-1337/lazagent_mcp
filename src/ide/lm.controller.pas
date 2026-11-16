@@ -18,7 +18,10 @@ uses
   lm.tools, lm.config, lm.mcp.server, lm.maintread;
 
 const
-  MCP_SERVER_VERSION = '0.1.0';
+  { dieselbe Nummer wie in CHANGELOG.md und im Paket; install_ide.sh schreibt sie
+    nach dem Einbau zurueck in lazagent_mcp.lpk, weil die IDE das Paket beim
+    Installieren umschreibt und die Versionszeile dabei verschwindet }
+  MCP_SERVER_VERSION = '0.5';
 
 type
   TLMController = class

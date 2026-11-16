@@ -55,6 +55,16 @@ if [ -n "$BIN" ]; then
 else
   echo "Starte Lazarus ab jetzt mit:  $PCP/bin/lazarus"
 fi
+# Die IDE schreibt lazagent_mcp.lpk beim Einbau um, und die Versionszeile faellt
+# dabei weg. Nachhalten statt nachtrauern:
+PKG_VERSION="0.5"
+LPK="lazagent_mcp.lpk"
+if [ -f "$LPK" ] && ! grep -q "<Version Value=\"$PKG_VERSION\"/>" "$LPK"; then
+  if grep -q '<Author Value=' "$LPK"; then
+    sed -i "/<Author Value=/a\\    <Version Value=\"$PKG_VERSION\"/>" "$LPK"
+    echo "Paketversion in $LPK nachgetragen: $PKG_VERSION"
+  fi
+fi
 echo "Einstellungen:                 $PCP/lazagent_mcp/config.json"
 echo "Rückweg:                       ./uninstall_ide.sh (Profil-Backup $PCP.bak)"
 echo "(Der Desktop-Starter zeigt oft noch auf das System-Lazarus ohne Paket.)"

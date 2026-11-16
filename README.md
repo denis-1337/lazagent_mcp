@@ -55,7 +55,7 @@ Modell und redet mit keinem; es ist die Werkbank, nicht der Handwerker.
 ./check_sources.sh   # fuenf Regeln gegen die Fehler, die hier schon einmal im Programm steckten
 ./run_tests.sh       # 70 fpcunit-Tests: Protokoll, Herkunft/Zugang, Schemata, Werkzeug-Aufruf, Handoff-Verweigerung, Read-only-Schalter, Textumschaltung, Ring-Puffer, Mustertext-Gliederung
 ./run_e2e.sh         # derselbe Server auf Port 4599, ohne IDE: curl-Kette gegen HTTP und Protokoll
-./run_live_check.sh  # 26 Pruefungen gegen eine laufen IDE: Projekt oeffnen, bauen, Haltepunkt, Anhalten, Rahmen, Register, lokale Groessen, Ausdruck, Setzen, Threads, Weiter, Stop, Gliederung, Fenster
+./run_live_check.sh  # 29 Pruefungen gegen eine laufen IDE: Projekt oeffnen, bauen, Haltepunkt, Anhalten, Rahmen, Register (auch im Hexformat), lokale Groessen, Ausdruck, Setzen, Threads, Programmliste, Konsole, Weiter, Stop, Gliederung, Fenster
 ```
 
 Nichts davon wartet ins Unendliche: `compile_mcp.sh` und `run_tests.sh` bauen

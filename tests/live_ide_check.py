@@ -429,6 +429,15 @@ def main():
     print(stamp(), '  Rahmen 1 sagt:',
           json.dumps(w1[:2])[:150] if w1 else note1[:150], flush=True)
 
+    o, err = m.call('debugger_registers', {'format': 'hex'})
+    rh = [r for r in (o.get('registers', []) if isinstance(o, dict) else [])
+          if isinstance(r, dict) and str(r.get('value', '')).strip() != '']
+    check('debugger_registers im Hexformat: Wert, Formate und eigene Zahlenart',
+          len(rh) > 0 and any('formats' in r for r in rh)
+          and any('other_forms' in r for r in rh),
+          json.dumps(rh[:2])[:200] if rh else str(o)[:160])
+    print(stamp(), '  Hex sagt:', json.dumps(rh[:1])[:150], flush=True)
+
     o, err = m.call('debugger_locals')
     locals_ = o.get('answers', o.get('locals', o)) if isinstance(o, dict) else o
     vals = {}
@@ -497,6 +506,22 @@ def main():
         if st in ('none', 'stopped', 'idle'):
             break
         time.sleep(0.5)
+    o, err = m.call('debugger_console')
+    ct = o.get('text', '') if isinstance(o, dict) else ''
+    cn = str(o.get('note', '')) if isinstance(o, dict) else str(o)
+    check('debugger_console meldt Text oder sagt, warum nicht',
+          (str(ct).strip() != '') or ('console' in cn.lower()),
+          json.dumps({'text': str(ct)[:60], 'note': cn[:90]})[:200])
+    print(stamp(), '  Konsole sagt:',
+          (str(ct)[:70] if str(ct).strip() else cn[:90]), flush=True)
+
+    o, err = m.call('debugger_processes')
+    procs = o.get('processes', []) if isinstance(o, dict) else []
+    note = str(o.get('note', '')) if isinstance(o, dict) else ''
+    check('debugger_processes nennt Programme auch ohne Sitzung (aus /proc)',
+          len(procs) > 0 and 'operating system' in note,
+          '%d Programme, Notiz: %s' % (len(procs), (note or str(o))[:120]))
+
     check('debugger_state ist wieder leer', st in ('none', 'stopped', 'idle'),
           'Zustand: %s' % st)
 

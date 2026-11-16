@@ -1270,7 +1270,7 @@ begin
   end
   else if aKind = 'registers' then
   begin
-    SetLength(Spec, 2);
+    SetLength(Spec, 3);
     Spec[0].Name := 'thread_id'; Spec[0].Typ := ptInteger;
     Spec[0].Required := False;
     Spec[0].Description := 'which thread (see debugger_threads); every thread '
@@ -1279,6 +1279,11 @@ begin
     Spec[1].Required := False;
     Spec[1].Description := 'which frame of that thread (see debugger_frames); '
       + 'the outermost frame is used when left out';
+    Spec[2].Name := 'format'; Spec[2].Typ := ptString;
+    Spec[2].Required := False;
+    Spec[2].Description := 'how the debugger should write each value: default, '
+      + 'hex, binary, octal, decimal or raw; the answer names the formats the '
+      + 'debugger offers for that register';
   end
   else if aKind = 'console' then
   begin
@@ -1331,6 +1336,7 @@ var
   arr: TJSONArray;
   txt, note, key: string;
 begin
+  note := '';
   aErr := '';
   if FKind = 'evaluate' then
   begin
@@ -1401,6 +1407,14 @@ begin
   begin
     txt := DbgAttach(aArgs.Get('pid', ''), aErr);
     if aErr <> '' then Exit('');
+    if txt = '' then
+    begin
+      aErr := 'the attach call gave no answer at all: the debugger accepted '
+        + 'the request in silence. debugger_state shows the state and what the '
+        + 'IDE allows now; if the state did not change, the program was not '
+        + 'taken over.';
+      Exit('');
+    end;
     o := TJSONObject.Create;
     o.Add('done', txt);
     Result := o.FormatJSON;
@@ -1425,13 +1439,20 @@ begin
     'registers':
       begin
         arr := DbgRegistersArray(aArgs.Get('thread_id', -1),
-          aArgs.Get('stack_frame', -1), aErr);
+          aArgs.Get('stack_frame', -1), aArgs.Get('format', ''), aErr);
         key := 'registers';
+        if (aArgs.Get('format', '') <> '') and (aErr = '') then
+          note := 'the value is what the debugger writes; other_forms holds '
+            + 'hex and binary that the package worked out from that number, '
+            + 'formats lists what the debugger offers itself';
       end;
     'threads':
       begin arr := DbgThreadsArray(aErr); key := 'threads'; end;
     'processes':
-      begin arr := DbgProcessArray(aErr); key := 'processes'; end;
+      begin
+        arr := DbgProcessArray(aErr, note);
+        key := 'processes';
+      end;
     'values':
       arr := DbgEvalValuesArray;
   else
@@ -1440,6 +1461,7 @@ begin
   o := TJSONObject.Create;
   try
     if aErr <> '' then o.Add('note', aErr);
+    if note <> '' then o.Add('note', note);
     if key = 'values' then key := 'answers';
     o.Add(key, arr);
     Result := o.FormatJSON;

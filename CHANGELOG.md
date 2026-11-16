@@ -4,6 +4,36 @@ Die Nummern folgen dem Paket in `lazagent_mcp.lpk`. Jeder Stand ist auf diesem
 Rechner geprueft (Lazarus 4.8.0, FPC 3.2.2, Linux x86_64); Messungen und
 Beweisschritte stehen in `PROGRESS.md`, geprüfte Grenzen in `LIMITATIONS.md`.
 
+## 0.5 — 2026-11-16
+
+Register mit Format, Programmliste aus `/proc`, und die Wahrheit ueber
+Anhaengen und Konsole.
+
+* `debugger_registers` versteht `format` (default, hex, binary, octal, decimal,
+  raw). Der eingebaute Debugger bietet pro Register nur sein Standardtextbild,
+  dazu liefert das Paket `other_forms` mit Hex und Binary aus der Zahl des
+  Debuggers gerechnet (`"hex $00481C20, bin 10010000001110000100000"`).
+* `debugger_processes` bleibt nicht mehr leer: wenn der Debugger keine Programme
+  nennt, liefert das Paket die Liste aus `/proc` (gemessen 300 Eintraege) und sagt
+  in der Notiz deutlich, woher sie kommt. `max_items` zaehlt mit.
+* `debug_attach` sagt jetzt offen, dass der Debugger eine UEbernahme nicht
+  meldet, und verlangt nach einer leeren Antwort eine Pruefung ueber
+  `debugger_state`/`debugger_threads`. Gemessen: im bereiten Zustand nimmt die IDE
+  den Versuch an, weiter passiert nichts — ein Programm ohne Debug-Informationen
+  wird stillschweigend ignoriert.
+* Die Konsole ist endgueltig erklaert: der eingebaute Dwarf-Debugger erzeugt kein
+  Pseudo-Terminal (`TDebuggerIntf.GetPseudoTerminal` gibt `nil`), in der ganzen
+  IDE-Quelle baut nur der GDB-/MI-Debugger eines. Die IDE-Pruefung haelt fest,
+  dass die Antwort den Grund nennt.
+* IDE-Pruefung wuchs auf 29 Punkte (Register im Hexformat, Programmliste,
+  Konsole) und laeuft in fuenf Sekunden; `LIMITATIONS.md` Punkt 18, 19 und 20 sind
+  gegen die Quellen nachgeprueft und neu gefasst.
+* Verpackungsfalle gefunden: Die IDE schreibt `lazagent_mcp.lpk` beim Einbau um,
+  die Versionszeile verschwindet dabei (der Commit mit `0.3` endete ohne
+  `<Version>`). `install_ide.sh` traegt `PKG_VERSION` nach dem Einbau wieder ein,
+  und `MCP_SERVER_VERSION` in `src/ide/lm.controller.pas` ist die Quelle fuer
+  `serverInfo.version` — gemessen `"version" : "0.5"` beim `initialize`.
+
 ## 0.4 — 2026-11-16
 
 ### Roh-Register aus dem laufenden Debugger

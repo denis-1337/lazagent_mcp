@@ -61,7 +61,8 @@ function DbgSetBreakpointFlag(const aFile: string; aLine: Integer;
   Registerwerte und die Konsole. Alles davon redet mit dem Debugger, den die IDE
   selbst trägt - nicht mit einem eigenen. }
 function DbgLocalsArray(aThread, aFrame: Integer; out aErr: string): TJSONArray;
-function DbgRegistersArray(aThreadId, aFrame: Integer; out aErr: string): TJSONArray;
+function DbgRegistersArray(aThreadId, aFrame: Integer;
+  const aFormat: string; out aErr: string): TJSONArray;
 function DbgThreadsArray(out aErr: string): TJSONArray;
 { Ein Ausdruck wird angefragt und kommt spaeter zurück: DbgEvaluateStart sagt,
   dass die Frage gestellt ist, DbgEvalValuesArray holt die Antworten ab. }
@@ -87,7 +88,7 @@ function DbgStepToCursor(const aFile: string; aLine: Integer;
 function DbgSelectFrame(aIndex: Integer; out aErr: string): string;
 function DbgDetach(out aErr: string): string;
 function DbgAttach(const aPid: string; out aErr: string): string;
-function DbgProcessArray(out aErr: string): TJSONArray;
+function DbgProcessArray(out aErr, aNote: string): TJSONArray;
 function DbgConsoleSend(const aText: string; out aErr: string): string;
 
 implementation
@@ -103,6 +104,157 @@ uses
   lm.ideapi;
 
 {$IFDEF LM_HAS_IDEPROJECT}
+
+{ Die Anzeigformate, die ein Registerwert anbietet - als Namen fuer die Antwort. }
+function DbgSupportedFormats(rv: TRegisterValue): string;
+const
+  Names: array[TRegisterDisplayFormat] of string =
+    ('default', 'hex', 'binary', 'octal', 'decimal', 'raw');
+var
+  f: TRegisterDisplayFormat;
+begin
+  Result := '';
+  for f := Low(TRegisterDisplayFormat) to High(TRegisterDisplayFormat) do
+    if rv.HasValueFormat[f] then
+    begin
+      if Result <> '' then Result := Result + ',';
+      Result := Result + Names[f];
+    end;
+end;
+
+{ Eine Zahl aus dem Text, den der Debugger fuers Register nennt. }
+function DbgNumberFromText(const s: string; out aNum: Int64): Boolean;
+var
+  t: string;
+  neg: Boolean;
+  i: Integer;
+  c: Char;
+begin
+  Result := False;
+  aNum := 0;
+  t := Trim(s);
+  if t = '' then Exit;
+  neg := False;
+  if t[1] = '-' then
+  begin
+    neg := True;
+    Delete(t, 1, 1);
+  end;
+  if (Length(t) > 2) and (t[1] = '0') and (UpCase(t[2]) = 'X') then
+    Delete(t, 1, 2)
+  else if (Length(t) > 1) and (t[1] = '$') then
+    Delete(t, 1, 1);
+  if t = '' then Exit;
+  for i := 1 to Length(t) do
+  begin
+    c := t[i];
+    if CharInSet(c, ['0' .. '9']) then
+      aNum := aNum * 10 + (Ord(c) - Ord('0'))
+    else if CharInSet(c, ['a' .. 'f']) then
+      aNum := aNum * 16 + (Ord(c) - Ord('a') + 10)
+    else if CharInSet(c, ['A' .. 'F']) then
+      aNum := aNum * 16 + (Ord(c) - Ord('A') + 10)
+    else
+      Exit;
+  end;
+  if neg then aNum := -aNum;
+  Result := True;
+end;
+
+{ Zahlenarten, die das Paket aus der Zahl des Debuggers macht - der Debugger
+  selbst bietet dafuer meist nur sein Standardtextbild. }
+function DbgToBin(aNum: QWord): string;
+var
+  v: QWord;
+begin
+  Result := '';
+  v := aNum;
+  if v = 0 then Exit('0');
+  while v > 0 do
+  begin
+    Result := Chr(Ord('0') + Integer(v and 1)) + Result;
+    v := v shr 1;
+  end;
+end;
+
+{ Zahlenarten, die das Paket aus der Zahl des Debuggers macht - der Debugger
+  selbst bietet dafuer meist nur sein Standardtextbild. }
+function DbgDerivedForms(rv: TRegisterValue): string;
+var
+  n: Int64;
+begin
+  Result := '';
+  if not DbgNumberFromText(rv.Value, n) then Exit;
+  Result := 'hex $' + IntToHex(n, 8) + ', bin ' + DbgToBin(QWord(n));
+end;
+
+{ Kurzer Text aus einer Datei, Nullbyte als Leerzeichen. }
+function ReadShortFile(const aName: string; aMax: Integer): string;
+var
+  fs: TFileStream;
+  buf: array[0..511] of Char;
+  n, i: Integer;
+begin
+  Result := '';
+  if not FileExists(aName) then Exit;
+  fs := nil;
+  try
+    fs := TFileStream.Create(aName, fmOpenRead or fmShareDenyNone);
+  except
+    fs := nil;
+  end;
+  if fs = nil then Exit;
+  try
+    n := fs.Read(buf, High(buf));
+    if n <= 0 then Exit;
+    for i := 0 to n - 1 do
+      if buf[i] = #0 then buf[i] := ' ';
+    SetLength(Result, n);
+    Move(buf, Result[1], n);
+    if Length(Result) > aMax then Result := Copy(Result, 1, aMax);
+  finally
+    fs.Free;
+  end;
+end;
+
+{ Programme, die der Betriebssystem-Kern kennt, wenn der Debugger selbst keine
+  nennt. Die Antwort sagt das deutlich dazu: das ist nicht der Debugger. }
+function ProcOsList(aItems: TJSONArray): Integer;
+var
+  rec: TSearchRec;
+  pid, comm, cmd, base: string;
+  o: TJSONObject;
+  i: Integer;
+  ok: Boolean;
+begin
+  Result := 0;
+  if aItems = nil then Exit;
+  if FindFirst('/proc/*', faDirectory, rec) <> 0 then Exit;
+  try
+    repeat
+      if Result >= 300 then Break;
+      if (rec.Attr and faDirectory) = 0 then Continue;
+      base := rec.Name;
+      if base = '.' then Continue;
+      ok := Length(base) > 0;
+      for i := 1 to Length(base) do
+        if not CharInSet(base[i], ['0' .. '9']) then ok := False;
+      if not ok then Continue;
+      pid := base;
+      comm := ReadShortFile('/proc/' + pid + '/comm', 60);
+      cmd := ReadShortFile('/proc/' + pid + '/cmdline', 140);
+      o := TJSONObject.Create;
+      o.Add('pid', pid);
+      if comm <> '' then o.Add('program', comm);
+      if cmd <> '' then o.Add('command', cmd);
+      o.Add('source', 'the operating system (/proc), not the debugger');
+      aItems.Add(o);
+      Inc(Result);
+    until FindNext(rec) <> 0;
+  finally
+    FindClose(rec);
+  end;
+end;
 
 function DbgMgr: TBaseDebugManager;
 begin
@@ -736,9 +888,29 @@ begin
   Result.Add(o);
 end;
 
-function DbgRegistersArray(aThreadId, aFrame: Integer; out aErr: string): TJSONArray;
+function DbgRegistersArray(aThreadId, aFrame: Integer;
+  const aFormat: string; out aErr: string): TJSONArray;
+
+  { Das Anzeigformat, das der Anrufer will; unbekannte Namen sind eine Absage. }
+  function WantFormat(const aName: string; out aFmt: TRegisterDisplayFormat): Boolean;
+  begin
+    case LowerCase(aName) of
+      '', 'default', 'text': aFmt := rdDefault;
+      'hex', 'hexadecimal': aFmt := rdHex;
+      'binary': aFmt := rdBinary;
+      'octal': aFmt := rdOctal;
+      'decimal': aFmt := rdDecimal;
+      'raw': aFmt := rdRaw;
+    else
+      Exit(False);
+    end;
+    Result := True;
+  end;
+
 var
   m: TBaseDebugManager;
+  wantfmt: TRegisterDisplayFormat;
+  fs, der: string;
   rl: TRegistersList;
   regs: TRegisters;
   ent: TDbgEntityValuesList;
@@ -751,6 +923,12 @@ var
 begin
   Result := TJSONArray.Create;
   aErr := '';
+  if not WantFormat(aFormat, wantfmt) then
+  begin
+    aErr := 'unknown register format "' + aFormat + '" - the debugger offers '
+      + 'default, hex, binary, octal, decimal and raw';
+    Exit;
+  end;
   m := DbgMgr;
   if m = nil then
   begin
@@ -786,6 +964,14 @@ begin
       if not rv.HasValue then Continue;
       o := TJSONObject.Create;
       o.Add('name', rv.Name);
+      if wantfmt <> rdDefault then
+      begin
+        if rv.HasValueFormat[wantfmt] then rv.DisplayFormat := wantfmt;
+        fs := DbgSupportedFormats(rv);
+        if fs <> '' then o.Add('formats', fs);
+        der := DbgDerivedForms(rv);
+        if der <> '' then o.Add('other_forms', der);
+      end;
       o.Add('value', rv.Value);
       o.Add('thread_id', ent.ThreadId);
       o.Add('stack_frame', ent.StackFrame);
@@ -838,6 +1024,14 @@ begin
         if (rv = nil) or not rv.HasValue then Continue;
         o := TJSONObject.Create;
         o.Add('name', rv.Name);
+        if wantfmt <> rdDefault then
+        begin
+          if rv.HasValueFormat[wantfmt] then rv.DisplayFormat := wantfmt;
+          fs := DbgSupportedFormats(rv);
+          if fs <> '' then o.Add('formats', fs);
+          der := DbgDerivedForms(rv);
+          if der <> '' then o.Add('other_forms', der);
+        end;
         o.Add('value', rv.Value);
         o.Add('thread_id', tid);
         o.Add('stack_frame', frm);
@@ -1341,12 +1535,18 @@ begin
     Exit;
   end;
   m.Attach(aPid);
-  Result := 'the debugger was told to take over process ' + aPid + '. It starts '
-    + 'in its own time: debugger_state shows whether it stands, and '
-    + 'debugger_threads names the threads it found.';
+  { Der Debugger meldet zurueck, ob er das Programm uebernommen hat, nirgends:
+    weder eine Absage noch ein Fehler kommt an. Die Antwort sagt das offen, damit
+    niemand eine UEbernahme annimmt, die nicht stattfand. }
+  Result := 'the debugger was told to take over process ' + aPid + ', and it '
+    + 'answers nothing about whether that worked. Check it yourself: '
+    + 'debugger_state should leave the state it was in ('
+    + StateName(m.State) + ') and debugger_threads should name threads; a '
+    + 'program without debug information is taken over silently and stays '
+    + 'untouched.';
 end;
 
-function DbgProcessArray(out aErr: string): TJSONArray;
+function DbgProcessArray(out aErr, aNote: string): TJSONArray;
 var
   m: TBaseDebugManager;
   pl: TRunningProcessInfoList;
@@ -1364,10 +1564,22 @@ begin
   end;
   pl := TRunningProcessInfoList.Create(True);
   try
+    aNote := '';
     if not m.FillProcessList(pl) then
     begin
+      { Der Debugger nennt nur Programme, die er selbst ins Auge gefasst hat.
+        Was der Kern kennt, hilft beim Anhaengen - und sagt deutlich, woher es
+        kommt. }
+      if ProcOsList(Result) > 0 then
+      begin
+        aNote := 'these programs come from the operating system (/proc), not '
+          + 'from the debugger: it names programs only once a session is up. '
+          + 'Take one of these pids and call debug_attach with it.';
+        Exit;
+      end;
       aErr := 'the debugger would not name the programs it sees - it does this '
-        + 'only when a debugging session is up or ready in the IDE';
+        + 'only when a debugging session is up or ready in the IDE, and the '
+        + 'operating system list could not be read either';
       Exit;
     end;
     for i := 0 to pl.Count - 1 do
@@ -1380,7 +1592,14 @@ begin
       Result.Add(o);
     end;
     if Result.Count = 0 then
-      aErr := 'the debugger reports no programs to take over right now';
+    begin
+      if ProcOsList(Result) > 0 then
+        aNote := 'the debugger sees none to take over; these come from the '
+          + 'operating system (/proc). Take one of these pids and call '
+          + 'debug_attach with it.'
+      else
+        aErr := 'the debugger reports no programs to take over right now';
+    end;
   finally
     pl.Free;
   end;
@@ -1510,7 +1729,8 @@ begin
     + '(LM_HAS_IDEPROJECT is off), so its debugger cannot be read';
 end;
 
-function DbgRegistersArray(aThreadId, aFrame: Integer; out aErr: string): TJSONArray;
+function DbgRegistersArray(aThreadId, aFrame: Integer;
+  const aFormat: string; out aErr: string): TJSONArray;
 begin
   Result := TJSONArray.Create;
   aErr := 'this lazagent_mcp was built without the IDE''s own units '
@@ -1597,7 +1817,7 @@ begin
   Result := '';
 end;
 
-function DbgProcessArray(out aErr: string): TJSONArray;
+function DbgProcessArray(out aErr, aNote: string): TJSONArray;
 begin
   Result := TJSONArray.Create;
   aErr := 'this lazagent_mcp was built without the IDE''s own units '

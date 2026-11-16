@@ -456,46 +456,75 @@ aus `thr.CallStackEntryList[rahmen].RegisterValueList`. Das Zaehlstueck
 
 Was bleibt: Register gibt es nur, waehrend das Programm haelt. Das Werkzeug fragt
 pro Faden (ohne `thread_id` hoechstens vier) und einen Rahmen (ohne `stack_frame`
-den aeussersten). Anzeigformate — rohe Hexwerte, Flag-Bits, Thekendaten der
-CPU-Fenster — sind nicht geholt, es kommt der Standardtext des Debuggers. Findet
+den aeussersten); gemessen nennt Rahmen 1 eigene Werte (`rax` dort `0`, waehrend
+er im aeussersten `4725792` hat). Anzeigformate bietet der Debugger kaum an: pro
+Register steht `formats: "default"`. Wer `format` verlangt, bekommt deshalb
+zusaetzlich `other_forms` — Hex und Binary, die das Paket aus der Zahl des
+Debuggers gerechnet hat (`"other_forms": "hex $00481C20, bin 10010000001110000100000"`),
+und die Antwort sagt das in ihrer Notiz dazu. Flag-Bits und die Thekendaten der
+CPU-Fenster sind damit nicht gemeint. Findet
 der Lieferant nichts, nennt die Antwort den Grund (Zustand, Zahl der Fragen, ob
 der Lieferant erreichbar ist). Fuer alles, was der Debugger nicht melden will,
 bleiben `debugger_evaluate` und `run_program` ausserhalb des Debuggers.
 
-## 19. Die Konsole des Programms sieht kein Werkzeug
+## 19. Die Konsole des Programms bleibt beim internen Debugger leer
 
-`debugger_console` und `debug_console_input` treffen beim internen
-Dwarf-Debugger dieser IDE ins Leere. Die IDE richtet eine Programm-Konsole nur
-für einen Debugger ein, der sie unterstützt:
-`procedure TDebugManager.InitPseudoTerminal;` beginnt
-`if not HasConsoleSupport then exit;` (`ide/debugmanager.pas`, ebenso
-`ide/debugmanager.pas:1061`, `:1842`, `:2015`, und der Befehl
-`ecViewPseudoTerminal` in `ide/mainbase.pas:1208`, `ide/keymapping.pp:1437`).
-Das Fenster dazu gibt es in der IDE wohl
-(`ide_windows` zeigt `TPseudoConsoleDlg "Console In/Output"`), aber der interne
-Debugger speist es nicht, und der Text, den das Programm schreibt, bleibt in
-den privaten Dialogen des Debug-Fensters (`FDialogs`), an die das Paket nicht
-kommt.
+`debugger_console` und `debug_console_input` haben nichts zu lesen und nichts zu
+tippen, solange der eingebaute Dwarf-Debugger (FpDebug) laeuft. Das ist keine
+Luecke im Paket, sondern die Lage der IDE: ein Pseudo-Terminal bekommt das
+Programm nur von einem Debugger, das eines erzeugt, und
+`function TDebuggerIntf.GetPseudoTerminal: TPseudoTerminal;` gibt schlicht `nil`
+zurueck (`components/debuggerintf/dbgintfdebuggerbase.pp:5704`). Im ganzen Quelltext
+erzeugt nur der GDB-/MI-Debugger so ein Terminal
+(`components/lazdebuggergdbmi/gdbmidebugger.pp:8636
+FPseudoTerminal := TPseudoTerminal.Create;`). Die Bruecke der IDE dazu ist in
+dieser Version leer: `procedure TDebugManager.InitPseudoTerminal;` in
+`ide/debugmanager.pas:2011` besteht nur aus `if not HasConsoleSupport then exit;`
+und einem auskommentierten Rumpf, und `TDebugManager.GetPseudoTerminal` gibt nur
+weiter, was der Debugger hat (`FDebugger.PseudoTerminal`).
 
-Gemessen: `debugger_console` → `{"text": "", "note": …}`, und
-`debug_console_input` tippt nichts, sondern sagt es
-(`nothing was typed: the program has no console the debugger feeds. …`). Ein
-Programm, das über seine Eingabe durchgespielt werden muss, läuft außerhalb des
-Debuggers mit `run_program` (Punkt 14).
+Gemessen: `debugger_console` → `{"text": "", "note": "the debugger behind this
+IDE sets the program no console to read: …"}`, `debug_console_input` →
+`this program has no console the debugger feeds - only a console program run
+under the debugger can be given input (state: idle)`. Die IDE-Pruefung haelt
+beides als Punkt fest ('debugger_console meldt Text oder sagt, warum nicht'),
+damit eine neue IDE-Version mit Konsole nicht unbemerkt bleibt.
 
-## 20. `debug_attach` hat nichts zum Auswählen
+Was ein Lauf stattdessen tun kann: das Programm ausserhalb des Debuggers mit
+`run_program` (Parameter, Arbeitsverzeichnis, Eingabe ueber die Shell) oder
+`run_without_debugger` laufen lassen und die Ausgabe dort lesen; unter dem
+Debugger bleibt nur der Weg ueber Dateien, die das Programm selbst schreibt.
+Der Text, den die IDE ueber das Debug-Fenster zeigt, liegt in den privaten
+Dialogen des Debug-Fensters (`FDialogs`) und ist von aussen nicht erreichbar
+(Punkt 18).
 
-`debugger_processes` bleibt leer:
-`the debugger would not name the programs it sees - it does this only when a
-debugging session is up or ready in the IDE`, auch während eine Session läuft.
-Der interne Debugger liefert seine Prozessliste nicht
-(`TDebugManager.FillProcessList` in `ide/debugmanager.pas` verlangt
-`MainIDE.ToolStatus in [itDebugger, itNone]` und einen Debugger, der die Liste
-füllt; FpDebug füllt sie nicht). `debug_attach` mit einer Pid von außen
-(`pgrep -a <programm>`) ist der Weg, das Anhängen selbst klappt
-(`TDebugManager.Attach(AProcessID)` setzt `FAttachToID` und stellt die
-`FRunTimer`-Weiche — deshalb sagt das Werkzeug, dass erst `debugger_state`
-zeigt, ob es geklappt hat).
+
+## 20. `debug_attach` nimmt ein Programm, aber der Debugger meldet nichts zurück
+
+Die Auswahl fehlt nicht mehr: `debugger_processes` hilft jetzt aus, wenn der
+Debugger selbst keine Programme nennt — das Paket liest die Liste aus `/proc` und
+sagt deutlich, woher sie kommt (`note`: `these programs come from the operating
+system (/proc), not from the debugger: it names programs only once a session is
+up. Take one of these pids and call debug_attach with it.`). Gemessen mit 300
+Einträgen, jede mit `pid`, `program`, `command` und `source`. Der Debugger selbst
+füllt seine Liste weiterhin nicht (`TDebugManager.FillProcessList` in
+`ide/debugmanager.pas` verlangt `MainIDE.ToolStatus in [itDebugger, itNone]` und
+einen Debugger, der füllt; FpDebug füllt nicht).
+
+Anhängen selbst ist die offene Stelle. Das Werkzeug lässt die Anfrage nur, wenn
+die IDE `attach` in `allowed_commands` nennt — gemessen im Zustand `idle`
+(`['run', 'step_over', 'step_into', 'run_to_cursor', 'attach']`); in einem
+anderen Zustand sagt das Paket ab und nennt den Zustand
+(`this debugger cannot take over a running program in its current state (state:
+none)`). Im erlaubten Zustand sagte der Versuch an ein totes `sleep 420`:
+`the debugger was told to take over process 306053 …`, und weiter passierte nichts
+— der Zustand blieb `idle`, das Programm lief weiter, es kam weder eine Absage noch
+ein Fehlerfenster. Der eingebaute Dwarf-Debugger meldet eine UEbernahme einfach
+nicht. Ein agentischer Lauf muss also selbst nachsehen: `debugger_state` und
+`debugger_threads` zeigen, ob das Programm jetzt beim Debugger steht. Dass ein
+Programm ohne Debug-Informationen trotzdem übergabefähig wirkt, ist damit nicht
+geklärt.
+
 
 ## 21. Der Callstack eines Halts kann eine Spur später kommen
 
@@ -603,3 +632,19 @@ und die Frage tauchte gar nicht mehr auf. Wer bei einem echten Projekt arbeitet,
 waehlt den anderen Weg: `editor_list` ansehen, den Editor mit `editor_revert`
 neu von der Platte laden oder schliessen, und eine schon offene Frage mit
 `ide_windows`/`ide_close_window` beantworten, bevor gebaut wird.
+
+## 28. Die IDE schreibt das Paket um — die Versionszeile verschwindet dabei
+
+Wer `lazagent_mcp.lpk` mit einer Versionszeile pflegt, erlebt das gleiche wie die
+Entwicklung dieser Runde: der Commit, der `0.3` gesetzt hatte, enthielt am Ende
+weder `<Version Value="0.3"/>` noch `<APIVersion Value=""/>` — die IDE hatte die
+Datei beim Einbau des Pakets neu geschrieben und die leeren Felder weggelassen.
+Ein `.lpk`, das von der IDE angefasst wurde, ist deshalb kein verlässlicher Ort
+fur die Versionsnummer.
+
+Dagegen: `install_ide.sh` traegt die Version (`PKG_VERSION`) nach dem Einbau
+wieder in die Datei ein, und die maschinenlesbare Antwort kommt aus dem Paket
+selbst — `MCP_SERVER_VERSION` in `src/ide/lm.controller.pas` geht in
+`serverInfo.version` beim `initialize` ein. Fuer einen agentischen Lauf gilt:
+Version an `initialize` oder an `CHANGELOG.md` ablesen, nicht am `.lpk`.
+
