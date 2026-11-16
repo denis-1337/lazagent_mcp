@@ -6,12 +6,11 @@ werden koennte.
 
 ## Debugger
 
-1. **Roh-Register zeigen.** Die IDE fuellt ihre Registerliste nur fuer ihr
-   eigenes CPU-Fenster (`TIdeRegistersMonitor.RequestData(ARegisters:
-   TCurrentIDERegisters)` ist geschuetzt). Weg: eine eigene
-   `IDbgRegistersListIntf` beim Lieferanten `TRegisterSupplier
-   (components/debuggerintf/dbgintfdebuggerbase.pp:797)` anmelden — rund zwanzig
-   Methoden inklusive Anfrage-Signalisierung. Siehe `LIMITATIONS.md` Punkt 18.
+1. **Register-Anzeigformate.** `debugger_registers` holt Werte beim Lieferanten
+   des laufenden Debuggers und nach Rahmen getrennt (gemessen: Rahmen 1 nennt
+   eigene Werte, `{"name": "rax", "value": "0", …, "stack_frame": 1}`). Offen sind
+   die Anzeigformate: rohe Hexwerte und Flag-Bits (`TRegisterDisplayValue.AddFormats`,
+   `ValueObjFormat[rdhfHexadecimal]`).
 2. **Callstack eines Halts zuverlaessig liefern.** Gleich nach `debug_run` kann
    `debugger_frames` leer sein (Punkt 21). Ansatze: (a) beim
    Zustands-Abo (`TDbgWatcher.StateChanged` in `src/ide/lm.dbg.pas`) den

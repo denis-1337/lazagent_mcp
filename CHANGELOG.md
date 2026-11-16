@@ -4,6 +4,28 @@ Die Nummern folgen dem Paket in `lazagent_mcp.lpk`. Jeder Stand ist auf diesem
 Rechner geprueft (Lazarus 4.8.0, FPC 3.2.2, Linux x86_64); Messungen und
 Beweisschritte stehen in `PROGRESS.md`, geprüfte Grenzen in `LIMITATIONS.md`.
 
+## 0.4 — 2026-11-16
+
+### Roh-Register aus dem laufenden Debugger
+
+* `debugger_registers` fragt nicht mehr nur die Liste, die die IDE nur fuer ihr
+  CPU-Fenster fuellt, sondern den Lieferanten des laufenden Debuggers
+  (`TRegisterSupplier.RequestData`, `m.Registers.Supplier`). Im Halt kommen echte
+  Werte: `rip`, `rsp`, `rbp` mit Zahlen.
+* Neue Angaben `thread_id` und `stack_frame`. Ohne sie fragt das Paket bis zu vier
+  Faden und den aeussersten Rahmen. Findet es nichts, nennt die Antwort den Grund:
+  Zustand, Zahl der Fragen, ob der Lieferant erreichbar ist.
+* Die IDE-Pruefung haelt fest, was sie sieht: `debugger_registers meldt echte
+  Registerwerte` und ein Punkt fuer Rahmen 1 — der beantwortet jetzt seine eigenen
+  Werte, im Unterschied zum aeussersten Rahmen. Ohne Rahmenangabe sammelt das
+  Werkzeug, was die IDE-Liste schon hat.
+* Neu in der IDE-Pruefung: sie Raeumt vor dem Oeffnen die letzte Sitzung weg
+  (`close_project` mit `discard_unsaved`) und bekommt pro Lauf einen eigenen
+  Projektordner. Sonst fragt die IDE 'Dateien auf dem Datentr(a)eger geaendert'
+  und der Bau haelt an dieser Frage — gemessen mit 603 s Stillstand. Danach:
+  26 Pruefungen in etwa vier Sekunden, rc 0. Grenzen: `LIMITATIONS.md` 27.
+* Weg und Grenzen stehen in `LIMITATIONS.md` Punkt 18.
+
 ## 0.3 — 2026-11-16
 
 ### Die laufende IDE ist geprueft, nicht nur gemessen

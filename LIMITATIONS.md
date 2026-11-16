@@ -434,21 +434,33 @@ heraus. Ein Abschaltpunkt in der IDE dafuer ist nicht bekannt; die
 `TOpenFlag`-Liste in `components/ideintf/lazideintf.pas:83` kennt keinen
 "Gehoert-nicht-zum-Projekt"-Schalter.
 
-## 18. Roh-Register zeigt die IDE nur für ihr eigenes CPU-Fenster
+## 18. Roh-Register holt sich das Paket jetzt selbst beim Debugger
 
-`debugger_registers` bleibt auch im angehaltenen Zustand leer
-(`no register values to show - they exist while the program stands still
-(state: paused)`), obwohl `debugger_state` `paused` meldet. Die IDE füllt ihre
-Registerliste erst, wenn ihr CPU-Fenster danach fragt:
-`TIdeRegistersMonitor.RequestData(ARegisters: TCurrentIDERegisters)` ist
-geschützt (`ide/packages/idedebugger/debugger.pp`), und der andere Weg — eine
-eigene `IDbgRegistersListIntf` beim Lieferanten `TRegisterSupplier`
-(`components/debuggerintf/dbgintfdebuggerbase.pp:797`) anzumelden — will rund
-zwanzig Methoden inklusive der Anfrage-Signalisierung. Das ist nicht gebaut,
-und erfundene Registerwerte wären schlimmer als eine leere Antwort.
+`debugger_registers` antwortet im angehaltenen Zustand mit echten Werten. In der
+IDE-Pruefung steht seit 2026-11-16 die Zeile `debugger_registers meldt echte
+Registerwerte`, und im Json stehen die Namen `rip`, `rsp`, `rbp` mit Zahlen. Die
+Liste, die die IDE nur fuer ihr CPU-Fenster fuellt, reicht dafuer nicht; gefragt
+wird der Lieferant des laufenden Debuggers, den die IDE beim Start anhaengt
+(`ide/debugmanager.pas:3674 FRegisters.Supplier := FDebugger.Registers;`):
 
-Was bleibt: `debugger_evaluate` nach Ausdrücken fragen und — für alles, was die
-IDE nicht selbst holt — `run_program` außerhalb des Debuggers.
+    regs := rl[tid, frm];            { TRegistersList: Entries[Faden, Rahmen] }
+    m.Registers.Supplier.RequestData(regs);
+    if regs.DataValidity = ddsValid then ...   { regs.Entries[i]: TRegisterValue }
+
+Der eingebaute Dwarf-Debugger fuellt das aus dem Faden
+(`TFPRegisters.RequestData`, `components/lazdebuggers/lazdebuggerfp/fpdebugdebugger.pas:2461`):
+Rahmen 0 aus `thr.RegisterValueList` (ueber seinen Debug-Thread), andere Rahmen
+aus `thr.CallStackEntryList[rahmen].RegisterValueList`. Das Zaehlstueck
+`TDebuggerDataState` mit `ddsValid` liegt in der Unit `LazDebuggerIntf`, nicht in
+`LazDebuggerIntfBaseTypes` — ohne diesen uses-Zweig compiliert die Stelle nicht.
+
+Was bleibt: Register gibt es nur, waehrend das Programm haelt. Das Werkzeug fragt
+pro Faden (ohne `thread_id` hoechstens vier) und einen Rahmen (ohne `stack_frame`
+den aeussersten). Anzeigformate — rohe Hexwerte, Flag-Bits, Thekendaten der
+CPU-Fenster — sind nicht geholt, es kommt der Standardtext des Debuggers. Findet
+der Lieferant nichts, nennt die Antwort den Grund (Zustand, Zahl der Fragen, ob
+der Lieferant erreichbar ist). Fuer alles, was der Debugger nicht melden will,
+bleiben `debugger_evaluate` und `run_program` ausserhalb des Debuggers.
 
 ## 19. Die Konsole des Programms sieht kein Werkzeug
 
@@ -572,3 +584,22 @@ Endet das laufende Programm ohne Haltepunkt, bleibt in der IDE ein Fenster
 ab, aber `ide_windows` zeigt es und `ide_close_window` räumt es weg. Ein
 autonomer Lauf, der den Debugger ohne Haltepunkt startet, sollte danach auf
 das Fenster sehen — sonst steht es beim nächsten Schritt im Weg.
+
+## 27. Ein Projektordner mit alten Zeitstempeln bringt die IDE zum Fragen
+
+`build_project` blieb 603 Sekunden stehen (`elapsed_ms: 603785`), weil die IDE
+unterwegs die Frage 'Dateien auf dem Datenträger wurden geändert:' stellte —
+dieselben Dateipfade, die sie schon einmal gesehen hatte, waren frisch
+geschrieben. `build_status` meldet das auch: `modal_dialog` mit dem Titel und
+`modal_note` dazu. Gelöst wurde das Fenster mit `ide_windows` (der Eintrag haengt
+`kind: 'a question that waits for an answer'` an) und `ide_close_window`; danach
+lief der Bau durch, aber die vier Minuten waren weg.
+
+Ein Skript, das immer wieder dasselbe Hilfsprojekt an denselben Pfaden anlegt,
+faellt standing in diese Frage. Die IDE-Pruefung (`tests/live_ide_check.py`)
+bekommt deshalb pro Lauf einen eigenen Ordner — `/tmp/lm_live_check/lauf-<zeit>`
+— und raeumt alte Laeufe selbst weg. Danach blieb der Bau bei etwa einer Sekunde
+und die Frage tauchte gar nicht mehr auf. Wer bei einem echten Projekt arbeitet,
+waehlt den anderen Weg: `editor_list` ansehen, den Editor mit `editor_revert`
+neu von der Platte laden oder schliessen, und eine schon offene Frage mit
+`ide_windows`/`ide_close_window` beantworten, bevor gebaut wird.

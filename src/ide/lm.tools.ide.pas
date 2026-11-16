@@ -1268,6 +1268,18 @@ begin
     Spec[1].Required := False;
     Spec[1].Description := 'which frame of that thread (see debugger_frames)';
   end
+  else if aKind = 'registers' then
+  begin
+    SetLength(Spec, 2);
+    Spec[0].Name := 'thread_id'; Spec[0].Typ := ptInteger;
+    Spec[0].Required := False;
+    Spec[0].Description := 'which thread (see debugger_threads); every thread '
+      + 'the IDE holds is asked when left out';
+    Spec[1].Name := 'stack_frame'; Spec[1].Typ := ptInteger;
+    Spec[1].Required := False;
+    Spec[1].Description := 'which frame of that thread (see debugger_frames); '
+      + 'the outermost frame is used when left out';
+  end
   else if aKind = 'console' then
   begin
     SetLength(Spec, 1);
@@ -1411,7 +1423,11 @@ begin
       arr := DbgLocalsArray(aArgs.Get('thread_id', -1),
         aArgs.Get('stack_frame', 0), aErr);
     'registers':
-      begin arr := DbgRegistersArray(aErr); key := 'registers'; end;
+      begin
+        arr := DbgRegistersArray(aArgs.Get('thread_id', -1),
+          aArgs.Get('stack_frame', -1), aErr);
+        key := 'registers';
+      end;
     'threads':
       begin arr := DbgThreadsArray(aErr); key := 'threads'; end;
     'processes':
@@ -2012,7 +2028,10 @@ begin
     + 'which thread and frame to ask for.', 'locals'));
   aReg.Add(TDbgInfoTool.Create('debugger_registers',
     'The CPU registers of the stopped program - name and value per register, '
-    + 'with the thread and frame they belong to.', 'registers'));
+    + 'with the thread and frame they belong to. The values come from the '
+    + 'debugger the IDE runs, asked for the thread and frame you name (see '
+    + 'debugger_threads, debugger_frames); a program that stands still answers.',
+    'registers'));
   aReg.Add(TDbgInfoTool.Create('debugger_threads',
     'The threads of the program as its debugger reports them: id, OS id, number, '
     + 'name, running or paused, and where each one stands. Also names the thread '

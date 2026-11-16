@@ -61,7 +61,7 @@ function DbgSetBreakpointFlag(const aFile: string; aLine: Integer;
   Registerwerte und die Konsole. Alles davon redet mit dem Debugger, den die IDE
   selbst trägt - nicht mit einem eigenen. }
 function DbgLocalsArray(aThread, aFrame: Integer; out aErr: string): TJSONArray;
-function DbgRegistersArray(out aErr: string): TJSONArray;
+function DbgRegistersArray(aThreadId, aFrame: Integer; out aErr: string): TJSONArray;
 function DbgThreadsArray(out aErr: string): TJSONArray;
 { Ein Ausdruck wird angefragt und kommt spaeter zurück: DbgEvaluateStart sagt,
   dass die Frage gestellt ist, DbgEvalValuesArray holt die Antworten ab. }
@@ -95,7 +95,8 @@ implementation
 
 uses
   {$IFDEF LM_HAS_IDEPROJECT}
-  LazConf, IDEIntf, LazIDEIntf, LazDebuggerIntfBaseTypes, DbgIntfDebuggerBase,
+  LazConf, IDEIntf, LazIDEIntf, LazDebuggerIntfBaseTypes, LazDebuggerIntf,
+  DbgIntfDebuggerBase,
   DbgIntfMiscClasses, DbgIntfPseudoTerminal, BaseDebugManager,
   Debugger, IDEDebuggerBase,
   {$ENDIF}
@@ -735,14 +736,18 @@ begin
   Result.Add(o);
 end;
 
-function DbgRegistersArray(out aErr: string): TJSONArray;
+function DbgRegistersArray(aThreadId, aFrame: Integer; out aErr: string): TJSONArray;
 var
   m: TBaseDebugManager;
   rl: TRegistersList;
+  regs: TRegisters;
   ent: TDbgEntityValuesList;
   rv: TRegisterValue;
   o: TJSONObject;
-  i, j: Integer;
+  tids: array of Integer;
+  i, j, n, tid, frm, asked: Integer;
+  te: TThreadEntry;
+  how: string;
 begin
   Result := TJSONArray.Create;
   aErr := '';
@@ -766,25 +771,90 @@ begin
     aErr := 'the IDE has no register list yet - it fills one when a program stands still';
     Exit;
   end;
-  for i := 0 to rl.Count - 1 do
-  begin
-    ent := rl.EntriesByIdx[i];
-    if ent = nil then Continue;
-    for j := 0 to ent.Count - 1 do
+  { Wer einen Rahmen ausdrtulich nennt, bekommt ihn auch: die Liste der IDE
+    holt man nur, wenn kein Rahmen gewaehlt ist, sonst standen dort die Werte
+    des aeussersten Rahmens und der fragte Rahmen waet unberuehrt geblieben. }
+  if aFrame < 0 then
+    for i := 0 to rl.Count - 1 do
     begin
-      if not (ent.Entries[j] is TRegisterValue) then Continue;
+      ent := rl.EntriesByIdx[i];
+      if ent = nil then Continue;
+      for j := 0 to ent.Count - 1 do
+      begin
+        if not (ent.Entries[j] is TRegisterValue) then Continue;
       rv := TRegisterValue(ent.Entries[j]);
+      if not rv.HasValue then Continue;
       o := TJSONObject.Create;
       o.Add('name', rv.Name);
-      if rv.HasValue then o.Add('value', rv.Value);
+      o.Add('value', rv.Value);
       o.Add('thread_id', ent.ThreadId);
       o.Add('stack_frame', ent.StackFrame);
       Result.Add(o);
     end;
   end;
+  if Result.Count > 0 then Exit;
+
+  { Die IDE fuellt ihre Registerliste nur fuer ihr eigenes CPU-Fenster. Der
+    Lieferant des laufenden Debuggers kann die Werte aber selbst: eine Frage
+    nach Faden und Rahmen, dann liegen sie in derselben Liste. }
+  asked := 0;
+  if m.Registers.Supplier <> nil then
+  begin
+    SetLength(tids, 0);
+    if aThreadId >= 0 then
+    begin
+      SetLength(tids, 1);
+      tids[0] := aThreadId;
+    end
+    else if (m.Threads <> nil) and (m.Threads.Threads <> nil) then
+      for i := 0 to m.Threads.Threads.Count - 1 do
+      begin
+        if Length(tids) >= 4 then Break;
+        te := m.Threads.Threads.Entries[i];
+        if te = nil then Continue;
+        SetLength(tids, Length(tids) + 1);
+        tids[High(tids)] := te.ThreadId;
+      end;
+    if Length(tids) = 0 then
+    begin
+      SetLength(tids, 1);
+      tids[0] := 0;
+    end;
+    for n := 0 to High(tids) do
+    begin
+      tid := tids[n];
+      if aFrame < 0 then
+        frm := 0
+      else
+        frm := aFrame;
+      regs := rl[tid, frm];
+      if regs = nil then Continue;
+      m.Registers.Supplier.RequestData(regs);
+      Inc(asked);
+      if regs.DataValidity <> ddsValid then Continue;
+      for i := 0 to regs.Count - 1 do
+      begin
+        rv := regs.Entries[i];
+        if (rv = nil) or not rv.HasValue then Continue;
+        o := TJSONObject.Create;
+        o.Add('name', rv.Name);
+        o.Add('value', rv.Value);
+        o.Add('thread_id', tid);
+        o.Add('stack_frame', frm);
+        Result.Add(o);
+      end;
+    end;
+  end;
   if Result.Count = 0 then
+  begin
+    if m.Registers.Supplier <> nil then
+      how := 'its supplier is reachable'
+    else
+      how := 'its supplier is missing';
     aErr := 'no register values to show - they exist while the program stands '
-      + 'still (state: ' + StateName(m.State) + ')';
+      + 'still (state: ' + StateName(m.State) + ', the debugger was asked '
+      + IntToStr(asked) + ' time(s) and answered without values; ' + how + ')';
+  end;
 end;
 
 function DbgThreadsArray(out aErr: string): TJSONArray;
@@ -1440,7 +1510,7 @@ begin
     + '(LM_HAS_IDEPROJECT is off), so its debugger cannot be read';
 end;
 
-function DbgRegistersArray(out aErr: string): TJSONArray;
+function DbgRegistersArray(aThreadId, aFrame: Integer; out aErr: string): TJSONArray;
 begin
   Result := TJSONArray.Create;
   aErr := 'this lazagent_mcp was built without the IDE''s own units '

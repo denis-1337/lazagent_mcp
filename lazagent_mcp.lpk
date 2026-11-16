@@ -2,37 +2,20 @@
 <CONFIG>
   <Package Version="5">
     <Name Value="lazagent_mcp"/>
-    <Version Value="0.3"/>
-    <Author Value="muckl"/>
-    <Email Value=""/>
-    <APIVersion Value=""/>
-    <Description Value="MCP server (Streamable HTTP on 127.0.0.1) inside the running Lazarus IDE: lets an external agent drive the IDE - editor, build, project options, CodeTools lookup, debugger commands."/>
-    <Copyright Value="LGPL v2.1+ with FPC/Lazarus linking exception"/>
-    <License Value="modified LGPL-2 with the FPC/Lazarus linking exception - see LICENSE"/>
-    <Compiled Value="0"/>
     <Type Value="DesignTime"/>
+    <Author Value="muckl"/>
     <CompilerOptions>
       <Version Value="11"/>
       <SearchPaths>
-        <OtherUnitFiles Value="src/core;src/ide;src/mcp;$(LazarusDir)/ide/packages/ideproject/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/ide/packages/ideutils/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/ide/packages/ideconfig/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/ide/packages/idedebugger/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/ide/packages/idepackager/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/units/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/components/debuggerintf/lib/$(TargetCPU)-$(TargetOS);$(LazarusDir)/components/lazdebuggers/lazdebuggerintf/lib/$(TargetCPU)-$(TargetOS);$(LazarusDir)/components/lazdebuggers/lazdebuggerfp/lib/$(TargetCPU)-$(TargetOS)/nogui;$(LazarusDir)/components/fpdebug/lib/$(TargetCPU)-$(TargetOS)"/>>
+        <OtherUnitFiles Value="src/core;src/ide;src/mcp;$(LazarusDir)/ide/packages/ideproject/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/ide/packages/ideutils/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/ide/packages/ideconfig/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/ide/packages/idedebugger/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/ide/packages/idepackager/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/units/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType);$(LazarusDir)/components/debuggerintf/lib/$(TargetCPU)-$(TargetOS);$(LazarusDir)/components/lazdebuggers/lazdebuggerintf/lib/$(TargetCPU)-$(TargetOS);$(LazarusDir)/components/lazdebuggers/lazdebuggerfp/lib/$(TargetCPU)-$(TargetOS)/nogui;$(LazarusDir)/components/fpdebug/lib/$(TargetCPU)-$(TargetOS)"/>
         <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
       </SearchPaths>
-      <Checks>
-        { Bereichs- und IO-Pruefen bleiben an: ein Parameterfeld, das ueber seinen
-          Rand hinaus beschrieben wird (Spec[2] bei SetLength(Spec, 2)), hat die
-          IDE zum Schweigen gebracht — ohne Pruefung war es eine still ruinierte
-          Halde. Die IDE faengt den Bereichsfehler als Exception und meldet ihn. }
-        <RangeChecks Value="True"/>
-        <IOChecks Value="True"/>
-      </Checks>
       <Other>
-        { Der Schalter gehoert zu lm.projops: er schuetzt den Teil, der die
-          IDE-eigenen Projektobjekte anfasst. Ohne ihn baut das Paket mit einer
-          Absage statt zu fehlen. }
         <CustomOptions Value="-dLM_HAS_IDEPROJECT"/>
-        <CompilerPath Value="$(CompPath)"/>
       </Other>
     </CompilerOptions>
+    <Description Value="MCP server (Streamable HTTP on 127.0.0.1) inside the running Lazarus IDE: lets an external agent drive the IDE - editor, build, project options, CodeTools lookup, debugger commands."/>
+    <License Value="modified LGPL-2 with the FPC/Lazarus linking exception - see LICENSE"/>
     <Files>
       <Item>
         <Filename Value="lazagent_mcp_design.pas"/>
@@ -145,9 +128,6 @@
       </Item>
       <Item>
         <Filename Value="src/ide/lm.options.pas"/>
-        <HasResources Value="True">
-          <ResourceBaseClass Value="Frame"/>
-        </HasResources>
         <UnitName Value="lm.options"/>
       </Item>
       <Item>

@@ -723,3 +723,64 @@ Was die Runde gebracht hat, gemessen:
   (Punkt 25), und das Fenster 'Ausfuehrung beendet', das ein von selbst endendes
   Programm hinterlaesst — sichtbar mit `ide_windows`, wegzuraeumen mit
   `ide_close_window`.
+
+## Register im Halt: der Weg zum Lieferanten des Debuggers (2026-11-16)
+
+Punkt 18 von `LIMITATIONS.md` hielt Roh-Register fuer eine Luecke, weil die IDE
+ihre Registerliste nur fuer ihr eigenes CPU-Fenster fuellt. Sie ist geschlossen.
+
+Der Lieferant, den die IDE beim Start an ihren Monitor haengt
+(`ide/debugmanager.pas:3674 FRegisters.Supplier := FDebugger.Registers;`), kann
+die Werte selbst. Die Liste der IDE dient weiter als erster Zugang; wenn sie
+leer bleibt, wird gefragt:
+
+    regs := rl[tid, frm];            { TRegistersList: Entries[Faden, Rahmen] }
+    m.Registers.Supplier.RequestData(regs);
+    if regs.DataValidity = ddsValid then ...   { regs.Entries[i]: TRegisterValue }
+
+Der eingebaute Dwarf-Debugger fuellt das aus dem Faden
+(`TFPRegisters.RequestData`, `fpdebugdebugger.pas:2461`): Rahmen 0 ueber
+`thr.RegisterValueList` in seinem eigenen Debug-Thread, hohere Rahmen aus
+`thr.CallStackEntryList[rahmen].RegisterValueList`. Das Werkzeug kann beides
+waehlen: `thread_id` (ohne Angabe bis zu vier Faden) und `stack_frame` (ohne
+Angabe der aeusserste).
+
+Messung gegen die laufen IDE (Installation dbg28, Port nach 13 s): die
+IDE-Pruefung meldet `ok   debugger_registers meldt echte Registerwerte` und geht
+danach in etwa fuenf Sekunden durch (rc 0).
+
+Drei Fallen auf dem Weg: Das Zaehlstueck `TDebuggerDataState` mit `ddsValid`
+liegt in der Unit `LazDebuggerIntf`, nicht in `LazDebuggerIntfBaseTypes` — ohne
+den uses-Zweig `lm.dbg.pas(820,31) Error: Identifier not found "ddsValid"`. Der
+erste Durchgang ueber die IDE-Liste darf wertlose Eintraege mitzaehlen, sonst
+verhindert eine Liste ohne jeden Wert den zweiten Weg (`if not rv.HasValue then
+Continue;`). Und das edit-Werkzeug lehnt einen Aufruf mit mehreren Aenderungen
+komplett ab, wenn auch nur ein Anker nicht passt — nichts davon wird angewandt;
+danach gingen drei Ersetzungen in einem python-Schritt.
+
+## Rahmenweise Register und der eigene Ordner pro Lauf (2026-11-16)
+
+Die Registerfrage hat zwei Ebenen, und die zweite war eine ueberraschung: Der
+erste Durchgang durch die Liste der IDE (`rl.EntriesByIdx`) liefert die Werte, die
+ein frueherer Lauf dort hinterlassen hat — auch dann, wenn `stack_frame` auf 1
+gestellt war. Der gewuenschte Rahmen waet nie gefragt worden. Der Durchgang haengt
+deshalb an der Bedingung `if aFrame < 0 then`; wer einen Rahmen nennt, bekommt
+ihn vom Lieferanten. Gemessen nach dem Neubauen (dbg30, `install rc=0`, Port nach
+11 s): Rahmen 0 `{"name": "rax", "value": "4725792", "thread_id": 304263,
+"stack_frame": 0}` und Rahmen 1 `{"name": "rax", "value": "0", "thread_id":
+304263, "stack_frame": 1}` — verschiedene Werte, also echte Rahmenarbeit.
+
+Daneben steckte in der IDE-Pruefung ein Selbstfall: Sie schrieb ihr Hilfsprojekt
+immer an denselben Pfad, und die IDE fragte beim Bauen
+'Dateien auf dem Datenträger wurden geändert:' — `build_status` sagte das mit
+`modal_dialog` auch, der Bau stand 603 s (`elapsed_ms: 603785`). Geschlossen wurde
+das Fenster ueber `ide_windows` (`kind: 'a question that waits for an answer'`) und
+`ide_close_window`, der Bau lief danach durch. Weg der Pruefung: ein Ordner pro
+Lauf (`/tmp/lm_live_check/lauf-<zeit>`, LM_WORK_DIR stellt ihn frei), alte Laeufe
+wegraeumen, und vor dem Oeffnen die letzte Sitzung mit `close_project` und
+`discard_unsaved` schliessen. Danach blieb der Bau bei etwa einer Sekunde.
+
+Letzte Messung der Runde: 26 Pruefungen gegen die laufen IDE, alle `ok`,
+10:53:13 bis 10:53:19, rc 0. Die Punkte heissen jetzt auch 'ein Projekt aus der
+letzten Sitzung ist aus dem Weg' und 'debugger_registers fuer Rahmen 1: Werte oder
+eine Begruendung'.

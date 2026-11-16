@@ -25,7 +25,13 @@ import urllib.request
 
 URL = os.environ.get('LM_URL') or ('http://127.0.0.1:%s/mcp'
                                    % os.environ.get('LM_PORT', '4571'))
-WORK = os.environ.get('LM_WORK_DIR') or '/tmp/lm_live_check'
+# Ein eigener Ordner pro Lauf: die IDE merkt sich die Zeitstempel der Dateien,
+# die sie je gesehen hat. Findet sie dieselben Pfade mit neuem Inhalt, fragt sie
+# 'Dateien auf dem Datentraeger geaendert' und der Bau haelt an dieser Frage
+# fest, die kein agentischer Lauf beantworten kann. Der Ordner wird am Lauf-Ende
+# wieder geloescht; LM_WORK_DIR stellt ihn frei.
+BASE = os.environ.get('LM_WORK_DIR') or '/tmp/lm_live_check'
+WORK = os.path.join(BASE, 'lauf-%d' % int(time.time()))
 NAME = 'lmcheck'
 
 LPR = """program %s;
@@ -246,6 +252,26 @@ def accepted(o, err, want=None):
     return True
 
 
+def clear_questions(m):
+    """Eine Frage der IDE haelt alles auf, auch den Bau. Die Fenster-Werkzeuge
+    zeigen sie als 'a question that waits for an answer' und schliessen sie;
+    nach jedem Schluss muss neu geschaut werden, weil sich die Nummern der
+    Fenster verschieben."""
+    closed = []
+    for _ in range(4):
+        o, _ = m.call('ide_windows')
+        if not isinstance(o, dict):
+            break
+        q = [w for w in o.get('windows', [])
+             if 'question' in str(w.get('kind', ''))]
+        if not q:
+            break
+        w = q[0]
+        c, _ = m.call('ide_close_window', {'index': w['index'], 'confirm': True})
+        closed.append('%s -> %s' % (w.get('title'), str(c)[:60]))
+    return closed
+
+
 def main():
     fails = []
 
@@ -259,6 +285,11 @@ def main():
             fails.append(what)
             print('%s  FEHLT %s  (%s)' % (stamp(), what, detail), flush=True)
 
+    # eigene Altlaeufe wegraeumen (nur die, die dieses Skript hier angelegt hat)
+    if not os.environ.get('LM_WORK_DIR'):
+        for old in sorted(os.listdir(BASE)) if os.path.isdir(BASE) else []:
+            if old.startswith('lauf-'):
+                shutil.rmtree(os.path.join(BASE, old), ignore_errors=True)
     os.makedirs(WORK, exist_ok=True)
     with open(os.path.join(WORK, NAME + '.lpr'), 'w') as f:
         f.write(LPR % NAME)
@@ -278,6 +309,14 @@ def main():
         print('die IDE antwortet nicht auf %s: %s' % (URL, e))
         print('IDE starten und das Skript erneut laufen lassen')
         return 2
+
+    # Die IDE kann aus der letzten Sitzung ein Projekt mit seinen Editoren
+    # geoffnet haben. Dann melden ihre Editoren frisch geschriebene Dateien als
+    # 'auf dem Datentraeger geaendert', und der Bau haelt an einer Frage fest,
+    # die niemand beantworten kann. Also zuerst das Wegraeumen.
+    o, err = m.call('close_project', {'discard_unsaved': True})
+    check('ein Projekt aus der letzten Sitzung ist aus dem Weg',
+          accepted(o, err) or 'no project' in str(o), str(o)[:160])
 
     print(stamp(), '== Projekt offnen und bauen (%s)' % URL)
     o, err = m.call('open_project',
@@ -304,6 +343,10 @@ def main():
         o2, err2 = m.call('build_status')
         if isinstance(o2, dict):
             built = o2
+            if built.get('modal_dialog'):
+                got = clear_questions(m)
+                print(stamp(), '  Frage der IDE beim Bau zugaengtlich '
+                               'geschlossen:', got, flush=True)
         time.sleep(2)
     check('build_project baut ohne Fehler',
           bool(built.get('success')) and built.get('error_count') == 0,
@@ -364,6 +407,27 @@ def main():
     names = [f.get('function', '') for f in frames]
     check('debugger_frames zeigt AddUp im obersten Rahmen',
           any('AddUp' in n for n in names), str(names)[:200])
+
+    o, err = m.call('debugger_registers')
+    regs = o.get('registers', []) if isinstance(o, dict) else []
+    rnames = [str(r.get('name', '')).lower() for r in regs if isinstance(r, dict)]
+    withvalue = [r for r in regs if isinstance(r, dict)
+                 and str(r.get('value', '')).strip() != '']
+    check('debugger_registers meldt echte Registerwerte',
+          any(n in rnames for n in ('rsp', 'rip', 'rbp', 'esp', 'eip', 'ebp'))
+          and len(withvalue) > 0,
+          json.dumps(withvalue[:3])[:200] if withvalue else str(o)[:200])
+
+    o, err = m.call('debugger_registers', {'stack_frame': 1})
+    regs1 = o.get('registers', []) if isinstance(o, dict) else []
+    w1 = [r for r in regs1 if isinstance(r, dict)
+          and str(r.get('value', '')).strip() != '']
+    note1 = str(o.get('note', '')) if isinstance(o, dict) else str(o)
+    check('debugger_registers fuer Rahmen 1: Werte oder eine Begruendung',
+          len(w1) > 0 or 'register' in note1.lower(),
+          json.dumps(w1[:2])[:160] if w1 else note1[:160])
+    print(stamp(), '  Rahmen 1 sagt:',
+          json.dumps(w1[:2])[:150] if w1 else note1[:150], flush=True)
 
     o, err = m.call('debugger_locals')
     locals_ = o.get('answers', o.get('locals', o)) if isinstance(o, dict) else o
