@@ -63,6 +63,27 @@ if [ -d "$IDEPK_UNITS" ]; then
   done
 fi
 
+# Die Verpackung muss zu den Quellen passen. Die IDE wirft die Versionszeile des
+# .lpk beim Einbau raus und unser install_ide.sh tragt sie nach; fehlt das
+# Ersetzen, steht am Ende eine Serie von Versionszeilen im selben .lpk (gemessen:
+# 0.10 ueber 0.9, 0.8 und 0.7). Ausserdem muss der .lpk dasselbe sagen wie der
+# Quelltext, den der Server ausliefert.
+LPK="lazagent_mcp.lpk"
+if [ -f "$LPK" ]; then
+  n=$(grep -cE '^    <Version Value="0[.0-9]*"/>' "$LPK")
+  lpkv=$(sed -n 's/^    <Version Value="\(0[.0-9]*\)"\/>$/\1/p' "$LPK" | head -1)
+  srcv=$(sed -n "s/^ *MCP_SERVER_VERSION = '\([^']*\)';/\1/p" src/ide/lm.controller.pas | head -1)
+  if [ "$n" != "1" ]; then
+    echo "FEHLER: $LPK traegt $n Versionszeilen auf Paketebene statt genau einer"
+    exit 1
+  fi
+  if [ "$lpkv" != "$srcv" ]; then
+    echo "FEHLER: $LPK sagt $lpkv, der Quelltext sagt $srcv"
+    exit 1
+  fi
+  echo "Verpackung passend: .lpk und Quelltext auf $lpkv"
+fi
+
 echo "== Test bauen =="
 timeout "$TIMEOUT_BUILD" fpc \
   -Fusrc/core -Fusrc/ide -Fusrc/mcp \

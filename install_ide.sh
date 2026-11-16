@@ -67,11 +67,13 @@ fi
 # dabei weg. Nachhalten statt nachtrauern:
 PKG_VERSION="0.10"
 LPK="lazagent_mcp.lpk"
-if [ -f "$LPK" ] && ! grep -q "<Version Value=\"$PKG_VERSION\"/>" "$LPK"; then
-  if grep -q '<Author Value=' "$LPK"; then
-    sed -i "/<Author Value=/a\\    <Version Value=\"$PKG_VERSION\"/>" "$LPK"
-    echo "Paketversion in $LPK nachgetragen: $PKG_VERSION"
-  fi
+if [ -f "$LPK" ] && grep -q '<Author Value=' "$LPK"; then
+  # Genau eine Versionszeile halten. Die IDE wirft sie beim Einbau raus, und ein
+  # blindes Nachtragen bei jeder Runde stapelt eine Serie ueinander (gemessen:
+  # 0.10 ueber 0.9, 0.8 und 0.7 im selben lpk). Erst weg, dann genau eine hin.
+  sed -i "/^    <Version Value=\"0\./d" "$LPK"
+  sed -i "/<Author Value=/a\\    <Version Value=\"$PKG_VERSION\"/>" "$LPK"
+  echo "Paketversion in $LPK gesetzt: $PKG_VERSION ($(grep -cE '^    <Version Value=\"0\.' "$LPK") Zeile auf Paketebene)"
 fi
 echo "Einstellungen:                 $PCP/lazagent_mcp/config.json"
 echo "Rückweg:                       ./uninstall_ide.sh (Profil-Backup $PCP.bak)"
