@@ -59,6 +59,8 @@ Modell und redet mit keinem; es ist die Werkbank, nicht der Handwerker.
 LM_SCRATCH_IDE=1 ./run_live_check.sh  # dasselbe mit eigener IDE: eigene Ablage
                                      # (/tmp/lm_pcp_check), eigener Hafen (4599),
                                      # am Laufende wieder beendet
+env -u DISPLAY LM_SCRATCH_IDE=1 ./run_live_check.sh  # ganz ohne Desktop: eigener
+                                     # Xvfb-Display, eigene IDE, eigener Hafen
 ```
 
 Nichts davon wartet ins Unendliche: `compile_mcp.sh` und `run_tests.sh` bauen

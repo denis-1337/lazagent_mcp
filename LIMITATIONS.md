@@ -715,4 +715,42 @@ dann ab ('Hafen 4599 ist schon belegt - die Pruefung weiss nicht, wer dort
 antwortet'). Welcher Prozess einen Hafen haelt, steht in `ss -ltnp`; die IDE
 selbst nennt ihren Hafen nirgends in einer Antwort, und `project_info` sagt nichts
 darueber.
+## 31. Das Profil haelt ein aelteres IDE-Binaer, und die Pruefung merkt es
+
+`install_ide.sh` baut das IDE-Binary dorthin, wo die Lazarus-Quellen liegen.
+Startet man danach `~/.lazarus/bin/lazarus`, laeuft unter Umstaenden ein Stueck
+von gestern: gemessen meldete die laufen IDE auf `initialize`
+`"version":"0.8"`, waehrend das Lager `MCP_SERVER_VERSION = '0.9'` hatte und das
+frisch gebaute Binary im Quellordner lag. Haltepunkte, Werkzeuge und Antworten
+stammen dann aus dem alten Binary, und die Pruefung laeuft trotzdem gruen durch —
+sie misst nur etwas anderes als den aktuellen Quelltext.
+
+Beide Seiten sind jetzt geschlossen: `install_ide.sh` uebernimmt das gebaute
+Binary ins Profil (`IDE-Binaer uebernommen: /home/muckl/.lazarus/bin/lazarus
+(Quelle: /home/muckl/src/lazarus_4_8/lazarus)`), und `run_live_check.sh` fragt
+vor jedem Lauf die Version der laufen IDE ab und vergleicht sie mit der aus
+`src/ide/lm.controller.pas`:
+
+    ACHTUNG: die laufende IDE meldet Version 0.8, das Lager hat 0.9 - das
+    IDE-Binaer ist aelter als der Quelltext (install_ide.sh uebernimmt es ins
+    Profil). Neu installieren oder mit LM_STRICT_VERSION=1 abbrechen.
+
+Mit `LM_STRICT_VERSION=1` bricht die Pruefung in solch einem Fall mit rc 3 ab
+(gemessen); ohne die Variable laeuft sie weiter und sagt es deutlich.
+
+## 32. Die Pruefung braucht ein Display; ohne Desktop hilft ein eigener Xvfb
+
+Ohne `DISPLAY` kommt keine IDE hoch, auch nicht die Hilfs-IDE der Pruefung.
+Fehlt das Display des Benutzers und ist `Xvfb` installiert, geht in
+`LM_SCRATCH_IDE`-Laufen ein eigener hoch (Display 99 oder der naechste freie),
+und die Pruefung laeuft darauf: gemessen `env -u DISPLAY
+LM_SCRATCH_IDE=1 LM_LIVE_TIMEOUT=300 ./run_live_check.sh` → 'eigener Display :99
+(Xvfb, pid 320493)', 'Hilfs-IDE in /tmp/lm_pcp_check auf Hafen 4599 (Protokolle:
+/tmp/lm_scratch_ide, Display :99)', 31 Pruefpunkte, rc 0. Ohne Xvfb auf dem
+Rechner bricht sie mit rc 2 und einem deutlichen Hinweis ab.
+
+Fallstrick beim Einrichten: die spaetere Zeile `trap stop_scratch_ide EXIT INT
+TERM` ueberschreibt ein vorher gesetztes `trap 'stop_scratch_ide; stop_xvfb' …`
+— der Xvfb blieb am Leben (pid 320493 lief nach dem Lauf weiter). Beide Fallen
+muessen in derselben trap-Zeile stehen.
 

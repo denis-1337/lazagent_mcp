@@ -19,6 +19,7 @@ set -u
 cd "$(dirname "$0")"
 
 IDE_PID=""
+XVFB_PID=""
 PCPBASE="${LM_SCRATCH_PCP:-/tmp/lm_pcp_check}"
 LOGDIR="${LM_SCRATCH_LOG_DIR:-/tmp/lm_scratch_ide}"
 
@@ -34,6 +35,14 @@ stop_scratch_ide() {
     kill -9 "$IDE_PID" 2>/dev/null || true
   fi
   IDE_PID=""
+}
+
+stop_xvfb() {
+  [ -n "$XVFB_PID" ] || return 0
+  kill -TERM "$XVFB_PID" 2>/dev/null || true
+  sleep 1
+  kill -0 "$XVFB_PID" 2>/dev/null && kill -9 "$XVFB_PID" 2>/dev/null || true
+  XVFB_PID=""
 }
 
 SCRATCH="${LM_SCRATCH_IDE:-}"
@@ -68,12 +77,30 @@ if [ -n "$SCRATCH" ]; then
   printf '{"enabled": true, "autostart": true, "port": %s, "read_only": false, "log_level": "error"}\n' \
     "$PORT" > "$PCPBASE/lazagent_mcp/config.json"
   export LAZAGENT_MCP_LOG="$LOGDIR/mcp.log"
-  echo "Hilfs-IDE in $PCPBASE auf Hafen $PORT (Protokolle: $LOGDIR)"
+  # Die IDE ist ein Programm mit Fenstern: ohne Display kommt sie nicht hoch.
+  # Fehl das Display des Benutzers, geht ein eigener Xvfb hoch, damit die
+  # Pruefung auch auf einem Rechner ohne Desktop laeuft.
+  if [ -z "${DISPLAY:-}" ]; then
+    if ! command -v Xvfb >/dev/null 2>&1; then
+      echo "kein Display gesetzt und kein Xvfb auf diesem Rechner - die Pruefung"
+      echo "braucht eines (DISPLAY=:0 ./run_live_check.sh oder Xvfb installieren)"
+      exit 2
+    fi
+    NUM=99
+    while [ -e "/tmp/.X${NUM}-lock" ]; do NUM=$((NUM + 1)); done
+    Xvfb ":$NUM" -screen 0 1280x1024x24 > "$LOGDIR/xvfb.log" 2>&1 &
+    XVFB_PID=$!
+    trap 'stop_scratch_ide; stop_xvfb' EXIT INT TERM
+    export DISPLAY=":$NUM"
+    sleep 2
+    echo "eigener Display $DISPLAY (Xvfb, pid $XVFB_PID)"
+  fi
+  echo "Hilfs-IDE in $PCPBASE auf Hafen $PORT (Protokolle: $LOGDIR, Display $DISPLAY)"
   DISPLAY="${DISPLAY:-:0}" setsid "$LAZBIN" --pcp="$PCPBASE" \
     > "$LOGDIR/ide.log" 2>&1 &
   IDE_PID=$!
   START=$(date +%s)
-  trap stop_scratch_ide EXIT INT TERM
+  trap 'stop_scratch_ide; stop_xvfb' EXIT INT TERM
   hoch=0
   for _ in $(seq 1 60); do
     if ss -ltn 2>/dev/null | grep -q ":$PORT "; then hoch=1; break; fi
@@ -103,6 +130,21 @@ if [ -z "${LM_URL:-}" ] && ! pgrep -x lazarus >/dev/null; then
   echo "starten: DISPLAY=:0 ~/.lazarus/bin/lazarus --pcp=/home/$USER/.lazarus"
   echo "oder selbst auflassen: LM_SCRATCH_IDE=1 ./run_live_check.sh"
   exit 2
+fi
+# Laeuft die IDE wirklich mit dem Quelltext von hier? Die IDE nennt ihre eigene
+# Version in der Antwort auf initialize; weicht sie ab, ist das Binaer aelter als
+# der Quelltext und die Pruefung misst etwas anderes als das Lager.
+SRCVER=$(sed -n "s/.*MCP_SERVER_VERSION = '\([^']*\)'.*/\1/p" \
+  src/ide/lm.controller.pas | head -1)
+PROBE_URL="${LM_URL:-http://127.0.0.1:${LM_PORT:-4571}/mcp}"
+RUNVER=$(curl -s -m 10 -X POST -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"pruefung","version":"1"}}}' \
+  "$PROBE_URL" 2>/dev/null | tr -d '\n ' | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
+if [ -n "$SRCVER" ] && [ -n "$RUNVER" ] && [ "$SRCVER" != "$RUNVER" ]; then
+  echo "ACHTUNG: die laufende IDE meldet Version $RUNVER, das Lager hat $SRCVER -" \
+       "das IDE-Binaer ist aelter als der Quelltext (install_ide.sh uebernimmt es" \
+       "ins Profil). Neu installieren oder mit LM_STRICT_VERSION=1 abbrechen." >&2
+  if [ "${LM_STRICT_VERSION:-0}" = "1" ]; then exit 3; fi
 fi
 LIMIT="${LM_LIVE_TIMEOUT:-900}"
 echo "Lauf der IDE-Pruefung mit Frist ${LIMIT}s (sonst bleibt nichts stehen)"

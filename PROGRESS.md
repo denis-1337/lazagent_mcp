@@ -1045,3 +1045,40 @@ entfernt (Compilate `ctmin*`, `ctpos*`, `ctrn*`, `dbg_*`, `envprobe*`,
 `core_smoke*`, `h*.txt`, `f*.txt`, alte `lm_*.log`); behalten sind `lmcall.sh`,
 `lmc.py`, `lmtools.sh`, `lm_disk_backup` und die Pruefumgebungen `lm_pcp_check`,
 `lm_scratch_ide`. `/tmp` von 275 auf 198 Eintraege.
+
+## Das Profil uebernimmt das Binaer, die Pruefung hat Display und Lager im Blick (2026-11-16)
+
+Drei Luecken, die bei der vorherigen Runde entstanden sind oder ihr auffielen:
+
+1. **Die IDE lief mit einem alten Binaer.** `install_ide.sh` baut ins
+   Quellverzeichnis; gestartet wurde aber `~/.lazarus/bin/lazarus`. Gemessen:
+   `initialize` meldete `"version":"0.8"`, das Lager hatte `0.9`, und die
+   IDE-Pruefung wurde trotzdem gruen — sie mass den alten Stand. Jetzt uebernimmt
+   `install_ide.sh` das gebaute Binary ins Profil (Nachweis im Install-Log:
+   'IDE-Binaer uebernommen: /home/muckl/.lazarus/bin/lazarus (Quelle:
+   /home/muckl/src/lazarus_4_8/lazarus)'), und `run_live_check.sh` vergleicht vor
+   jedem Lauf die Version der laufen IDE mit `MCP_SERVER_VERSION` aus
+   `src/ide/lm.controller.pas`. Mit `LM_STRICT_VERSION=1` bricht die Pruefung bei
+   Abweichung mit rc 3 ab (gemessen), sonst meldet sie die Zeile und laeuft
+   weiter. Nach der Installation meldete die IDE `"version":"0.9"`.
+2. **Ohne Desktop ging nichts.** In `LM_SCRATCH_IDE`-Laufen faehrt jetzt ein
+   eigener Xvfb hoch, wenn `DISPLAY` fehlt: `env -u DISPLAY LM_SCRATCH_IDE=1
+   LM_LIVE_TIMEOUT=300 ./run_live_check.sh` → 'eigener Display :99 (Xvfb, pid
+   320493)', 31 Pruefpunkte, rc 0. Fallstrick: die spaetere Zeile
+   `trap stop_scratch_ide EXIT INT TERM` ueberschrieb das vorher gesetzte
+   `trap 'stop_scratch_ide; stop_xvfb' …`, der Xvfb blieb am Leben; beide Fallen
+   stehen jetzt in derselben trap.
+3. **Das Werfstueck im Lager und die Pruefung konnten auseinanderlaufen.** Der
+   neue fpcunit-Fall `TestShippedExampleHoldsWhatTheIdeCheckNeeds` prueft am
+   Lager selbst: die Haltepunktzeile mit dem Merker `sum := a + b` steht nicht in
+   einem Kommentar, `PascalOutline` findet die Routine `AddUp` und den
+   Programmkopf, und an `notinproject.pas` haengen `FBase` als `private field`,
+   `Add` als `public function` und `Base` als `public property` mit der Klasse als
+   Bereich. Der Fall findet die Dateien ueber `ExtractFilePath(ParamStr(0))` —
+   `GetAppDir` ist in dieser Zusammenstellung nicht sichtbar
+   (`test_mcp.lpr(1627,16) Error: Identifier not found "GetAppDir"`).
+
+Stand der Pruefungen: `Tests 73 0 0`, `check_sources.sh` rc 0, beide
+Compilienachweise OK, IDE-Pruefung rc 0 mit 31 Punkten (von Hand gestartete IDE
+pid 320055 auf 4571, eigene Hilfs-IDE auf 4599, eigener Xvfb auf :99),
+`run_e2e.sh` rc 0.

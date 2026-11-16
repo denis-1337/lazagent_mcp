@@ -6,6 +6,20 @@ Beweisschritte stehen in `PROGRESS.md`, geprüfte Grenzen in `LIMITATIONS.md`.
 
 ## 0.9 — 2026-11-16
 
+### Das Profil uebernimmt das gebaute Binaer, und die Pruefung merkt es
+- `install_ide.sh` kopiert das frisch gebaute IDE-Binary ins Profil
+  (`~/.lazarus/bin/lazarus`), sonst laeuft beim naechsten Start ein altes Stueck
+  ohne das neue Paket (`LIMITATIONS.md`, Punkt 31).
+- `run_live_check.sh` vergleicht vor jedem Lauf die Version der laufen IDE mit
+  der aus `src/ide/lm.controller.pas` und meldet die Abweichung;
+  `LM_STRICT_VERSION=1` bricht mit rc 3 ab.
+- Eigener Xvfb: ohne `DISPLAY` faehrt in `LM_SCRATCH_IDE`-Laufen ein eigener
+  Display hoch (Punkt 32), gemessen 31 Pruefpunkte mit rc 0.
+- Ein neuer fpcunit-Fall haelt das Lager und die Pruefung zusammen:
+  `TestShippedExampleHoldsWhatTheIdeCheckNeeds` prueft an `examples/live_project`
+  die Haltepunktzeile ausserhalb von Kommentaren, die Routine AddUp, den
+  Programmkopf und die members von `notinproject.pas` (73 Faelle).
+
 ### Die Pruefung nimmt ein Projekt aus dem Lager
 - `examples/live_project` (`lmcheck.lpr`, `lmcheck.lpi`, `notinproject.pas`,
   `examples/README.md`) ist jetzt die Vorlage, die `tests/live_ide_check.py`

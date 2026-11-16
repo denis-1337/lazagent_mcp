@@ -51,7 +51,15 @@ for c in "${LAZARUS_DIR:-/nonexistent}/lazarus" "$PCP/bin/lazarus"          "$(d
 done
 if [ -n "$BIN" ]; then
   echo "Gebautes IDE-Binary:          $BIN"
-  echo "Starte Lazarus ab jetzt mit:  $BIN --pcp=$PCP"
+  # Das Profil kennt nur sein eigenes Binaer unter $PCP/bin. Bleibt dort ein
+  # aelteres Stueck liegen, laeuft die IDE ohne das gerade gebaute Paket - und
+  # meldet zum Beispiel eine alte Version. Uebernehmen statt hoffen.
+  if [ "$BIN" != "$PCP/bin/lazarus" ] && [ -f "$PCP/bin/lazarus" ] &&
+     ! cmp -s "$BIN" "$PCP/bin/lazarus"; then
+    cp -f "$BIN" "$PCP/bin/lazarus" &&
+      echo "IDE-Binaer uebernommen:       $PCP/bin/lazarus (Quelle: $BIN)"
+  fi
+  echo "Starte Lazarus ab jetzt mit:  $PCP/bin/lazarus --pcp=$PCP"
 else
   echo "Starte Lazarus ab jetzt mit:  $PCP/bin/lazarus"
 fi

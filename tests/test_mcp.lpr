@@ -1270,6 +1270,7 @@ type
     procedure TestOutlineStopsAtTheItemLimit;
     procedure TestOutlineSeesClassMembers;
     procedure TestOutlineOpensNoClassOnForwardOrMeta;
+    procedure TestShippedExampleHoldsWhatTheIdeCheckNeeds;
     procedure TestDeclLineMatchesKnowsDeclarations;
     procedure TestUnitResolutionErrorMsgCoversBothLanguages;
     procedure TestDeclarationSearchFailedCoversBothKinds;
@@ -1601,6 +1602,113 @@ begin
     AssertTrue('the limit is counted from the first entry',
       Pos('unit|lmprobe', items[0]) = 1);
   finally
+    items.Free;
+  end;
+end;
+
+{ Die IDE-Pruefung kopiert `examples/live_project` und verlaesst sich auf seine
+  Einzelheiten: die Haltepunktzeile mit dem Merker, die Routine AddUp, die Klasse
+  mit ihren Abschnitten. Verliert das Lager diese Stuecke, scheitert die Pruefung
+  gegen die IDE, ohne dass jemand den Grund kennt. Also wird hier geprueft, was
+  ohne IDE pruefbar ist. }
+procedure TTestTextScan.TestShippedExampleHoldsWhatTheIdeCheckNeeds;
+
+  function Load(const aName: string; out aText: string): Boolean;
+  var
+    k: Integer;
+    dir, f: string;
+    sl: TStringList;
+  begin
+    Result := False;
+    aText := '';
+    for k := 0 to 1 do
+    begin
+      { die Pruefung liegt im Bauordner neben dem Lager: ein Schritt zurueck }
+      if k = 0 then
+        dir := ExtractFilePath(ParamStr(0)) + PathDelim + '..' + PathDelim +
+               'examples' + PathDelim + 'live_project' + PathDelim
+      else
+        dir := ExtractFilePath(ParamStr(0)) + PathDelim + 'examples' +
+               PathDelim + 'live_project' + PathDelim;
+      f := ExpandFileName(dir + aName);
+      if FileExists(f) then
+      begin
+        sl := TStringList.Create;
+        try
+          sl.LoadFromFile(f);
+          aText := sl.Text;
+        finally
+          sl.Free;
+        end;
+        Exit(True);
+      end;
+    end;
+  end;
+
+  function MemberOf(aItems: TStrings; const aName: string;
+    out aScope, aDetail: string): Boolean;
+  var
+    k: Integer;
+    pp: TStringList;
+  begin
+    Result := False;
+    aScope := '';
+    aDetail := '';
+    for k := 0 to aItems.Count - 1 do
+    begin
+      pp := OutlineParts(aItems, k);
+      try
+        if (pp <> nil) and (pp.Count >= 5) and (pp[0] = 'member') and
+           (pp[1] = aName) then
+        begin
+          aScope := pp[3];
+          aDetail := pp[4];
+          Exit(True);
+        end;
+      finally
+        if pp <> nil then pp.Free;
+      end;
+    end;
+  end;
+
+var
+  txt, sLine, scope, detail: string;
+  lines, items: TStringList;
+  cut: Boolean;
+  i, marker: Integer;
+begin
+  AssertTrue('the Werfstueck lmcheck.lpr liegt im Lager',
+    Load('lmcheck.lpr', txt));
+  lines := TStringList.Create;
+  items := TStringList.Create;
+  try
+    lines.Text := txt;
+    marker := 0;
+    for i := 0 to lines.Count - 1 do
+      if Pos('sum := a + b', lines[i]) > 0 then marker := i + 1;
+    AssertTrue('die Zeile mit der Summenbildung steht in der Quelle', marker > 0);
+    sLine := Trim(lines[marker - 1]);
+    AssertTrue('der Merker der Pruefung steht nicht in einem Kommentar',
+      (Length(sLine) > 0) and (sLine[1] <> '{') and (Pos(':=', sLine) > 0));
+
+    PascalOutline(txt, 0, items, cut);
+    AssertTrue('die Gliederung findet die Routine AddUp',
+      OutlineHas(items, 'routine', 'AddUp'));
+    AssertTrue('die Gliederung findet den Kopf des Programms',
+      OutlineHas(items, 'unit', 'lmcheck'));
+
+    AssertTrue('die Klasse neben dem Projekt liegt im Lager',
+      Load('notinproject.pas', txt));
+    PascalOutline(txt, 0, items, cut);
+    AssertTrue('ein Feld mit privatem Abschnitt',
+      MemberOf(items, 'FBase', scope, detail) and (scope = 'TProbe') and
+      (detail = 'private field'));
+    AssertTrue('eine Methode im oeffentlichen Abschnitt',
+      MemberOf(items, 'Add', scope, detail) and (detail = 'public function'));
+    AssertTrue('eine Eigenschaft im oeffentlichen Abschnitt',
+      MemberOf(items, 'Base', scope, detail) and (detail = 'public property'));
+  finally
+    lines.Free;
     items.Free;
   end;
 end;

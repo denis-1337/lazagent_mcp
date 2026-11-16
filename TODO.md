@@ -88,16 +88,15 @@ werden koennte.
     `find_usages`/`read_file` antworten heute mit Stueckelchen und Zaehlern, aber
     ohne die Wurzel, von der aus sie suchen, und ohne "brich bei N Zeichen pro
     Werkzeug und sag, was fehlt" — beides ist nachrustbar.
-12. **Die IDE-Pruefung auf eigener Umgebung ist ausbaufaehig.** Sie kann eine
-    eigene IDE hochfahren und wieder beenden: `LM_SCRATCH_IDE=1 ./run_live_check.sh`
-    (Ablage `LM_SCRATCH_PCP`, Default `/tmp/lm_pcp_check`; Hafen `LM_PORT`, Default
-    4599; Protokolle unter `/tmp/lm_scratch_ide`; gemessen rc 0, 29 Pruefungen,
-    'Hilfs-IDE antwortet nach 2s auf Hafen 4599'). Nodig dafuer war der
-    `LastCalledByLazarusFullPath`-Umzug (Punkt 29) und die Rueckfrage-Erkennung
-    ueber die Fenstertitel. Offen: ein Display wird vorausgesetzt (`DISPLAY`,
-    Default `:0`) — ohne X ist nichts geprueft; ein `Xvfb`-Zweig und das
-    Mitzaehlen der IDE-Fenster (eine Pruefung, die keine Fenster zuruecklaesst)
-    fehlen.
+12. **Die IDE-Pruefung auf eigener Umgebung laeuft ohne Desktop.** Sie startet
+    eine eigene IDE in eigener Ablage und auf eigenem Hafen
+    (`LM_SCRATCH_IDE=1 ./run_live_check.sh`), und ohne `DISPLAY` holt sie sich
+    einen eigenen Xvfb (Punkt 32 in `LIMITATIONS.md`). Gemessen: 31 Pruefpunkte,
+    rc 0, mit und ohne Display; die IDE des Benutzers bleibt unberuehrt. Offen:
+    ein `Xvfb` ohne Fenstermanager liefert keine zuverlaessigen Fenstertitel, die
+    Frage-Erkennung der Pruefung sieht dort also nichts — ein Zweig mit
+    `openbox`/`metacity` (oder `wmctrl`-Freigabe) waere der naechste Schritt,
+    damit eine fragende IDE auch auf eigenem Display erwischt wird.
 
 13. **Antworttexte gemischt zweisprachig.** Werkzeugtexte sind Englisch (Agenten
     lesen sie), die Dokumentation Deutsch. Fuer eine veroeffentlichte Fassung
@@ -108,14 +107,15 @@ werden koennte.
 14. **Version und Verpackung**: `lazagent_mcp.lpk` traegt `0.5` seit dieser
     Runde (IDE-Pruefung, `discard_unsaved`, die Haltepunkt-Ansage, Fristen in den
     Skripten); beim naechsten Stand anheben und `CHANGELOG.md` weiterschreiben.
-15. **Beispiel-Projekt ist da, pflegebeduerftig.** `examples/live_project`
-    (`lmcheck.lpr`, `lmcheck.lpi`, `notinproject.pas`, dazu `examples/README.md`)
-    ist die Vorlage, die `tests/live_ide_check.py` jetzt kopiert statt sie zu
-    dichten — dieselben Dateien sind damit von Hand in der IDE zu oeffnen. Offen:
-    es gibt keine Pruefung, dass die Vorlage noch zu dem passt, was die Pruefung
-    erwartet (Merker-Zeile, lokale Namen, DWARF-Zeile). Ein fpcunit-Fall, der die
-    Vorlage durch `PascalOutline` jagt und die Schluesselwoerter vergleicht, waere
-    der billige Weg.
+15. **Das Werfstueck im Lager ist geprueft, aber nicht vollständig.** Der
+    fpcunit-Fall `TestShippedExampleHoldsWhatTheIdeCheckNeeds` in
+    `tests/test_mcp.lpr` haelt `examples/live_project` zusammen: Merker-Zeile
+    ausserhalb von Kommentaren, Routine `AddUp`, Programmkopf, members von
+    `notinproject.pas` samt Sichtbarkeit (73 Faelle). Offen: der Fall prueft
+    nicht, ob die DWARF-Zeile im Projekt und die Konsolenzeile noch dastehen —
+    ein zweiter Blick in die `.lpi` (Textsuche nach `<DebugInfoType Value=
+    "dsDwarf3"/>`) waertlos, aber billig, und die IDE-Pruefung allein faengt so
+    etwas erstspaet.
 
 16. **Die Schluessel der Antworten sind uneinheitlich.** `debugger_locals` und
     `debugger_values` antworten `{"answers": […]}`, `debugger_frames`
