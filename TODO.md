@@ -108,11 +108,15 @@ werden koennte.
 14. **Version und Verpackung**: `lazagent_mcp.lpk` traegt `0.5` seit dieser
     Runde (IDE-Pruefung, `discard_unsaved`, die Haltepunkt-Ansage, Fristen in den
     Skripten); beim naechsten Stand anheben und `CHANGELOG.md` weiterschreiben.
-15. **Beispiel-Projekt fuer die Dokumentation**: die Messungen dieser Runde
-    stammen aus einem Hilflauf unter `/tmp` (`tests/live_ide_check.py` schreibt
-    sein Projekt selbst und loescht es wieder). Ein kleines `examples/`-Projekt
-    im Paket, an dem die Debugger-Werkzeuge vorgefuehrt werden, macht die Doku
-    nachbaubar und ist auch die Unterlage fuer Punkt 12.
+15. **Beispiel-Projekt ist da, pflegebeduerftig.** `examples/live_project`
+    (`lmcheck.lpr`, `lmcheck.lpi`, `notinproject.pas`, dazu `examples/README.md`)
+    ist die Vorlage, die `tests/live_ide_check.py` jetzt kopiert statt sie zu
+    dichten — dieselben Dateien sind damit von Hand in der IDE zu oeffnen. Offen:
+    es gibt keine Pruefung, dass die Vorlage noch zu dem passt, was die Pruefung
+    erwartet (Merker-Zeile, lokale Namen, DWARF-Zeile). Ein fpcunit-Fall, der die
+    Vorlage durch `PascalOutline` jagt und die Schluesselwoerter vergleicht, waere
+    der billige Weg.
+
 16. **Die Schluessel der Antworten sind uneinheitlich.** `debugger_locals` und
     `debugger_values` antworten `{"answers": […]}`, `debugger_frames`
     `{"frames": […]}`, `debugger_events` `{"events": […]}`. Agenten muessen den

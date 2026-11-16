@@ -4,6 +4,26 @@ Die Nummern folgen dem Paket in `lazagent_mcp.lpk`. Jeder Stand ist auf diesem
 Rechner geprueft (Lazarus 4.8.0, FPC 3.2.2, Linux x86_64); Messungen und
 Beweisschritte stehen in `PROGRESS.md`, geprüfte Grenzen in `LIMITATIONS.md`.
 
+## 0.9 — 2026-11-16
+
+### Die Pruefung nimmt ein Projekt aus dem Lager
+- `examples/live_project` (`lmcheck.lpr`, `lmcheck.lpi`, `notinproject.pas`,
+  `examples/README.md`) ist jetzt die Vorlage, die `tests/live_ide_check.py`
+  kopiert, statt das Projekt im Skript zu dichten. Dieselben Dateien lassen sich
+  von Hand in der IDE oeffnen; die Beispiele erklaeren ihre eigenen Einzelheiten
+  (DWARF-Zeile, Konsolenmerkmal, der Anlauf von 1,2 Sekunden).
+- Die Klassenpruefung von `code_outline` liegt jetzt auf `notinproject.pas`, die
+  absichtlich nicht zum Projekt gehoert.
+- Pruefungen der IDE-Pruefung: 31 Punkte, sowohl gegen eine von Hand gestartete
+  IDE als auch mit `LM_SCRATCH_IDE=1` auf eigener Ablage und eigenem Hafen
+  (gemessen rc 0, 'Hilfs-IDE antwortet nach 2s auf Hafen 4599').
+- Fallstrick beim Uebernehmen einer Vorlage: die Pruefung suchte die Haltepunkt-
+  zeile mit dem Merker `sum := a + b` und fand zuerst den Satz in der
+  Kopfbesprechung - ein Haltepunkt in einem Kommentar zundet nie, das Programm
+  lief durch (`letzter Zustand: idle`). Die Pruefung nimmt jetzt die letzte
+  Zeile mit dem Merker, und die Besprechung im Beispiel nennt den Merker nicht
+  mehr wortlich.
+
 ## 0.8 — 2026-11-16
 
 ### Gliederung einer Quelle inkl. Klassen-Memberschaft

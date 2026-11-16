@@ -627,6 +627,8 @@ liest die IDE kommentarlos nicht — das Projekt meldet `debug_info_type:
 Geprüft wird das mit `project_options {"action": "get"}`, nicht am Ausbleiben
 eines Fehlers. Die IDE baute beim Speichern ihre eigene Form: `<PathDelim>` und
 `<RequiredPackages>` fehlen hinterher, Unitpfade stehen wieder relativ da.
+Am billigsten ist ein Griffs in den Lagerordner: `examples/live_project` (`lmcheck.lpr`, `lmcheck.lpi`, `notinproject.pas`) ist ein Projekt in der Form, die die Pruefung `run_live_check.sh` benutzt, und es laesst sich von Hand oeffnen. Kopieren und anpassen ist weniger fehleranfaellig als dichten - die IDE schreibt beim Speichern ohnehin ihre eigene Form hin.
+
 
 ## 25. `debugger_state` direkt nach `debug_run` darf `stopped` melden
 

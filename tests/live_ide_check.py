@@ -14,7 +14,6 @@ Aufruf:   ./run_live_check.sh            (gegen http://127.0.0.1:4571/mcp)
 Rueckgabe: 0 wenn alle Pruefungen stimmen, 1 wenn eine fehlt, 2 wenn die IDE
 nicht zu sprechen ist.
 """
-import io
 import json
 import os
 import shutil
@@ -35,114 +34,15 @@ BASE = os.environ.get('LM_WORK_DIR') or '/tmp/lm_live_check'
 WORK = os.path.join(BASE, 'lauf-%d' % int(time.time()))
 NAME = 'lmcheck'
 
-LPR = """program %s;
-
-{$mode objfpc}{$H+}
-
-uses
-  SysUtils;
-
-function AddUp(a, b: Integer; const tag: string): Integer;
-var
-  sum: Integer;
-  twice: Integer;
-begin
-  sum := a + b;
-  twice := sum * 2;
-  WriteLn('tag=', tag, ' sum=', sum, ' twice=', twice);
-  Result := sum;
-end;
-
-var
-  i: Integer;
-  total: Integer;
-  label1: string;
-begin
-  { Ein Programm, das vor dem Debugger fertig ist, gefaehrlich: der Debugger
-     der IDE wartet dann auf ein Ereignis von einem Prozess, den es nicht mehr
-     gibt, und der Hauptfaden der IDE haelt. Eine Sekunde Anlauf ist kein
-     Selbstzweck, sondern der Grund, warum dieser Lauf nicht die IDE zerstoert. }
-  Sleep(1200);
-  total := 0;
-  for i := 1 to 3 do
-  begin
-    label1 := ParamStr(1);
-    total := total + AddUp(i, 10, label1);
-  end;
-  WriteLn('total=', total);
-end.
-"""
-
-LPI = """<?xml version="1.0" encoding="UTF-8"?>
-<CONFIG>
-  <ProjectOptions>
-    <Version Value="12"/>
-    <PathDelim Value="/"/>
-    <General>
-      <Flags>
-        <MainUnitHasCreateFormStatements Value="False"/>
-        <MainUnitHasTitleStatement Value="False"/>
-        <MainUnitHasScaledStatement Value="False"/>
-      </Flags>
-      <SessionStorage Value="InProjectDir"/>
-      <Title Value="%s"/>
-      <UseAppBundle Value="False"/>
-      <ResourceType Value="res"/>
-    </General>
-    <BuildModes>
-      <Item Name="Default" Default="True"/>
-    </BuildModes>
-    <PublishOptions>
-      <Version Value="2"/>
-    </PublishOptions>
-    <RunParams>
-      <FormatVersion Value="2"/>
-      <Params Count="1">
-        <Param No="1" Value="hello"/>
-      </Params>
-    </RunParams>
-    <RequiredPackages Value="0"/>
-    <Units>
-      <Unit>
-        <Filename Value="%s"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-    </Units>
-  </ProjectOptions>
-  <CompilerOptions>
-    <Version Value="11"/>
-    <Target>
-      <Filename Value="%s"/>
-    </Target>
-    <SearchPaths>
-      <UnitOutputDirectory Value="lib"/>
-    </SearchPaths>
-    <Parsing>
-      <SyntaxOptions>
-        <SyntaxMode Value="ObjFPC"/>
-      </SyntaxOptions>
-    </Parsing>
-    <Linking>
-      <Options>
-        <Win32>
-          <GraphicApplication Value="False"/>
-        </Win32>
-      </Options>
-      <Debugging>
-        <DebugInfoType Value="dsDwarf3"/>
-        <UseLineInfoUnit Value="False"/>
-      </Debugging>
-    </Linking>
-    <Other>
-      <CustomOptions Value="-gl"/>
-    </Other>
-  </CompilerOptions>
-</CONFIG>
-"""
+# Das Werfprojekt liegt im Lager: examples/live_project (lmcheck.lpr + lmcheck.lpi).
+# Es wird kopiert statt hier zusammengebaut, damit dieselben Dateien auch in der
+# Doku und von Hand zu offnen sind und die IDE ihr eigenes Projektformat sieht.
+EXAMPLE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           os.pardir, 'examples', 'live_project')
 
 
 class Mcp:
-    """Ein nackter MCP-Client: Sitzel holen, initialisieren, Werkzeuge rufen."""
+    """Ein nackter MCP-Client: Sitz holen, initialisieren, Werkzeuge rufen."""
 
     def __init__(self, url, timeout=40):
         self.url = url
@@ -291,17 +191,16 @@ def main():
         for old in sorted(os.listdir(BASE)) if os.path.isdir(BASE) else []:
             if old.startswith('lauf-'):
                 shutil.rmtree(os.path.join(BASE, old), ignore_errors=True)
-    os.makedirs(WORK, exist_ok=True)
-    with open(os.path.join(WORK, NAME + '.lpr'), 'w') as f:
-        f.write(LPR % NAME)
-    with open(os.path.join(WORK, NAME + '.lpi'), 'w') as f:
-        f.write(LPI % (NAME, os.path.join(WORK, NAME + '.lpr'), NAME))
+    os.makedirs(BASE, exist_ok=True)
+    shutil.copytree(EXAMPLE_DIR, WORK)
     lpi = os.path.join(WORK, NAME + '.lpi')
     lpr = os.path.join(WORK, NAME + '.lpr')
     # die Zeile, auf der das Programm stehen soll: die Zeile mit 'sum := a + b;'
     with open(lpr) as f:
         lines = f.read().splitlines()
-    stopline = next(i + 1 for i, l in enumerate(lines) if 'sum := a + b' in l)
+    # die letzte Zeile mit dem Merker: in der Beispieldatei steht der Satz
+    # auch in der Kopfbesprechung, und ein Haltepunkt in einem Kommentar zundet nie
+    stopline = max(i + 1 for i, l in enumerate(lines) if 'sum := a + b' in l)
 
     m = Mcp(URL)
     try:
@@ -545,30 +444,8 @@ def main():
           accepted(o, err, lambda x: kinds.get('routine', 0) >= 1), json.dumps(kinds))
     check('code_outline findet den Kopf des Programms',
           kinds.get('unit', 0) >= 1, json.dumps(kinds))
-    klasse = os.path.join(WORK, 'mitklasse.pas')
-    with io.open(klasse, 'w', encoding='utf-8') as f:
-        f.write('unit mitklasse;\n'
-                '{$mode objfpc}{$H+}\n'
-                'interface\n'
-                'type\n'
-                '  TProbe = class(TObject)\n'
-                '  private\n'
-                '    FBase: Integer;\n'
-                '  public\n'
-                '    constructor Create(aStart: Integer);\n'
-                '    function Add(a: Integer): Integer;\n'
-                '    property Base: Integer read FBase;\n'
-                '  end;\n'
-                'implementation\n'
-                'constructor TProbe.Create(aStart: Integer);\n'
-                'begin\n'
-                '  FBase := aStart;\n'
-                'end;\n'
-                'function TProbe.Add(a: Integer): Integer;\n'
-                'begin\n'
-                '  Result := FBase + a;\n'
-                'end;\n'
-                'end.\n')
+    # notinproject.pas liegt im Beispiel und gehoert nicht zum Projekt
+    klasse = os.path.join(WORK, 'notinproject.pas')
     o, err = m.call('code_outline', {'filename': klasse, 'max_items': 60})
     mem = [it for it in (o.get('outline', []) if isinstance(o, dict) else [])
            if it.get('kind') == 'member']

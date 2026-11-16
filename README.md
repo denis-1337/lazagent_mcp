@@ -282,6 +282,8 @@ src/ide/    lm.maintread, lm.ideapi, lm.codetools, lm.config, lm.controller,
 src/mcp/    lm.mcp.protocol, lm.mcp.server
 tests/      compile_probe.lpr (Compilier-Nachweis), test_mcp.lpr (fpcunit),
             live_ide_check.py (Pruefung gegen eine laufen IDE)
+examples/   live_project/ (Werfstueck lmcheck, notinproject.pas, lmcheck.lpi)
+            und README.md - von der Pruefung kopiert, von Hand zu oeffnen
 compile_mcp.sh  check_sources.sh  run_tests.sh  run_e2e.sh  run_live_check.sh
 install_ide.sh  uninstall_ide.sh  smoke_mcp.sh
 ```

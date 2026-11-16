@@ -1003,3 +1003,45 @@ Die IDE-Pruefung haelt es jetzt mit einer Werfeinheit: 'code_outline nennt die
 members einer Klasse mit Sichtbarkeit' und 'ein member nennt seine Klasse als
 Bereich' — 31 Punkte, rc 0. Fallstrick am Pruefskript selbst: `io.open` ohne
 `import io` (rc 1, `NameError: name 'io' is not defined`).
+
+## Die Pruefung nimmt ein Projekt aus dem Lager (2026-11-16)
+
+`tests/live_ide_check.py` hatte ihr Werfstueck im Skript zusammengebaut:
+Programmtext und Projekttext als Zeichenketten. Damit die Dateien auch in der
+Doku und von Hand zu sehen sind, liegen sie jetzt im Lager:
+`examples/live_project` mit `lmcheck.lpr`, `lmcheck.lpi`, `notinproject.pas` und
+`examples/README.md`. Die Pruefung kopiert den Ordner in ihr Werfverzeichnis
+(`shutil.copytree`) und arbeitet daran weiter. Auch die Klassenpruefung von
+`code_outline` liegt nicht mehr auf einem dichteten Text, sondern auf
+`notinproject.pas`, die absichtlich nicht zum Projekt gehoert.
+
+Drei Fallen beim Umzug, alle gemessen:
+
+1. `os.makedirs(WORK, exist_ok=True)` vor `shutil.copytree(EXAMPLE_DIR, WORK)`
+   gibt `FileExistsError: [Errno 17] File exists: '/tmp/lm_live_check/lauf-…'` —
+   `copytree` will das Ziel selbst anlegen. Richtig ist `makedirs(BASE, …)` und
+   dann `copytree`.
+2. Die Pruefung suchte ihre Haltepunktzeile mit dem Merker `sum := a + b` und
+   fand zuerst den Satz in der Kopfbesprechung der Beispieldatei. Ein Haltepunkt
+   in einem Kommentar zundet nie: `debugger_state meldet einen Halt` scheiterte
+   mit 'letzter Zustand: idle (gesehen: running running idle idle …)'. Die
+   Pruefung nimmt jetzt die letzte Zeile mit dem Merker, und die Besprechung im
+   Beispiel schreibt den Merker nicht mehr wortlich.
+3. Ein python-Kommentar in Pascal-Klammern (`{ … }`) in der Pruefung gibt
+   `SyntaxError: invalid syntax. Perhaps you forgot a comma?` — und ein
+   Zeilenbereich, der per `endswith("'end.\\n')")` gefunden wird, erwischt nur
+   die richtige Zeile, wenn die Klammer selbst richtig herum steht.
+
+Messung nach dem Umzug: `LM_LIVE_TIMEOUT=300 ./run_live_check.sh` → rc 0,
+31 `ok`-Zeilen, 'OK: die Pruefungen gegen die laufende IDE sind erfuellt'
+(/tmp/lm_live32.log). Derselbe Lauf mit eigener Umgebung:
+`LM_SCRATCH_IDE=1 LM_LIVE_TIMEOUT=300 ./run_live_check.sh` → rc 0, 31 `ok`-
+Zeilen, 'Hilfs-IDE in /tmp/lm_pcp_check auf Hafen 4599', 'Hilfs-IDE antwortet
+nach 2s auf Hafen 4599'; die Hilfs-IDE war am Ende weg, die IDE des Benutzers
+(pid 316085, Hafen 4571) unberuehrt (/tmp/lm_live33.log).
+
+Aufraeumen zahlt sich aus: 77 Wegwerfdateien aus frueheren Sonden aus `/tmp`
+entfernt (Compilate `ctmin*`, `ctpos*`, `ctrn*`, `dbg_*`, `envprobe*`,
+`core_smoke*`, `h*.txt`, `f*.txt`, alte `lm_*.log`); behalten sind `lmcall.sh`,
+`lmc.py`, `lmtools.sh`, `lm_disk_backup` und die Pruefumgebungen `lm_pcp_check`,
+`lm_scratch_ide`. `/tmp` von 275 auf 198 Eintraege.
