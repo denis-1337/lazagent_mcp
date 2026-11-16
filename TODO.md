@@ -60,13 +60,18 @@ werden koennte.
    setzt, oder ein eigener Accept-Kreis ueber `TInetServer` aus fcl-web.
    Ein pauschales `FD_CLOEXEC` ueber `/proc/self/fd` verbietet sich, weil damit
    auch die Debugger-Rohre ins Kind beim `exec` zugingen.
-8. **Gliederung bis auf die Memberschaft einer Klasse.** `code_outline` steht
-   (Mustertext in `src/core/lm.textscan.pas`, Punkt 2), aber Felder, Properties
-   und Sichtbarkeitsabschnitte einer Klasse fehlen. Die Gliederungs-API der
-   CodeTools haengt an `simpleparser`, die hier nicht existiert; erreichbar
-   waeren `CodeToolBoss.Explore` (liefert `true`, Knoten aber untypisiert) oder
-   die deklarativen Listen der CodeTools (`CodeToolFunctionDeclarations`,
-   `CodeToolUnitDeclarations`) — beides ist nicht angebaut.
+8. **Gliederung: Vorwaertserklaerungen und inline-Rumpfe.** Memberschaft einer
+   Klasse ist drin (Punkt 2, mit Sichtbarkeit und Klassenname als Bereich). Offen
+   bleiben drei Ecken: eine Klasse, die erst spaeter vollstaendig definiert wird
+   (`TFwd = class;` und die Definition weiter unten), zahlt ihre members nicht auf
+   die Vorwaertserklaerung ein; ein Methodenrumpf innerhalb der Klasse
+   (`procedure TFoo.Bar; begin … end;`) wird nicht nach lokalen Groessen und
+   verschachtelten Typen durchsucht; und `default` sagt nur, dass keine
+   Sichtbarkeitszeile vorausging. Weg: die Klassen-`owners` beim Treffen einer
+   spaeteren vollen Definition umhaengen, oder — falls die CodeTools-Gliederung je
+   erreichbar wird — `CodeToolBoss.Explore` mit `simpleparser`; beides ist nicht
+   angebaut.
+
 9. **Formular-Designer** (Punkt 5): erreichbar ist aus `lazideintf` nur
    `LazarusIDE.DoOpenComponent`. Controls setzen/loeschen waere nur ueber die
    Formular-Editor-Pakete (`formediting.pas`, `customformeditor.pas`) moeglich,

@@ -21,37 +21,54 @@ Arbeit drumherum: Wer von einem andern Rechner aus arbeiten will, schaltet
 (`ssh -L 4571:127.0.0.1:4571`). Ohne Token ist der Schalter offen — die
 Optionen-Seite sagt das deutlich.
 
-## 2. `code_outline` ist Mustertext, nicht die Gliederung der CodeTools
+## 2. `code_outline` ist Mustertext, aber die Klassenstruktur steht drin
 
-Seit dieser Runde gibt es `code_outline`: Kopf, Abschnitte, uses-Namen, Typen,
-Routinen und globale Groessen mit Zeilennummern, gemessen an einer echten Einheit
-(`src/core/lm.textscan.pas`): `{"counts": {"routines": 27, "types": 1,
-"uses_names": 2, "globals": 1, "sections": 2, "other": 1}, "truncated": false}`
-und `unit lm.textscan | 19 header unit`, `section interface | 23`,
-`type TWordCols | 32 interface array`, `global DECL_KEYWORDS | 106 implementation
-const`, dazu 27 Routinen mit ihrem Abschnitt.
+`code_outline` liefert Kopf, Abschnitte, uses-Namen, Typen, Routinen, globale
+Groessen **und die members einer Klasse** mit Zeilennummern. Gemessen an einer
+grossen IDE-Einheit (`ide/debugmanager.pas`, `max_items 3000`): `{"counts":
+{"routines": 163, "members": 189, "types": 20, "uses_names": 83, "globals": 1,
+"sections": 3, "other": 1}, "truncated": false}` — die members nach Sichtbarkeit
+`private 83, public 79, protected 24, default 3` und nach Art `field 26,
+procedure 104, function 43, const 9, destructor 2, property 3, constructor 2`,
+z. B. `{'kind': 'member', 'name': 'FEventDialog', 'line': 87, 'scope':
+'TDebugEventLogManager', 'detail': 'private field'}`. An der eigenen Einheit
+`src/ide/lm.dbg.pas`: `members 2` (`Res` in `TEvalSink`, `StateChanged` in
+`TDbgWatcher`). Die Pruefung gegen die laufen IDE haelt das mit einer
+Werfeinheit fest ('code_outline nennt die members einer Klasse mit
+Sichtbarkeit', 'ein member nennt seine Klasse als Bereich').
 
-Was es **nicht** leistet: keine Memberschaft einer Klasse (Felder, Properties,
-sichtbare Abschnitte), keine Aufloesung von Units, keine Auswertung von
-Direktiven. Gebaut ist es mit Mustertext in `src/core/lm.textscan.pas`
-(`PascalOutline`), nicht mit der Gliederungs-API der CodeTools: die haengt an der
-Unit `simpleparser` (`TSimpleParser`, `TCodeTreeNode`), die auf diesem System
-weder als Quelle noch als ppu existiert — `Fatal: Can't find unit simpleparser`.
-`CodeToolBoss.Explore(...)` kompiliert und liefert `true`, aber die Knotentypen
-sind nicht erreichbar. Der Antworttext sagt das ausdruecklich; fuer eine
-gesicherte Deklaration ist `find_definition` der Weg.
+Was der Mustertext **nicht** kann: eine Vorwaertserklaerung (`TFwd = class;`)
+oder ein Metatyptyp (`TMeta = class of TObject;`) oeffnet keinen
+memberschaftsbereich — beide werden als Typ genannt, aber ihre spaettere
+Definition zahlt nicht auf sie ein; ein Methodenrumpf **in** der Klasse
+(`procedure TFoo.Bar; begin … end;` auf einer Zeile) wird als member genannt,
+seine lokalen Groessen aber nicht als Felder; und `default` in der letzten Spalte
+bedeutet 'die Klasse hat vor diesem Mitglied keine Sichtbarkeitszeile', nicht
+'das Mitglied ist privat' (Pascal-Regeln werden nicht angewandt). Units werden
+nicht geloest, Direktiven nicht ausgewertet. `CodeToolBoss.Explore(...)`
+kompiliert und liefert `true`, aber die Knotentypen sind nicht erreichbar — die
+Gliederungs-API der CodeTools haengt an `simpleparser` (`TSimpleParser`,
+`TCodeTreeNode`), die auf diesem System weder als Quelle noch als ppu existiert
+(`Fatal: Can't find unit simpleparser`). Fuer eine gesicherte Deklaration bleibt
+`find_definition` der Weg, und die Antwort von `code_outline` sagt das ausdruecklich.
 
-Vier Fallen, die der Mustertext-Scanner genommen hat (stehen in den Tests):
-Zeichenketten-Inhalt faellt weg (ein `in '"'"'lm.other.pas'"'"'` in einer
-uses-Klausel sonst als Name zaehlt), eine uses-Klausel mit mehreren Namen auf
-einer Zeile, ein globaler `var`/`const`-Block ohne Namen auf der Anfangszeile,
-und eine Routinen**erklaerung** im interface, die keinen Koerper oeffnet —
-sonst haelt man die lokalen Groessen der folgenden Routinen fuer globale.
+Sechs Fallen, die der Scanner genommen hat (alle in den Tests):
+Zeichenketten-Inhalt faellt weg (sonst zaehlt ein `in 'lm.other.pas'` als
+uses-Name); eine uses-Klausel mit mehreren Namen auf einer Zeile; ein globaler
+`var`/`const`-Block ohne Namen auf der Anfangszeile; eine Routinen**erklaerung**
+im interface, die keinen Koerper oeffnet (sonst halte man die lokalen Groessen der
+folgenden Routinen fuer globale); `TakeName` verschluckt das Trennzeichen hinter
+einem Namen, weshalb `A, B: Integer;` nur `A` lieferte, bis `NameListAdd` einen
+eigenen Schnitt bekam; und eine ueberlaufene Parameterliste
+(`procedure Res(Sender: TObject; ASuccess: Boolean; ResultText: String;` /
+`ResultDBGType: TDBGType);`) zaehlte ihr zweites Blatt als Feld, bis
+`ParenDelta` die offene Klammer ueber Zeilen hinweg merkt.
 
 Arbeit drumherum fuer den Rest: `read_file` mit `offset`, `search_files`
 (regulaer nach `procedure|function|class|interface|implementation`) oder
 `ecViewUnitInfo` durch `ide_command` — der oeffnet ein IDE-Fenster, das sich mit
 `ide_windows` und `ide_close_window` wieder schliessen laesst (Punkt 7).
+
 
 ## 3. Umbenennen: CodeTools schreibt auch in der IDE nicht — der Textweg ist der Weg
 

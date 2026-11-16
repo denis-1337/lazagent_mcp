@@ -57,7 +57,7 @@ else
 fi
 # Die IDE schreibt lazagent_mcp.lpk beim Einbau um, und die Versionszeile faellt
 # dabei weg. Nachhalten statt nachtrauern:
-PKG_VERSION="0.7"
+PKG_VERSION="0.8"
 LPK="lazagent_mcp.lpk"
 if [ -f "$LPK" ] && ! grep -q "<Version Value=\"$PKG_VERSION\"/>" "$LPK"; then
   if grep -q '<Author Value=' "$LPK"; then

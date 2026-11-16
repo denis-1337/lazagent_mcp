@@ -4,6 +4,7 @@
     <Name Value="lazagent_mcp"/>
     <Type Value="DesignTime"/>
     <Author Value="muckl"/>
+    <Version Value="0.8"/>
     <Version Value="0.7"/>
     <Version Value="0.5"/>
     <CompilerOptions>

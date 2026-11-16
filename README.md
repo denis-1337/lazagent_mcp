@@ -55,7 +55,7 @@ Modell und redet mit keinem; es ist die Werkbank, nicht der Handwerker.
 ./check_sources.sh   # fuenf Regeln gegen die Fehler, die hier schon einmal im Programm steckten
 ./run_tests.sh       # 70 fpcunit-Tests: Protokoll, Herkunft/Zugang, Schemata, Werkzeug-Aufruf, Handoff-Verweigerung, Read-only-Schalter, Textumschaltung, Ring-Puffer, Mustertext-Gliederung
 ./run_e2e.sh         # derselbe Server auf Port 4599, ohne IDE: curl-Kette gegen HTTP und Protokoll
-./run_live_check.sh  # 29 Pruefungen gegen eine laufen IDE: Projekt oeffnen, bauen, Haltepunkt, Anhalten, Rahmen, Register (auch im Hexformat), lokale Groessen, Ausdruck, Setzen, Threads, Programmliste, Konsole, Weiter, Stop, Gliederung, Fenster
+./run_live_check.sh  # 31 Pruefungen gegen eine laufen IDE: Projekt oeffnen, bauen, Haltepunkt, Anhalten, Rahmen, Register (auch im Hexformat), lokale Groessen, Ausdruck, Setzen, Threads, Programmliste, Konsole, Weiter, Stop, Gliederung, Fenster
 LM_SCRATCH_IDE=1 ./run_live_check.sh  # dasselbe mit eigener IDE: eigene Ablage
                                      # (/tmp/lm_pcp_check), eigener Hafen (4599),
                                      # am Laufende wieder beendet

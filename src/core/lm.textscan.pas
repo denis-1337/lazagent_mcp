@@ -476,12 +476,78 @@ procedure PascalOutline(const aText: string; aMaxItems: Integer;
     Result := Trim(outS);
   end;
 
+  { Namen vor einem ':' oder '=': Felder und Konstanten, auch "(a, b): Typ".
+     Traegt pro Name eine Zeile 'art|name|zeile|bereich|detail' ein. }
+  function NameListAdd(const aCode, aKind, aOwner, aDetail: string;
+    aLine: Integer): Integer;
+  var
+    work, nm: string;
+    p, e, q, last: Integer;
+  begin
+    Result := 0;
+    work := aCode;
+    if (work <> '') and (work[1] = '(') then
+    begin
+      { "(a, b): Typ" — die Namen stehen in der Klammer }
+      last := Pos(')', work);
+      if last > 2 then work := Copy(work, 2, last - 2);
+    end;
+    while True do
+    begin
+      p := 1;
+      while (p <= Length(work)) and
+        not CharInSet(work[p], ['a' .. 'z', 'A' .. 'Z', '_']) do Inc(p);
+      q := Pos(':', work);
+      if (q > 0) and (q < p) then Break;
+      e := p;
+      while (e <= Length(work)) and CharInSet(work[e],
+        ['a' .. 'z', 'A' .. 'Z', '0' .. '9', '_', '.']) do Inc(e);
+      nm := Copy(work, p, e - p);
+      if nm = '' then Break;
+      aItems.Add(aKind + '|' + nm + '|' + IntToStr(aLine) + '|' + aOwner +
+        '|' + aDetail);
+      Inc(Result);
+      { nur den Namen selbst abschneiden: TakeName verschluckt auch das
+        Trennzeichen danach, und das braucht die Liste }
+      Delete(work, 1, e - 1);
+      if work = '' then Break;
+      if work[1] = ',' then Delete(work, 1, 1)
+      else Break;
+    end;
+  end;
+
+  { Klammern ausserhalb von Zeichenketten zaehlen: eine Zeile, die in einer
+    Parameterliste weiterlaeuft, ist kein Feld. }
+  function ParenDelta(const s: string): Integer;
+  var
+    i: Integer;
+    inStr: Boolean;
+  begin
+    Result := 0;
+    inStr := False;
+    i := 1;
+    while i <= Length(s) do
+    begin
+      if s[i] = '''' then inStr := not inStr
+      else if not inStr then
+      begin
+        if s[i] = '(' then Inc(Result)
+        else if s[i] = ')' then Dec(Result);
+      end;
+      Inc(i);
+    end;
+  end;
+
 var
   lines: TStringList;
   i, n, block, q: Integer;
   code, w, name, scope, detail, orig, head: string;
   inUses, inType, inVar, inRoutine: Boolean;
   varKind: string;
+  owners: array[0..7] of string;   { Klassen, deren members gerade gelesen werden }
+  paren, before: Integer;   { offene Klammern ueber Zeilen hinweg }
+  depth: Integer;
+  vis, outer: string;
 begin
   aTruncated := False;
   if aItems = nil then Exit;
@@ -492,6 +558,11 @@ begin
   inVar := False;
   inRoutine := False;
   varKind := '';
+  depth := 0;
+  vis := 'default';
+  outer := '';
+  paren := 0;
+  before := 0;
   { was keine Abschnittsueberschrift hat, erzaehlt von der Datei selbst }
   scope := 'file';
   lines := TStringList.Create;
@@ -503,6 +574,9 @@ begin
       orig := lines[i];
       code := StripComments(orig, block);
       if code = '' then Continue;
+      before := paren;
+      Inc(paren, ParenDelta(code));
+      if paren < 0 then paren := 0;
       if (aMaxItems > 0) and (aItems.Count >= aMaxItems) then
       begin
         aTruncated := True;
@@ -553,6 +627,66 @@ begin
         Delete(code, 1, Length('class'));
         w := LowerCase(FirstWord(code));
         if w = '' then Continue;
+      end;
+      { ---- memberschaft einer Klasse ---- }
+      if depth > 0 then
+      begin
+        if w = 'end' then
+        begin
+          Dec(depth);
+          owners[depth] := '';
+          if depth = 0 then scope := outer;
+          Continue;
+        end
+        else if w = 'const' then
+        begin
+          Delete(code, 1, Length('const'));
+          if Trim(code) <> '' then
+            NameListAdd(code, 'member', owners[depth - 1], vis + ' const', n);
+          Continue;
+        end
+        else if (w = 'public') or (w = 'private') or (w = 'protected') or
+                (w = 'published') then
+        begin
+          vis := w;
+          Continue;
+        end
+        else if w = 'strict' then
+        begin
+          Delete(code, 1, Length('strict'));
+          if LowerCase(FirstWord(code)) <> '' then
+            vis := 'strict ' + LowerCase(FirstWord(code));
+          Continue;
+        end
+        else if w = 'property' then
+        begin
+          Delete(code, 1, Length('property'));
+          name := TakeName(code);
+          if name <> '' then
+            aItems.Add('member|' + name + '|' + IntToStr(n) + '|' +
+              owners[depth - 1] + '|' + vis + ' property');
+          Continue;
+        end
+        else if (w = 'procedure') or (w = 'function') or (w = 'constructor') or
+                (w = 'destructor') then
+        begin
+          Delete(code, 1, Length(w));
+          name := TakeName(code);
+          if name <> '' then
+            aItems.Add('member|' + name + '|' + IntToStr(n) + '|' +
+              owners[depth - 1] + '|' + vis + ' ' + w);
+          Continue;
+        end
+        else if (before = 0) and (Pos(':', code) > 1) and
+                (Pos('(', code) = 0) then
+        begin
+          { ein Feld: 'Name: Typ;' oder '(a, b): Typ;' — eine Zeile mit
+            Klammern waere etwas anderes }
+          NameListAdd(code, 'member', owners[depth - 1], vis + ' field', n);
+          Continue;
+        end;
+        { 'type' faellt durch: die Verschachtelung arbeitet mit dem Namen der
+          Klasse als Bereich }
       end;
       if (w = 'unit') or (w = 'program') or (w = 'library') then
       begin
@@ -609,6 +743,21 @@ begin
            not CharInSet(detail[1], ['0' .. '9', '''']) then
           aItems.Add('type|' + name + '|' + IntToStr(n) + '|' + scope + '|' +
             detail);
+        if (detail = 'class') and (name <> '') and (depth <= High(owners)) then
+        begin
+          { eine Vorwaertserklaerung ('TFoo = class;') und ein Metatyptyp
+            ('= class of …') oeffnen nichts; eine Zeile, die mit 'class' endet,
+            oeffnet die Klasse dagegen — ihr Rumpf beginnt in der naechsten }
+          if (Trim(code) = '') or ((Trim(code)[1] <> ';') and
+             (LowerCase(FirstWord(code)) <> 'of')) then
+          begin
+            if depth = 0 then outer := scope;
+            owners[depth] := name;
+            Inc(depth);
+            scope := name;
+            vis := 'default';
+          end;
+        end;
         Continue;
       end;
       if (w = 'procedure') or (w = 'function') or (w = 'constructor') or

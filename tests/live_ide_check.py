@@ -14,6 +14,7 @@ Aufruf:   ./run_live_check.sh            (gegen http://127.0.0.1:4571/mcp)
 Rueckgabe: 0 wenn alle Pruefungen stimmen, 1 wenn eine fehlt, 2 wenn die IDE
 nicht zu sprechen ist.
 """
+import io
 import json
 import os
 import shutil
@@ -544,6 +545,42 @@ def main():
           accepted(o, err, lambda x: kinds.get('routine', 0) >= 1), json.dumps(kinds))
     check('code_outline findet den Kopf des Programms',
           kinds.get('unit', 0) >= 1, json.dumps(kinds))
+    klasse = os.path.join(WORK, 'mitklasse.pas')
+    with io.open(klasse, 'w', encoding='utf-8') as f:
+        f.write('unit mitklasse;\n'
+                '{$mode objfpc}{$H+}\n'
+                'interface\n'
+                'type\n'
+                '  TProbe = class(TObject)\n'
+                '  private\n'
+                '    FBase: Integer;\n'
+                '  public\n'
+                '    constructor Create(aStart: Integer);\n'
+                '    function Add(a: Integer): Integer;\n'
+                '    property Base: Integer read FBase;\n'
+                '  end;\n'
+                'implementation\n'
+                'constructor TProbe.Create(aStart: Integer);\n'
+                'begin\n'
+                '  FBase := aStart;\n'
+                'end;\n'
+                'function TProbe.Add(a: Integer): Integer;\n'
+                'begin\n'
+                '  Result := FBase + a;\n'
+                'end;\n'
+                'end.\n')
+    o, err = m.call('code_outline', {'filename': klasse, 'max_items': 60})
+    mem = [it for it in (o.get('outline', []) if isinstance(o, dict) else [])
+           if it.get('kind') == 'member']
+    details = {(it.get('name'), it.get('detail')) for it in mem}
+    check('code_outline nennt die members einer Klasse mit Sichtbarkeit',
+          accepted(o, err, lambda x: len(mem) >= 4
+          and ('FBase', 'private field') in details
+          and ('Add', 'public function') in details
+          and ('Base', 'public property') in details), json.dumps(sorted(details))[:200])
+    check('ein member nennt seine Klasse als Bereich',
+          all(it.get('scope') == 'TProbe' for it in mem),
+          json.dumps([it.get('scope') for it in mem])[:160])
     o, err = m.call('ide_windows')
     check('ide_windows nennt die Fenster der IDE',
           accepted(o, err, lambda x: isinstance(x, dict) and x.get('window_count', 0) > 0),

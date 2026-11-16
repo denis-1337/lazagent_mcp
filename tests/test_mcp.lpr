@@ -1268,6 +1268,8 @@ type
     procedure TestOutlineNamesTheImportantLines;
     procedure TestOutlineSkipsCommentsAndLocalNames;
     procedure TestOutlineStopsAtTheItemLimit;
+    procedure TestOutlineSeesClassMembers;
+    procedure TestOutlineOpensNoClassOnForwardOrMeta;
     procedure TestDeclLineMatchesKnowsDeclarations;
     procedure TestUnitResolutionErrorMsgCoversBothLanguages;
     procedure TestDeclarationSearchFailedCoversBothKinds;
@@ -1426,6 +1428,61 @@ begin
   end;
 end;
 
+{ Der ganze Eintrag zu art+name, wie er in der Liste steht ('' wenn es ihn
+  nicht gibt): fuer Pruefungen, die Bereich oder Art des Eintrags sehen wollen. }
+function OutlineItemOf(items: TStrings; const aKind, aName: string): string;
+var
+  i: Integer;
+  parts: TStringList;
+begin
+  Result := '';
+  for i := 0 to items.Count - 1 do
+  begin
+    parts := OutlineParts(items, i);
+    try
+      if (parts <> nil) and (parts.Count >= 2) and (parts[0] = aKind) and
+         (parts[1] = aName) then Exit(items[i]);
+    finally
+      if parts <> nil then parts.Free;
+    end;
+  end;
+end;
+
+{ Das fuenfte Feld ('detail') des Eintrags zu art+name, '' wenn es ihn nicht gibt. }
+function OutlineDetailOf(items: TStrings; const aKind, aName: string): string;
+var
+  parts: TStringList;
+begin
+  Result := '';
+  parts := TStringList.Create;
+  try
+    parts.StrictDelimiter := True;
+    parts.Delimiter := '|';
+    parts.DelimitedText := OutlineItemOf(items, aKind, aName);
+    if parts.Count >= 5 then Result := parts[4];
+  finally
+    parts.Free;
+  end;
+end;
+
+{ Ein bestimmtes Feld des Eintrags zu art+name (0 = art, 3 = Bereich, 4 = detail). }
+function OutlineFieldOf(items: TStrings; const aKind, aName: string;
+  aIndex: Integer): string;
+var
+  parts: TStringList;
+begin
+  Result := '';
+  parts := TStringList.Create;
+  try
+    parts.StrictDelimiter := True;
+    parts.Delimiter := '|';
+    parts.DelimitedText := OutlineItemOf(items, aKind, aName);
+    if (aIndex >= 0) and (aIndex < parts.Count) then Result := parts[aIndex];
+  finally
+    parts.Free;
+  end;
+end;
+
 procedure TTestTextScan.TestOutlineNamesTheImportantLines;
 var
   items: TStringList;
@@ -1438,6 +1495,9 @@ begin
     + '  Classes, SysUtils, lm.other in ''lm.other.pas'';' + LineEnding
     + 'type' + LineEnding
     + '  TProbe = class(TObject)' + LineEnding
+    + '  private' + LineEnding
+    + '    FName: string;' + LineEnding
+    + '  end;' + LineEnding
     + '  TA = Integer;' + LineEnding
     + '  TPacked = packed record' + LineEnding
     + '  end;' + LineEnding
@@ -1467,6 +1527,8 @@ begin
     AssertTrue('routine', OutlineHas(items, 'routine', 'Inside'));
     AssertTrue('function', OutlineHas(items, 'routine', 'Second'));
     AssertTrue('global var', OutlineHas(items, 'global', 'GCounter'));
+    AssertTrue('the field of a class is a member, not a global',
+      OutlineHas(items, 'member', 'FName'));
     AssertTrue('the unit header names its kind',
       Pos('|unit', items[0]) > 0);
     AssertFalse('nothing cut off', trunc);
@@ -1561,6 +1623,107 @@ begin
   CheckTrue(UnitResolutionErrorMsg('Unit nicht gefunden: ObjPas'), 'german');
   CheckFalse(UnitResolutionErrorMsg('file not found: /x/y.pas'), 'another error');
   CheckFalse(UnitResolutionErrorMsg(''), 'no error');
+end;
+
+procedure TTestTextScan.TestOutlineSeesClassMembers;
+var
+  items: TStringList;
+  parts: TStringList;
+  trunc: Boolean;
+  txt, item: string;
+begin
+  txt := 'unit lmprobe2;' + LineEnding
+    + 'interface' + LineEnding
+    + 'type' + LineEnding
+    + '  TCalc = class(TObject)' + LineEnding
+    + '  private' + LineEnding
+    + '    FBase: Integer;' + LineEnding
+    + '  strict private' + LineEnding
+    + '    CGuard: Integer;' + LineEnding
+    + '  public' + LineEnding
+    + '    constructor Create(aStart: Integer);' + LineEnding
+    + '    function Add(a: Integer): Integer;' + LineEnding
+    + '    property Base: Integer read FBase;' + LineEnding
+    + '  end;' + LineEnding
+    + '  TEval = class' + LineEnding + '  public' + LineEnding + '    procedure Res(Sender: TObject; ASuccess: Boolean; ResultText: String;' + LineEnding + '      ResultDBGType: Integer);' + LineEnding + '  end;' + LineEnding + '  TBuf = class(TObject)' + LineEnding + '  var' + LineEnding
+    + '    A, B: Integer;' + LineEnding
+    + '  end;' + LineEnding
+    + 'implementation' + LineEnding
+    + 'function TCalc.Add(a: Integer): Integer;' + LineEnding
+    + 'begin' + LineEnding
+    + 'end;' + LineEnding
+    + 'end.';
+  items := TStringList.Create;
+  parts := TStringList.Create;
+  try
+    PascalOutline(txt, 0, items, trunc);
+    AssertTrue('a private field is a member', OutlineHas(items, 'member', 'FBase'));
+    item := OutlineItemOf(items, 'member', 'FBase');
+    parts.StrictDelimiter := True;
+    parts.Delimiter := '|';
+    parts.DelimitedText := item;
+    AssertEquals('the class owns its member', 'TCalc', parts[3]);
+    AssertEquals('the section says private', 'private field', parts[4]);
+    AssertEquals('strict keeps its word', 'strict private field',
+      OutlineDetailOf(items, 'member', 'CGuard'));
+    AssertEquals('a constructor is a member', 'public constructor',
+      OutlineDetailOf(items, 'member', 'Create'));
+    AssertEquals('a method is a member', 'public function',
+      OutlineDetailOf(items, 'member', 'Add'));
+    AssertEquals('a property is a member', 'public property',
+      OutlineDetailOf(items, 'member', 'Base'));
+    AssertTrue('a wrapped parameter list still gives its routine',
+      OutlineHas(items, 'member', 'Res'));
+    AssertFalse('the second line of that list is no field',
+      OutlineHas(items, 'member', 'ResultDBGType'));
+    AssertTrue('fields listed together are members', OutlineHas(items, 'member', 'A'));
+    AssertTrue('and the second name too', OutlineHas(items, 'member', 'B'));
+    AssertEquals('the other class owns its own members', 'TBuf',
+      OutlineFieldOf(items, 'member', 'A', 3));
+    AssertFalse('a class field is never a global',
+      OutlineHas(items, 'global', 'FBase'));
+    AssertTrue('the definition outside the class stays a routine',
+      OutlineHas(items, 'routine', 'TCalc.Add'));
+    AssertFalse('nothing cut off', trunc);
+  finally
+    items.Free;
+    parts.Free;
+  end;
+end;
+
+procedure TTestTextScan.TestOutlineOpensNoClassOnForwardOrMeta;
+var
+  items: TStringList;
+  trunc: Boolean;
+  txt: string;
+begin
+  txt := 'unit lmprobe3;' + LineEnding
+    + 'interface' + LineEnding
+    + 'type' + LineEnding
+    + '  TFwd = class;' + LineEnding
+    + '  TMeta = class of TObject;' + LineEnding
+    + '  TReal = class' + LineEnding
+    + '  public' + LineEnding
+    + '    procedure Go;' + LineEnding
+    + '  end;' + LineEnding
+    + 'implementation' + LineEnding
+    + 'end.';
+  items := TStringList.Create;
+  try
+    PascalOutline(txt, 0, items, trunc);
+    AssertTrue('both type names are listed', OutlineHas(items, 'type', 'TFwd'));
+    AssertTrue('the metatype too', OutlineHas(items, 'type', 'TMeta'));
+    AssertTrue('the real class too', OutlineHas(items, 'type', 'TReal'));
+    AssertTrue('only the real class carries members',
+      OutlineHas(items, 'member', 'Go'));
+    AssertEquals('and it names its owner',
+      'member|Go|8|TReal|public procedure', OutlineItemOf(items, 'member', 'Go'));
+    AssertFalse('a forward declaration owns nothing',
+      OutlineHas(items, 'member', 'TMeta'));
+    AssertFalse('nothing cut off', trunc);
+  finally
+    items.Free;
+  end;
 end;
 
 procedure TTestTextScan.TestDeclarationSearchFailedCoversBothKinds;

@@ -949,3 +949,57 @@ Begruendung' mit `{"name": "rax", "value": "0", "thread_id": 312273,
 (/tmp/lm_live21.log). Nicht gemessen: ein Programm mit zwei Faden (die
 `thread_id`-Frage ist gebaut, das Werfprogramm hat einen Faden) und das
 Zustaendigkeitsfeld `FrameDataState`, das die Antwort nicht nennt.
+
+## Gliederung mit Klassen-Memberschaft (2026-11-16)
+
+`code_outline` nennt jetzt auch die members einer Klasse: Felder, Konstanten,
+Properties und Methoden mit Sichtbarkeit (`private`, `protected`, `public`,
+`published`, `strict private/protected`) und der Klasse als Bereich. Gebaut ist
+das im Mustertext (`PascalOutline` in `src/core/lm.textscan.pas`), nicht ueber die
+CodeTools — deren Gliederungs-API haengt an `simpleparser`, die auf diesem Rechner
+weder als Quelle noch als ppu liegt, und `grep -rln "TCodeClassDeclaration = class" .`
+im ganzen Lazarus-Baum findet nichts.
+
+Mechanismus: ein Klassenstapel `owners[0..7]` mit `depth`, dazu `vis` (aktuelle
+Sichtbarkeitszeile) und `outer` (der Bereich vor der Klasse). Eine `type`-Zeile,
+deren zweites Wort `class` ist,oeffnet den Bereich — aber nur, wenn die Zeile mit
+`class` endet oder danach etwas anderes als `;` oder `of` kommt: eine
+Vorwaertserklaerung (`TFwd = class;`) und ein Metatyptyp (`= class of TObject;`)
+oeffnen nichts. Im Bereich werden `public/private/protected/published`, `strict`,
+`property`, `procedure|function|constructor|destructor`, `const` und Feldzeilen
+abgearbeitet; ein `end` ohne Einrueckung schliesst den Bereich und stellt `scope`
+wieder her. `type` faellt im Klassenblock bewusst durch, damit verschachtelte
+Typen den Klassennamen tragen.
+
+Messung an einer grossen IDE-Einheit (`ide/debugmanager.pas`, `max_items 3000`):
+`counts {"routines": 163, "members": 189, "types": 20, "uses_names": 83, "globals": 1,
+"sections": 3, "other": 1}`, `truncated false`; Sichtbarkeiten `private 83,
+public 79, protected 24, default 3`; Arten `field 26, procedure 104, function 43,
+const 9, destructor 2, property 3, constructor 2`; Beispiel `member|FEventDialog|87|
+TDebugEventLogManager|private field`. An der eigenen Einheit `src/ide/lm.dbg.pas`:
+`members 2` (`Res` in `TEvalSink`, `StateChanged` in `TDbgWatcher`).
+
+Drei Fallen, die der Weg gestellt hat (alle jetzt in den Tests):
+
+1. `TakeName` loescht mit `Delete(aCode, 1, e)` auch das Trennzeichen hinter dem
+   Namen. `A, B: Integer;` lieferte deshalb nur `A` — das Komma war nie zu sehen.
+   Eingekreist mit einer freistehenden Sonde (`/tmp/lm_tnb.pas`, TakeName mit
+   Ausdruck des Rests), nicht am grossen Ganzen. `NameListAdd` schneidet die Namen
+   jetzt selbst (`Delete(work, 1, e - 1)`) und verbraucht Kommas ausdruecklich;
+   Klammerlisten `(a, b): Typ` werden vor dem Schnitt herausgenommen.
+2. Eine uebergelaufene Parameterliste (`procedure Res(Sender: TObject; ASuccess:
+   Boolean; ResultText: String;` / `ResultDBGType: TDBGType);`) zaehlte ihr zweites
+   Blatt als `public field`. Gegenmittel: `ParenDelta` zaehlt Klammern ausserhalb
+   von Zeichenketten ueber Zeilen hinweg, und Feldzeilen gibt es nur, wenn die
+   Zeile ausserhalb einer offenen Klammer beginnt (`before = 0`). Nach dem Einbau:
+   `members 2` statt 3.
+3. Der erste Klassen-Oeffner verlangte Rest-Text nach `class` und liess deshalb
+   `TReal = class` (Zeile endet mit `class`) geschlossen — jedes members fehlte.
+
+Die Pruefungen: `Tests 72 0 0` (zwei neue Faelle fuer Memberschaft, zwei neue
+Behauptungen gegen ueberlaufene Listen; der aeltere Gliederungs-Fall brauchte eine
+abgeschlossene Klasse in seinem Werftext, sonst lasen die Folgen als memberschaft).
+Die IDE-Pruefung haelt es jetzt mit einer Werfeinheit: 'code_outline nennt die
+members einer Klasse mit Sichtbarkeit' und 'ein member nennt seine Klasse als
+Bereich' — 31 Punkte, rc 0. Fallstrick am Pruefskript selbst: `io.open` ohne
+`import io` (rc 1, `NameError: name 'io' is not defined`).

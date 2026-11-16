@@ -4,6 +4,23 @@ Die Nummern folgen dem Paket in `lazagent_mcp.lpk`. Jeder Stand ist auf diesem
 Rechner geprueft (Lazarus 4.8.0, FPC 3.2.2, Linux x86_64); Messungen und
 Beweisschritte stehen in `PROGRESS.md`, geprüfte Grenzen in `LIMITATIONS.md`.
 
+## 0.8 — 2026-11-16
+
+### Gliederung einer Quelle inkl. Klassen-Memberschaft
+- `code_outline` nennt jetzt Felder, Properties, Konstanten und Methoden einer
+  Klasse mit ihrer Sichtbarkeit (`private`, `protected`, `public`, `published`,
+  `strict private/protected`, `default`) und der Klasse als Bereich.
+- Gemessen an `ide/debugmanager.pas`: `members 189` (private 83, public 79,
+  protected 24, default 3; field 26, procedure 104, function 43, const 9,
+  destructor 2, property 3, constructor 2). An `src/ide/lm.dbg.pas`: `members 2`.
+- Zwei Fallen behoben: `TakeName` verschluckte das Trennzeichen hinter einem Namen
+  (`A, B: Integer;` ergab nur `A`), und eine ueberlaufene Parameterliste zaehlte
+  ihr zweites Blatt als Feld — `NameListAdd` schneidet jetzt selbst, `ParenDelta`
+  merkt offene Klammern ueber Zeilen.
+- Tests: 72 fpcunit-Faelle (zwei neue fuer Memberschaft, zwei neue Behauptungen
+  gegen ueberlaufene Listen), IDE-Pruefung 31 Punkte mit zwei neuen Pruefungen an
+  einer Werfeinheit mit Klasse.
+
 ## 0.7 — 2026-11-16
 
 ### Rahmen direkt nach dem Halt

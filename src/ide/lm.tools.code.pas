@@ -318,6 +318,7 @@ constructor TCodeOutlineTool.Create;
 begin
   inherited Create('code_outline',
     'Structural view of one source file: header, sections, uses names, types, '
+    + 'class members with their visibility (public, private, protected, published), '
     + 'routines and globals with line numbers. The text comes through the IDE, so '
     + 'an editor with unsaved changes is seen as it stands (origin says which). '
     + 'Pattern based, not the IDE''s parser: comments and strings are skipped and '
@@ -337,7 +338,7 @@ function TCodeOutlineTool.Body(aArgs: TJSONObject; out aErr: string): string;
 var
   fn, txt, origin: string;
   items, parts: TStringList;
-  maxn, i, cu, ct, cr, cg, cs, cnn: Integer;
+  maxn, i, cu, ct, cr, cg, cs, cnn, cmm: Integer;
   o, counts: TJSONObject;
   arr: TJSONArray;
   trunc: Boolean;
@@ -365,7 +366,7 @@ begin
     parts.Delimiter := '|';
     PascalOutline(txt, maxn, items, trunc);
     arr := TJSONArray.Create;
-    cu := 0; ct := 0; cr := 0; cg := 0; cs := 0; cnn := 0;
+    cu := 0; ct := 0; cr := 0; cg := 0; cs := 0; cnn := 0; cmm := 0;
     for i := 0 to items.Count - 1 do
     begin
       parts.DelimitedText := items[i];
@@ -378,6 +379,7 @@ begin
       if parts.Count > 4 then o.Add('detail', parts[4]);
       arr.Add(o);
       if parts[0] = 'routine' then Inc(cr)
+      else if parts[0] = 'member' then Inc(cmm)
       else if parts[0] = 'type' then Inc(ct)
       else if parts[0] = 'uses' then Inc(cnn)
       else if parts[0] = 'global' then Inc(cg)
@@ -386,6 +388,7 @@ begin
     end;
     counts := TJSONObject.Create;
     counts.Add('routines', cr);
+    counts.Add('members', cmm);
     counts.Add('types', ct);
     counts.Add('uses_names', cnn);
     counts.Add('globals', cg);
