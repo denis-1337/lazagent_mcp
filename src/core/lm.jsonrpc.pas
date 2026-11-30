@@ -1,8 +1,9 @@
-{ lazagent_mcp – lm.jsonrpc
-  JSON-Helfer + minimale Schema-Validierung für Tool-Argumente.
-  Schemen: Teilmenge von JSON-Schema (type object, properties:
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.jsonrpc
+  JSON helpers + minimal schema validation for tool arguments.
+  Schemes: subset of JSON scheme (type object, properties):
   string|integer|number|boolean|string[], required).
-  Ebene 0 (fpjson), headless testbar. }
+  Level 0 (fpjson), headless-testable.}
 unit lm.jsonrpc;
 
 {$mode objfpc}{$H+}
@@ -13,14 +14,13 @@ uses
   Classes, SysUtils, fpjson, jsonparser;
 
 type
-  { Die beiden Pfad-Typen am Ende sind die Ansage an die Freigabe-Pruefung
-    (Befund PO-07 in findings_qwen_flash_unsloth_q6): ein Argument mit einem
-    dieser Typen ist ein Pfad, und der Loop prueft **jedes** solche Argument
-    gegen die freigegebenen Wurzeln — nicht nur das erste, das nach `path`,
-    `cwd` oder `filename` heisst. `ptWritePath` verlangt einen Ordner mit
-    Schreibrechten, `ptPath` den Zugriff, den das Werkzeug selbst hat.
-    Am Ende der Aufzaehlung, weil ein neuer Wert in der Mitte die Zahl der
-    Typen in jeder Tabellenzeile verschieben wuerde. } 
+  {The two path types at the end are the announcement to the release verification
+    (Find PO-07 in findings qwen flash unsloth q6): an argument with a
+    of these guys is a path, and the loop checks **any** such argument
+    against the released roots — not just the first one after `path`,
+    "cwd" or "filename". `ptWritePath` requires a folder with
+    Writing rights, `ptPath` the access that the tool itself has.
+    The final count uses the number of types that would shift in each table row.}
   TLMParamType = (ptString, ptInteger, ptNumber, ptBoolean, ptStringArray,
     ptObject, ptPath, ptWritePath);
 
@@ -33,44 +33,44 @@ type
 
   TLMParamSpecArray = array of TLMParamSpec;
 
-{ Validiert aArgs gegen aSpec. Result=true wenn ok.
-  Sonst false + aError mit menschenlesbarer Liste (geht als Tool-Fehler
-  zurück ans Modell — pi-Muster „Fehler als Feedback"). }
+{Validates aArgs against aSpec. Result=true if ok.
+  Otherwise false + aError with human readable list (goes as tool error)
+  back to the model — pi pattern “error as feedback”}
 function ValidateToolArgs(aArgs: TJSONObject; const aSpec: TLMParamSpecArray;
   out aError: string): Boolean;
 
-{ Serialisiert Spec als OpenAI-Function-Parameter-Schema. }
+{Serializes Spec as an OpenAI function parameter scheme.}
 function ParamsToSchemaJSON(const aSpec: TLMParamSpecArray): TJSONObject;
 
-{ Wandelt \u-Escapes in rohe UTF-8-Bytes um.
-  fpjson gibt aus \uXXXX keine UTF-8-Folgen zurueck, wenn das Programm
-  ohne UTF-8-Codepage laeuft (DefaultSystemCodePage=0): es werden
-  Einzelbyte daraus, Umlaute sind kaputt. Ebenso wandelt der Parser rohes
-  UTF-8 mit der Default-Einstellung UseUTF8=true um. Deshalb alles vor dem
-  Parsen auf rohe UTF-8-Bytes bringen und mit UseUTF8=false parsen. }
+{Converts \u-Escapes into raw UTF-8 bytes.
+  fpjson returns from \uXXXX no UTF-8 sequences if the program
+  without UTF-8 code page (DefaultSystemCodePage=0):
+  Single bytes of it, umlauts are broken. Likewise, the parser changes raw
+  UTF-8 with the default setting UseUTF8=true. Therefore, everything before
+  Bring parses to crude UTF-8 bytes and parse with UseUTF8=false.}
 function JsonUnescapeUnicode(const aText: string): string;
 
-{ Ein NUL-Byte in einem JSON-Text ist nicht darstellbar: der Parser meldet
-  'string exceeds end of line', fpjson schneidet die Zeichenkette still-
-  schweigend ab. Fuer ein Modell ist beides unbrauchbar. }
+{A NUL byte in a JSON text is unrepresentable: the parser reports
+  'string exceeds end of line', fpjson cuts the string still-
+  In silence. For a model, both are useless.}
 function HasNulByte(const aText: string): Boolean;
 
-{ bequemes Parsen }
+{bequemes Parsen}
 function ParseJSONDataSafe(const aText: string; out aErr: string): TJSONData;
 
-{ Ein `null` im Text ist in fpjson eine TJSONNull-Instanz, **nicht** nil: die
-  nil-Weiche greift nicht, und ein blander Cast auf TJSONObject greift auf die
-  Felder zu, die dieses Objekt nicht hat (Zahler, Listengroesse, Namensliste) -
-  Access Violation oder ein stiller Fehlgriff im Heap. Die Frage nach dem Typ
-  entscheidet, darum ist das hier die eine Weiche fuer alle Stellen, die eine
-  fremde Antwort lesen (Provider, Modelliste, Werkzeug-Proto; Befunde PR-01,
-  AN-01 und AN-02 der statischen Analyse vom 2026-11-06). nil, ein null-Wert
-  und ein anderer Typ (String, Zahl, Array) enden gleich: nil zurueck. }
+{A zero in the text is in fpjson a TJSONNull instance, **not** nil: the
+  nil soft does not attack, and a blander cast on TJSONObject attacks the
+  Fields to which this object does not have (counter, list size, list of names) -
+  Access Violation or a silent error in the heap. The question of type
+  So this is the one point for all the places that have a
+  read foreign responses (provider, model list, tool protocol; findings PR-01,
+  AN-01 and AN-02 of the static analysis of 2026-11-06. nil, a zero value
+  and another type (string, number, array) ends the same: nil back.}
 function JSONObjectOf(aData: TJSONData): TJSONObject;
 
 implementation
 
-{ Codepoint als UTF-8-Folge an haengen. }
+{Codepoint as UTF-8 sequence.}
 procedure AppendUtf8(var dst: string; cp: LongWord);
 begin
   if cp < $80 then
@@ -110,7 +110,7 @@ var
   cp, lo: LongWord;
 begin
   Result := aText;
-  if Pos('\u', aText) = 0 then Exit; { Normalfall: nichts zu tun }
+  if Pos('\u', aText) = 0 then Exit; {Normal case: nothing to do}
   Result := '';
   i := 1;
   n := Length(aText);
@@ -118,8 +118,8 @@ begin
   begin
     if (aText[i] = '\') and (i < n) then
     begin
-      { Escaper Backslash: beide Zeichen weitergeben, sonst wird das
-        '\u...' hinter einem '\\...' falsch aufgeloeset. }
+      {Escaper Backslash: pass on both signs, otherwise the
+        'u...' behind a '\...' wrongly solved.}
       if aText[i + 1] = '\' then
       begin
         Result := Result + '\\';
@@ -143,7 +143,7 @@ begin
             end;
           end;
           if (cp >= $D800) and (cp <= $DFFF) then
-            AppendUtf8(Result, $FFFD) { einzelnes Surrogat: Ersatzzeichen }
+            AppendUtf8(Result, $FFFD) {single surrogate: replacement character}
           else
             AppendUtf8(Result, cp);
           Continue;
@@ -164,8 +164,8 @@ begin
     ptBoolean: Result := 'boolean';
     ptStringArray: Result := 'array';
     ptObject: Result := 'object';
-    { Nach aussen bleiben Pfade Zeichenketten: das Schema, das die Provider
-    sehen, darf sich durch diese Deklaration nicht veraendern. } 
+    {To the outside, paths remain strings of character: the scheme that the providers
+    This declaration must not change.}
     ptPath, ptWritePath: Result := 'string';
   else
     Result := 'string';
@@ -176,8 +176,8 @@ function HasNulByte(const aText: string): Boolean;
 var
   i: Integer;
 begin
-  { Pos(#0, aText) geht nicht: Pos arbeitet mit C-Strings und sieht in #0
-    das Ende des Musters. }
+  {Pos(#0, aText) does not work: Pos works with C strings and looks in #0
+    the end of the sample.}
   for i := 1 to Length(aText) do
     if aText[i] = #0 then Exit(True);
   Result := False;
@@ -226,20 +226,20 @@ var
     Result := False;
   end;
 
-  { Befund JR-01: das Schema verspricht dem Modell fuer die Elemente den Typ
-    `string`, geprueft wurde bisher nur die Huelle.  Die Sonde lies vor der
-    Korrektur fast alles durch die Gueltigkeitspruefung: eine Zahl und ein
-    logischer Wert, ein Leerraum-Wert, ein Objekt in der Liste und ein Feld
-    im Feld galten als zulaessig (build/probe_r324_elemente_vor.log).  Nachher
-    meldet die Pruefung die letzten drei (build/probe_r324_elemente_nach.log).
-    Die beiden Verbraucher in der Werkstatt enden ihre Liste bis heute selbst
-    (src/core/lm.tools.run.pas:285-294 und src/core/lm.term.pas:1327-1333,
-    gemessen ebenda: `/bin/echo` mit `["hi",5,true]` liefert `hi 5 true`, mit
-    `["x",null]` kommt `args[1] must be a text value`).  Zahlen und logische
-    Werte bleiben ausdruecklich erlaubt - die Verbraucher wandeln sie in Text,
-    und `TestRunArgsNumberBecomesText` in `tests/test_run.lpr` haelt genau das.
-    Ein Leerraum-Wert, ein Objekt oder ein Feld im Feld wird jetzt gemeldet,
-    ehe ein Werkzeug laeuft, und die Meldung nennt den Platz in der Liste.  }
+  {Finding JR-01: the scheme promises the model for the elements the type
+    `string`, has been tested so far only the Huelle. The probe read before the
+    Correction of almost everything by validity: a number and a
+    logical value, a void value, an object in the list and a field
+    in the field were accepted (build/probe_r324_elemente_vor.log). Afterwards
+    The test reports the last three (build/probe r324 elements after.log).
+    The two consumers in the workshop end their list even today
+    (src/core/lm.tools.run.pas:285-294 and src/core/lm.term.pas:1327-1333),
+    `/bin/echo` with `["hi",5,true]` delivers `hi 5 true` with
+    "["x",null]" comes "args[1] must be a text value". Numbers and logical
+    Values remain expressly allowed - consumers convert them into text,
+    and `TestRunArgsNumberBecomesText` in `tests/test run.lpr` holds exactly that.
+    A blank space value, object or field in the field is now reported,
+    before a tool is running, and the message indicates the place in the list.}
   procedure CheckStringItems(aArr: TJSONArray);
   var
     k: Integer;
@@ -282,9 +282,9 @@ begin
           else if Frac(v.AsFloat) <> 0 then
             Need('must be an integer, got fraction')
           else if (v.AsFloat < -2147483648.0) or (v.AsFloat > 2147483647.0) then
-            { fpjson wandelt eine Zahl außerhalb von Int32 stillschweigend in
-              einen falschen Wert um (AsInteger ueberläuft). Ein Werkzeug wie
-              timeoutSec bekäme damit einen negativen Wert. }
+            {fpjson tacitly converts a number outside of Int32 into
+              a wrong value (AsInteger runs over). A tool like
+              timeoutSec would thus get a negative value.}
             Need('must be an integer in the range -2147483648..2147483647');
         ptNumber:
           if v.JSONType <> jtNumber then Need('must be a number');

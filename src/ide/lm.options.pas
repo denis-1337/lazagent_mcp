@@ -1,11 +1,12 @@
-{ lm.options – eine Seite unter Werkzeuge > Optionen > Umgebung.
+{ SPDX-License-Identifier: Apache-2.0 }
+{lm.options – a page under Tools > Options > Environment.
 
-  Felder: Server ein, Auto-Start, Port, Token, Read-only, ferne Absender
-  erlauben; dazu Status, Start/Stop und der letzte Inhalt des Protokolls.
+  Fields: Server on, Auto-Start, Port, Token, Read-only, remote sender
+  status, start/stop and the last content of the protocol.
 
-  Die Seite liest und schreibt die eigne Einstellungsdatei (lm.config), nicht
-  die IDE-Optionen: die IDE kennt unsere Felder nicht, und ein zweiter Ort fuer
-  dieselbe Einstellung waer eine Falle. }
+  The page reads and writes its own settings file (lm.config), not
+  the IDE options: the IDE does not know our fields, and a second place for
+  The same attitude would be a trap.}
 
 unit lm.options;
 
@@ -19,8 +20,8 @@ uses
   lm.config;
 
 const
-  { Die Nummer der Seite in der Gruppe "Umgebung". Frei gewaehlt; lazagent
-    benutzt 2026 ff., diese Nummer liegt bewusst daneben. }
+  {The number of the page in the Environment group. freely chosen; Lazagent
+    uses 2026 ff., this number is deliberately wrong.}
   LAZAGENT_MCP_OPTIONS_ID = 2140;
 
 type
@@ -68,7 +69,7 @@ uses
   Math, fpjson, jsonparser, lazutf8,
   lm.log, lm.controller;
 
-{ ---------------- Aufbau ---------------- }
+{---------------- Structure ----------------}
 
 constructor TLMOptionsFrame.Create(AOwner: TComponent);
 begin
@@ -104,16 +105,16 @@ var
 begin
   y := 10;
   FEnabled := NewCheck('lmcpEnabled',
-    'MCP-Server im IDE-Prozess laufen lassen', y);
+    'Run the MCP server inside the IDE process', y);
   Inc(y, 24);
   FAutoStart := NewCheck('lmcpAutoStart',
-    'beim Start der IDE anlaufen', y);
+    'start automatically with the IDE', y);
   Inc(y, 24);
   FReadOnly := NewCheck('lmcpReadOnly',
-    'Read-only: kein Werkzeug darf schreiben (Editor, Dateien, Optionen)', y);
+    'Read-only: no tool may write (editor, files, options)', y);
   Inc(y, 30);
 
-  NewLbl('Port (nur 127.0.0.1 wird bedient, andere Absender bekommen 403)', y);
+  NewLbl('Port (only 127.0.0.1 is served; other senders get 403)', y);
   Inc(y, 18);
   FPort := TEdit.Create(Self);
   FPort.Parent := Self;
@@ -124,7 +125,7 @@ begin
   FPort.Text := IntToStr(MCP_DEFAULT_PORT);
   Inc(y, 32);
 
-  NewLbl('Token (leer = keine Prüfung; sonst "Authorization: Bearer <token>")', y);
+  NewLbl('Token (empty = no check; otherwise "Authorization: Bearer <token>")', y);
   Inc(y, 18);
   FToken := TEdit.Create(Self);
   FToken.Parent := Self;
@@ -138,17 +139,17 @@ begin
   FGenToken.Left := 444;
   FGenToken.Top := y - 1;
   FGenToken.Width := 120;
-  FGenToken.Caption := 'neues Token';
+  FGenToken.Caption := 'new token';
   FGenToken.OnClick := @OnGenToken;
   Inc(y, 32);
 
   FNonLoopback := NewCheck('lmcpNonLoopback',
-    'Achtung: auch Absender ausserhalb von 127.0.0.1 zulassen ' +
-    '(der Server bindet nicht an 127.0.0.1; ohne Token ist das offen)', y);
+    'Warning: also allow senders outside 127.0.0.1 ' +
+    '(the server does not bind to 127.0.0.1; without a token this is open)', y);
   Inc(y, 30);
 
-  NewLbl('Log-Stufe (server.log neben den Einstellungen; debug zeigt auch, was '
-    + 'die IDE mit ihren Code-Puffern macht)', y);
+  NewLbl('Log level (server.log next to the settings; debug also shows what '
+    + 'the IDE does with its code buffers)', y);
   Inc(y, 18);
   FLogLevel := TComboBox.Create(Self);
   FLogLevel.Parent := Self;
@@ -169,7 +170,7 @@ begin
   FStartBtn.Left := 12;
   FStartBtn.Top := y;
   FStartBtn.Width := 140;
-  FStartBtn.Caption := 'Server starten';
+  FStartBtn.Caption := 'Start server';
   FStartBtn.OnClick := @OnStart;
   FStopBtn := TButton.Create(Self);
   FStopBtn.Parent := Self;
@@ -177,7 +178,7 @@ begin
   FStopBtn.Left := 160;
   FStopBtn.Top := y;
   FStopBtn.Width := 140;
-  FStopBtn.Caption := 'Server stoppen';
+  FStopBtn.Caption := 'Stop server';
   FStopBtn.OnClick := @OnStop;
   FRefreshLog := TButton.Create(Self);
   FRefreshLog.Parent := Self;
@@ -185,12 +186,12 @@ begin
   FRefreshLog.Left := 308;
   FRefreshLog.Top := y;
   FRefreshLog.Width := 140;
-  FRefreshLog.Caption := 'Protokoll holen';
+  FRefreshLog.Caption := 'Fetch log';
   FRefreshLog.OnClick := @OnRefreshLog;
   Inc(y, 30);
 
-  FNotice := NewLbl('Nach OK wirkt die Einstellung: ein geaenderter Port ' +
-    'startet den Server neu.', y);
+  FNotice := NewLbl('After OK the setting takes effect: a changed port ' +
+    'restarts the server.', y);
   Inc(y, 22);
 
   p := 120;
@@ -204,7 +205,7 @@ begin
   FLog.Anchors := [akLeft, akTop, akRight, akBottom];
   FLog.ReadOnly := True;
   FLog.ScrollBars := ssVertical;
-  FLog.Lines.Text := '(noch kein Protokoll)';
+  FLog.Lines.Text := '(no log yet)';
 end;
 
 function TLMOptionsFrame.RandomToken: string;
@@ -219,7 +220,7 @@ begin
     Result += ALPHA[1 + Random(Length(ALPHA))];
 end;
 
-{ ---------------- die Pflichtstuecke des IDE-Dialogs ---------------- }
+{------------------------------------------------------------------}
 
 function TLMOptionsFrame.GetTitle: String;
 begin
@@ -228,13 +229,13 @@ end;
 
 procedure TLMOptionsFrame.Setup(ADialog: TAbstractOptionsEditorDialog);
 begin
-  { Der Dialog braucht nichts von uns; die Seite arbeitet mit der eignen Datei. }
+  {Dialogue needs nothing from us; The page works with its own file.}
 end;
 
 class function TLMOptionsFrame.SupportedOptionsClass: TAbstractIDEOptionsClass;
 begin
-  { TEnvironmentOptions liegt in einer IDE-internen Unit; ueber die
-    registrierte Gruppe holen (Muster wie bei lazagent). }
+  {TEnvironmentOptions is located in an IDE-internal unit;
+    Get a registered group (pattern as with lazagent).}
   Result := IDEEditorGroups.GetByIndex(GroupEnvironment)^.GroupClass;
 end;
 
@@ -244,7 +245,7 @@ var
 begin
   c := MCPController;
   if c = nil then
-    FStatus.Caption := 'Status: der Server-Laufapparat ist nicht aufgebaut'
+    FStatus.Caption := 'Status: the server runtime is not built'
   else
     FStatus.Caption := 'Status: ' + c.StatusText;
 end;
@@ -255,14 +256,14 @@ var
   i: Integer;
 begin
   if not Cfg.Load(e) then
-    FNotice.Caption := 'Die Einstellungsdatei konnte nicht gelesen werden (' +
-      e + '); die Defaulte gelten.';
+    FNotice.Caption := 'The settings file could not be read (' +
+      e + '); the defaults apply.';
   FEnabled.Checked := Cfg.Enabled;
   FAutoStart.Checked := Cfg.AutoStart;
   FReadOnly.Checked := Cfg.ReadOnly;
   FNonLoopback.Checked := Cfg.AllowNonLoopback;
   i := FLogLevel.Items.IndexOf(LowerCase(Cfg.LogLevel));
-  if i < 0 then i := 1;   { 'info' — derselbe Default wie TLMConfig.Normalize }
+  if i < 0 then i := 1;   {'info' — same default as TLMConfig.Normalize}
   FLogLevel.ItemIndex := i;
   FPort.Text := IntToStr(EnsureRange(Cfg.Port, MCP_MIN_PORT, MCP_MAX_PORT));
   FToken.Text := Cfg.Token;
@@ -281,15 +282,15 @@ var
   portok: Boolean;
   i: Integer;
 begin
-  { Das Port-Feld ist ein freies Feld, kein Zahlenfeld: die Einheit Spins ist
-    nicht Teil der IDE-Basis, und ein eigenes Feld haette eine weitere
-    Paket-Abhaengigkeit im IDE-Bau bedeutet. }
+  {The port field is a free field, not a number field: the unit spins is
+    not part of the IDE base, and a separate field would have another
+    package dependency in the IDE build.}
   n := StrToInt64Def(Trim(FPort.Text), -1);
   portok := (n >= MCP_MIN_PORT) and (n <= MCP_MAX_PORT);
   if not portok then
-    FNotice.Caption := 'Das Port ist keine Zahl im Bereich ' +
+    FNotice.Caption := 'The port is not a number in the range ' +
       IntToStr(MCP_MIN_PORT) + '-' + IntToStr(MCP_MAX_PORT) +
-      '; das alte Port ' + IntToStr(Cfg.Port) + ' bleibt.';
+      '; the old port ' + IntToStr(Cfg.Port) + ' remains.';
 
   pe := FEnabled.Checked;
   pp := FAutoStart.Checked;
@@ -304,25 +305,25 @@ begin
   c := MCPController;
   if c = nil then
   begin
-    { Kein Apparat: nur speichern, damit der naechste IDE-Start die Werte hat. }
+    {No device: just save so that the next IDE start has the values.}
     if not Cfg.Save(e) then
-      FNotice.Caption := 'Die Einstellungen konnten nicht geschrieben werden: ' + e;
+      FNotice.Caption := 'The settings could not be written: ' + e;
     Exit;
   end;
   c.ApplyConfig(FOldEnabled, FOldPort, e);
   if e <> '' then
     FNotice.Caption := e
   else if portok then
-    FNotice.Caption := 'Gespeichert: ' + Cfg.ConfigFileName;
+    FNotice.Caption := 'Saved: ' + Cfg.ConfigFileName;
   RefreshStatus;
 end;
 
-{ ---------------- die Knöpfe ---------------- }
+{--------------------------------------------------}
 
 procedure TLMOptionsFrame.OnGenToken(Sender: TObject);
 begin
   FToken.Text := RandomToken;
-  FNotice.Caption := 'Das neue Token gilt erst nach OK - vorher kopieren.';
+  FNotice.Caption := 'The new token takes effect only after OK - copy it first.';
 end;
 
 procedure TLMOptionsFrame.OnStart(Sender: TObject);
@@ -333,13 +334,13 @@ begin
   c := MCPController;
   if c = nil then
   begin
-    FNotice.Caption := 'Der Server-Laufapparat ist nicht aufgebaut.';
+    FNotice.Caption := 'The server runtime is not built.';
     Exit;
   end;
   if c.StartServer(e) then
-    FNotice.Caption := 'Der Server lauscht.'
+    FNotice.Caption := 'The server is listening.'
   else
-    FNotice.Caption := 'Start fehlgeschlagen: ' + e;
+    FNotice.Caption := 'Start failed: ' + e;
   RefreshStatus;
 end;
 
@@ -350,21 +351,21 @@ begin
   c := MCPController;
   if c = nil then
   begin
-    FNotice.Caption := 'Der Server-Laufapparat ist nicht aufgebaut.';
+    FNotice.Caption := 'The server runtime is not built.';
     Exit;
   end;
   c.StopServer;
-  FNotice.Caption := 'Der Server steht.';
+  FNotice.Caption := 'The server is stopped.';
   RefreshStatus;
 end;
 
 procedure TLMOptionsFrame.OnRefreshLog(Sender: TObject);
 begin
   FLog.Lines.Text := LogBufferAsString;
-  { Die Zahl im Merkblatt ist der Nachweis fuer den Klick: ohne sie ist nicht
-    zu unterscheiden zwischen "Knopf wirkt nicht" und "Puffer ist duenn". }
+  {The number in the leaflet is the proof of the click: without it is not
+    distinguish between "button does not work" and "buffer is thin".}
   FNotice.Caption := Format(
-    'Protokoll: %d Zeilen aus dem Speicher, %d fehlgeschlagene Schreibversuche, Datei: %s',
+    'Log: %d lines from memory, %d failed write attempts, file: %s',
     [LogBufferLineCount, LogIOErrorCount, LogFileForTesting]);
 end;
 

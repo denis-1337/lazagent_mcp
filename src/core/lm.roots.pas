@@ -1,21 +1,22 @@
-{ lazagent_mcp – lm.roots
-  Freigaben fuer Dateien: eine Wurzel ist ein Paar aus Pfad und Zugriff
-  (lesend oder lesend-schreibend) und weis, woher sie kommt (Config,
-  Lese-Liste, Projekt, Sitzung). Die Menge ist ein stabiles Objekt, das in
-  sich gefuellt wird: die Datei-Werkzeuge halten den Zeiger darauf, damit
-  eine geaenderte Freigabe sofort gilt und nicht eine Kopie weiterlebt.
-  Normierung beim Hinzufuegen: ExpandFileName, kein Abschluss-Trenner,
-  Duplikate weg, nur vorhandene Ordner, und ein Unterordner einer
-  bestehenden Wurzel mit demselben Zugriff bringt nichts. Symlink-Aufloesung
-  ist NICHT Aufgabe dieses Units: sie bleibt die eine Stelle CanonicalizePath
-  in lm.policy, damit gelten auch neue Wurzeln wie bisher. Liegt eine Wurzel
-  in einer anderen, entscheidet der laengste Treffer - der spezifischere
-  Ordner gewinnt, sonst waere ein vendor-Ordner im Projekt ueber den
-  Projektordner trotzdem schreibbar.
-  Das Lesen einer Lazarus-Projektdatei (`.lpi`, `.lps`) ist seit Runde 246 in
-  lm.projectsession, lm.projectpaths und lm.projectscan stehen: die Wurzel-
-  menge bleibt hier, das Lesen ist ein anderer Auftrag.
-  Ebene 0, headless testbar. }
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.roots
+  Shares for files: a root is a pair of path and access
+  (reading or writing) and know where it comes from (config),
+  Reading list, project, session. The set is a stable object that
+  is filled: the file tools hold the pointer on it, so that
+  a modified release applies immediately and not a copy lives on.
+  normalization when added: ExpandFileName, no terminating disconnector,
+  Duplicates away, only existing folders, and a subfolder of a
+  Existing root with the same access does not help. Symlink solution
+  is NOT the task of this unit: it remains the one position CanonicalizePath
+  in lm.policy, so new roots apply as before. There is a root
+  in another, decides the longest hit - the more specific
+  folder wins, otherwise a vendor folder would be in the project over the
+  Project folders can still be written.
+  Reading a Lazarus project file (`.lpi`, `.lps`) has been available since round 246.
+  lm.projectsession, lm.projectpaths and lm.projectscan are:
+  quantity remains here, the reading is another order.
+  Level 0, headless-testable.}
 unit lm.roots;
 
 {$mode objfpc}{$H+}
@@ -26,18 +27,18 @@ uses
   SysUtils, Classes;
 
 type
-  { Zugriff, den eine Wurzel zulaesst. Der schwachere steht bewusst vorne:
-    so trifft ein Vergleich auf den schwacheren Zugriff. }
+  {Access that a root allows. The weaker is consciously in front:
+    A comparison is made with the weaker access.}
   TLMRootAccess = (raReadOnly, raReadWrite);
-  { Herkunft einer Freigabe; die Meldung muss sie nennen koennen.
-    rsProject ist der Ordner des offenen Projekts, rsProjectPaths sind die
-    im Projekt eingetragenen Suchpfade - zwei Gruppen, weil der Projektordner
-    schreibbar sein darf, die Suchpfade aber standardmaessig nur lesbar sind. }
+  {the origin of a release; it must be possible to name the message.
+    rsProject is the folder of the open project, rsProjectPaths are the
+    Search paths entered in the project - two groups, because the project folder
+    Writable, but the search paths are only readable by default.}
   TLMRootSource = (rsConfig, rsConfigRead, rsProject, rsProjectPaths, rsSession);
 
   PTLMRoot = ^TLMRoot;
   TLMRoot = record
-    Path: string;            { normalisiert, ohne Abschluss-Trenner }
+    Path: string;            {normalized, without graduation separator}
     Access: TLMRootAccess;
     Source: TLMRootSource;
   end;
@@ -51,32 +52,32 @@ const
 function RootSourceName(aSource: TLMRootSource): string;
 function RootAccessName(aAccess: TLMRootAccess): string;
 
-{ Pfad fuer die Wurzelsammlung fertig machen: erweitert, ohne Abschluss-
-  trenner. Symlinks bleiben, wie sie sind (das macht lm.policy). }
+{Path for finishing the root collection: extended, without conclusion-
+  separator. Symlinks remain as they are (which makes lm.policy).}
 function NormalizeRootPath(const aPath: string): string;
 
-{ True, wenn aPath genau die Wurzel aRoot ist oder unter ihr liegt. }
+{True, if aPath is exactly the root aRoot or lies below it.}
 function PathUnderRoot(const aPath, aRoot: string): Boolean;
 
-{ Liegt ein Ordner in einem anderen? Verglichen wird mit Trenner, damit
-  /projekt und /projekt2 nicht als dasselbe durchgehen. Der Ordner selbst gilt
-  als innerhalb. Leer auf einer Seite heisst: nein. } 
+{Is one folder in another? Compared to the disconnector,
+  /project and /project2 do not pass as the same. The folder itself applies
+  as within. Empty on one side means no.}
 function IsUnderDir(const aParent, aDir: string): Boolean;
 
-{ Schliesst ein Ordner einen anderen ein - oder ist er derselbe? Das ist der
-  scharfe Fall unter den Ordnern jenseits des Projektordners: gemessen an 865
-  echten Projektdateien nennen 11 davon 13 verschiedene Ordner ausserhalb ihres
-  Projektordners, und 17 der 24 Nennungen liegen ueber dem Projektordner
-  (Log build/probe_r227_above.log). Wer so einen Ordner teilt, teilt die
-  Nachbarschaft des Projekts mit, nicht nur eine zusaetzliche Quelle. } 
+{Does one folder include another – or is it the same? This is the
+  sharp fall under the folders beyond the project folder: measured at 865
+  Real project files call 11 of them 13 different folders outside their
+  Project folders, and 17 of the 24 mentions are above the project folder
+  (Log build/probe r227 above.log). Whoever shares such a folder shares the
+  Neighborhood of the project with, not just an additional source.}
 function PathEnclosesDir(const aCandidate, aDir: string): Boolean;
 
 type
-  { Die Freigaben. Ein Objekt lebt die ganze Sitzung; Gruppen werden darin
-    ausgetauscht, das Objekt selbst bleibt dasselbe. }
+  {The releases. An object lives the entire session; Groups are in it.
+    The object itself remains the same.}
   TLMRootSet = class
   private
-    FItems: TList;             { Zeiger auf TLMRoot-Rekorde }
+    FItems: TList;             {Pointers on TLMRoot Records}
     function GetItem(AIndex: Integer): TLMRoot;
     function IndexOfPath(const aNormPath: string): Integer;
   public
@@ -85,25 +86,25 @@ type
     function Count: Integer;
     function IsEmpty: Boolean;
     function RootAt(AIndex: Integer): TLMRoot;
-    { Fuegt eine Wurzel hinzu. False und aWhy, wenn der Pfad leer ist, es
-      den Ordner nicht gibt, er schon mit demselben Zugriff drin steht oder
-      er unter einer bestehenden Wurzel mit demselben Zugriff liegt. Steht
-      derselbe Pfad schon mit einem anderen Zugriff drin, gilt der
-      schwachere Zugriff und aWhy erklaert das. }
+    {Add a root. False and aWhy, if the path is empty, it
+      does not give the folder, it is already with the same access in it or
+      it lies under an existing root with the same access. Standing
+      the same path already with another access in it, applies the
+      weaker access and aWhy explains that.}
     function Add(const aPath: string; aAccess: TLMRootAccess;
       aSource: TLMRootSource; out aWhy: string): Boolean;
-    { Macht eine Herkunftsgruppe platt und fuellt sie neu. aNotes sammelt
-      die abgelehnten Eintraege mit Grund; das Objekt bleibt dasselbe. }
+    {Make a group of origin flat and refuel it. aNotes collects
+      the rejected entries with reason; The object remains the same.}
     procedure ReplaceSource(aSource: TLMRootSource; aAccess: TLMRootAccess;
       aPaths: TStrings; out aNotes: string);
     procedure RemoveSource(aSource: TLMRootSource);
-    { Laengster Treffer entscheidet; aQuery muss schon aufgeloest sein. }
+    {The longest hit decides; aQuery has to be solved.}
     function Match(const aQueryPath: string; out aRoot: TLMRoot): Boolean;
     function HasWritableRoot: Boolean;
-    { Pfade einer Zugriffsart, sortiert und mit '; ' verbunden - der
-      System-Prompt nennt beide Mengen getrennt. }
+    {paths of an access type, sorted and connected to ';' - the
+      System-Prompt calls both sets separate.}
     function PathsOf(aAccess: TLMRootAccess): string;
-    { 'pfad (read-only, read-list)' fuer Dialog und Panel. }
+    {'read-only, read-list' for dialogue and panel.}
     function Describe(aRoot: TLMRoot): string;
     function DescribeAll: string;
   end;
@@ -138,11 +139,11 @@ var
 begin
   if (aRoot = '') or (aPath = '') then Exit(False);
   if aPath = aRoot then Exit(True);
-  { Befund RO-01 (findings_qwen_flash_unsloth_q6, 2026-11-06): die alte Fassung
-    haengte PathDelim an die Wurzel und verglich Length(aRoot) + 1 Zeichen. Fuer
-    die Wurzel '/' wurde daraus '//' - kein Pfad begann mit '//', also lag
-    jeder Pfad ausserhalb der Wurzel '/' selbst. IncludeTrailingPathDelimiter
-    laesst '/' beim einen Trenner, verglichen wird die laengere Spur. }
+  {Findings RO-01 (findings qwen flash unsloth q6, 2026-11-06): the old version
+    appended PathDelim to the root and compared Length(aRoot) + 1 characters.
+    For the root '/', this became '//' - no path starts with '//', so every
+    path outside the root itself was rejected. IncludeTrailingPathDelimiter
+    handles '/' as a separator, so the longer path is compared.}
   r := IncludeTrailingPathDelimiter(aRoot);
   Result := Copy(aPath, 1, Length(r)) = r;
 end;
@@ -155,14 +156,14 @@ begin
   d := ExcludeTrailingPathDelimiter(aDir);
   if (p = '') or (d = '') then Exit;
   if d = p then Exit(True);
-  { Copy statt Pos: Pos mit einem ShortString-Anker ist unter FPC 3.2.2 an
-     Stellen daneben gangen, die Runde 217 hat das beim Herkunftstext erwischt. } 
+  {Copy instead of Pos: Pos with a ShortString anchor is on under FPC 3.2.2
+     Places go by, the round 217 has caught the text of origin.}
   Result := Copy(d, 1, Length(p) + 1) = IncludeTrailingPathDelimiter(p);
 end;
 
-{ IsUnderDir vergleicht den gleichen Pfad mit: derselbe Ordner schliesst sich
-  selbst ein, und ein Eintrag, der den Projektordner selbst nennt, ist der
-  denkbar groesste Fall von "darueber". } 
+{IsUnderDir compares the same path with: same folder closes
+  itself, and an entry that names the project folder itself is the
+  The biggest case of “over.”}
 function PathEnclosesDir(const aCandidate, aDir: string): Boolean;
 begin
   Result := IsUnderDir(aCandidate, aDir);
@@ -229,12 +230,12 @@ begin
   norm := NormalizeRootPath(aPath);
   if norm = '' then
   begin
-    aWhy := 'leerer Pfad';
+    aWhy := 'empty path';
     Exit;
   end;
   if not DirectoryExists(norm) then
   begin
-    aWhy := 'kein Ordner oder nicht vorhanden: ' + norm;
+    aWhy := 'not a directory or not present: ' + norm;
     Exit;
   end;
   idx := IndexOfPath(norm);
@@ -243,14 +244,14 @@ begin
     r := PTLMRoot(FItems[idx]);
     if r^.Access = aAccess then
     begin
-      aWhy := 'schon freigegeben: ' + norm + ' (' + RootAccessName(aAccess) +
+      aWhy := 'already granted: ' + norm + ' (' + RootAccessName(aAccess) +
               ', ' + RootSourceName(r^.Source) + ')';
       Exit;
     end;
-    { derselbe Ordner mit verschiedenem Zugriff: der schwachere gilt, sonst
-      dreht eine versehentliche Zeile eine Lese-Freigabe wieder frei }
-    aWhy := 'steht schon als ' + RootAccessName(r^.Access) +
-            '; es gilt der schwachere Zugriff';
+    {same folder with different access: the weaker applies, otherwise
+      an accidental line turns a read release free again}
+    aWhy := 'already present as ' + RootAccessName(r^.Access) +
+            '; the weaker access applies';
     other := PTLMRoot(FItems[idx]);
     other^.Access := raReadOnly;
     Result := True;
@@ -261,8 +262,8 @@ begin
     other := PTLMRoot(FItems[i]);
     if (other^.Access = aAccess) and PathUnderRoot(norm, other^.Path) then
     begin
-      aWhy := 'Unterordner einer bestehenden Wurzel mit demselben Zugriff (' +
-              other^.Path + '), das bringt nichts';
+      aWhy := 'subdirectory of an existing root with the same access (' +
+              other^.Path + '); this adds nothing';
       Exit;
     end;
   end;
@@ -305,11 +306,11 @@ begin
     if Trim(item) = '' then Continue;
     if Add(item, aAccess, aSource, why) then
     begin
-      { Add kann True liefern und trotzdem eine Erklarung haben: derselbe
-        Ordner steht schon mit anderem Zugriff drin, dann bleibt der
-        schwachere. Ohne Notiz ware die Entscheidung unsichtbar - zum
-        Beispiel wenn ein Sitzungsordner gleichzeitig eine Lese-Freigabe
-        der Config ist. }
+      {Add can deliver True and still have an explanation: same
+        The folder is already with other access, then remains the
+        weaker. Without a note, the decision would be invisible - to
+        Example if a session folder simultaneously has a read share
+        The config is.}
       if why = '' then Continue;
     end;
     if aNotes <> '' then aNotes := aNotes + '; ';
@@ -331,7 +332,7 @@ begin
   begin
     r := PTLMRoot(FItems[i]);
     if not PathUnderRoot(aQueryPath, r^.Path) then Continue;
-    { laengster Pfad gewinnt: der spezifischere Ordner entscheidet }
+    {The longest path wins: the more specific folder decides}
     if (best < 0) or (Length(r^.Path) > Length(GetItem(best).Path)) then
       best := i;
   end;

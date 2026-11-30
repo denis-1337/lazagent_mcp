@@ -1,321 +1,486 @@
 # Changelog — lazagent_mcp
 
-Die Nummern folgen dem Paket in `lazagent_mcp.lpk`. Jeder Stand ist auf diesem
-Rechner geprueft (Lazarus 4.8.0, FPC 3.2.2, Linux x86_64); Messungen und
-Beweisschritte stehen in `PROGRESS.md`, geprüfte Grenzen in `LIMITATIONS.md`.
+The numbers follow the package in `lazagent_mcp.lpk`. Every state is verified on
+this machine (Lazarus 4.8.0, FPC 3.2.2, Linux x86_64); measurements and proof
+steps are in `PROGRESS.md`, checked limits in `LIMITATIONS.md`.
+
+## 0.14.0 — 2026-11-30
+
+### Apache-2.0, and a build that finds the Lazarus of the machine
+
+- **License:** Apache-2.0 (full text in `LICENSE`, third-party note in
+  `NOTICE`). Every unit starts with `{ SPDX-License-Identifier: Apache-2.0 }`,
+  the `.lpk` says `<License Value="Apache-2.0 - see LICENSE and NOTICE"/>`. The
+  package's own code originates here; it only *links* FPC and Lazarus, and their
+  GPL licences carry the FPC/Lazarus linking exception, which permits a separate
+  licence for the package. The modified-LGPL text of 0.13.1 stays in the git
+  history.
+- **`lazenv.sh` is new:** one place finds the Lazarus of the machine — its
+  directory, its target triple (`fpc -iTP -iTO`) and its widgetset. The
+  widgetset comes from the IDE binary (`ldd`: `libQt6Pas` → qt6), otherwise from
+  the richest prebuilt unit tree. `compile_mcp.sh`, `run_tests.sh`,
+  `run_e2e.sh`, `install_ide.sh`, `uninstall_ide.sh` and `run_live_check.sh` all
+  use it. Before that, they assumed `/usr/share/lazarus/4.8.0` and gtk2; on a
+  Qt machine that alone broke the build (`lm.config.pas(20,49) Fatal: Can't find
+  unit LazFileUtils`).
+- **`project_create` takes `widgetset`:** the name is checked against
+  `gtk2, gtk3, qt5, qt6, qt2, cocoa, win32, win64, carbon, fpgui` (anything else
+  is refused before a single file is written) and lands in the `<MacroValues>`
+  of the build mode of the `.lpi`, so the IDE opens the project on the right
+  widgetset. `lazbuild` does not read that value — it wants `--ws=<name>`
+  (measured on lazarus 4.8: a project macro keeps `-dLCLgtk2`, `--ws=qt6`
+  reaches qt6), so the scripts pass `--ws` themselves.
+- **CI:** `.github/workflows/build.yml`, `docker/Dockerfile` and
+  `ci_in_container.sh` build on Arch, because the apt of Debian and Ubuntu ships
+  no Lazarus 4.8. Measured in the container: source check, unit compile, 94 unit
+  tests and the HTTP e2e run green; the second job additionally builds the
+  package into the IDE and runs the live IDE check headless (Xvfb, openbox,
+  wmctrl, xdotool).
+- **Tests:** 92 → 94 (the widgetset of the written `.lpi`, and the refusal of an
+  unknown name).
+
+## 0.13.1 — 2026-11-18
+
+### Blocking protection: no endless tool calls
+
+- **stdin and process pipes:** `run_program`, `process_start` and `process_send`
+  write stdin nonblocking with a 5 s deadline (`WriteInputWithDeadline` in
+  `src/core/lm.tools.run.pas`). If the pipe is full and the child does not read,
+  the process tree is stopped instead of holding the call forever. The session
+  lock is not held during the write.
+- **FIFOs and devices:** `DiskFileIsRegular` (`src/core/lm.tools.fsread.pas`)
+  checks `fpStat`/`fpS_ISREG`; `read_file`, `write_file`, `edit_file`,
+  `copy_file`, `move_file`, `search_files`, `project_create`, `open_file` and
+  `open_project` refuse non-regular files. Reading/writing a FIFO can block
+  forever.
+- **IDE main thread:** `src/ide/lm.maintread.pas` gives up after 45 s even when
+  the IDE action has already been accepted (`FFinished`/`FAbandoned`); the IDE
+  side frees the handoff object itself after the action ends. The answer honestly
+  says that the action may keep running and change the IDE, instead of "nothing
+  happened". Modal dialogs must still be answered in the IDE window.
+- **Build and status:** `build_project` takes at most `wait_ms` (default 20 s,
+  max. 55 s); `build_status` and `ModalCaptionNow` wait at most 5 s for the main
+  thread.
+- **Tests:** 92 fpcunit cases, including `TestFifoIsRefused`,
+  `TestProcessSendTimesOutOnUnreadStdin` and
+  `TestHandoffGivesUpAfterStartedDeadline`; 91 live checks with FIFO/timeout
+  sections.
+- **Version:** 0.13.1 in `src/ide/lm.controller.pas`, `install_ide.sh`,
+  `lazagent_mcp.lpk`; `run_tests.sh` checks equality.
+
+## 0.13 — 2026-11-18
+
+### Agent capabilities: files, processes and projects
+
+- **Ten new tools (files and processes):** `delete_file`, `move_file`,
+  `copy_file`, `create_directory` and `project_create` in
+  `src/core/lm.tools.fs.pas`; `delete_file`/`move_file`/`copy_file` ask about IDE
+  buffer conflicts and refuse without `force` before touching disk.
+  `create_directory` creates parent directories, refuses file paths and deletes
+  no trees.
+- **Project scaffolder:** `project_create` creates `console`, `gui` and
+  `library` projects with `.lpi`/`.lpr` (GUI additionally `.pas`/`.lfm`),
+  `dsDwarf3` and `-gl`; existing template files only with `overwrite=true`.
+- **stdin:** `run_program` has an optional `stdin` up to 65,536 bytes, sent
+  byte-for-byte to the child before `CloseInput`.
+- **Persistent processes:** `process_start`, `process_send`, `process_read`,
+  `process_stop`, `process_list` in `src/core/lm.tools.run.pas`; reader thread,
+  ring buffer (max. 60,000 characters), session lock, IDs `p1`…, stop via
+  `StopProcessTree`, max. 32 sessions; tests with a `cat` roundtrip.
+- **Tests:** 89 fpcunit cases (`TTestFileTools`, `TTestProcessSessions`,
+  `TTestProjectScaffold` builds console/GUI/library with `lazbuild`), all green.
+- **Live check:** 89 checks; new sections for file/process/scaffolder tools.
+  `run_e2e.sh` reports 17 tools in the IDE-less server.
+- **Version:** 0.13 in `src/ide/lm.controller.pas`, `install_ide.sh`,
+  `lazagent_mcp.lpk`; `run_tests.sh` checks equality.
+
+## 0.12 — 2026-11-18
+
+### All 20 open TODO items — with an IDE that debugs itself
+
+- **Registers (1):** `debugger_registers` returns `flags`/`bits` (eflags/rflags,
+  software-decoded), `size_bytes`, `raw_bytes` for integers up to 64 bits and
+  `raw_note` for SIMD/wide registers; the private
+  `TFPRegisters.FRegisterList` is not invented.
+- **Frames (2):** `TFramesPreloader` requests up to 24 frames via
+  `TThread.Queue` on `dsPause`/`dsInternalPause` without blocking the debugger;
+  the second look at `debugger_frames` is no longer the normal case.
+- **Console (3):** own `TPseudoTerminal` with `ConsoleTty` on the global and
+  project debugger properties; `lazagent_mcp.lpk` needs `LazDebuggerFp` and
+  `Idedebugger`. Live: banner, input and answer from `lmconsole`.
+- **Attach (4):** `InitDebugger([difInitForAttach])` when needed, `attach` in
+  `debugger_state` with pid/status/since; the watchdog names `failed` after two
+  seconds without a halt instead of silently claiming `accepted`.
+- **Breakpoint actions (5):** `Actions`, `LogMessage`, `LogCallStackLimit`,
+  `AutoContinueTime` and the event-log sink (`FInstalledSink` is reattached to
+  the debugger on every state change); `debug_breakpoint_log` reads
+  `LM checkpoint`. `bpaEvalExpression` remains the fpdebug dummy action.
+- **Exception breakpoints (6):** `TExcPropHelper`, `DbgExceptionBreakpoints`
+  for `raise`/`run_error`/`break_error` on global and project properties; the
+  exception dialog is answered with `answer=ok` (Break). Live: set stops, clear
+  lets the run continue.
+- **Outline (8):** the three new fpcunit tests cover forward owner, method body
+  and `default` visibility; `PascalOutline` in `src/core/lm.textscan.pas` is the
+  verified parser.
+- **Designer (9):** `ide_show_form`, `designer_list_controls`,
+  `designer_add_control`, `designer_delete_control`, `designer_select_control`,
+  `designer_set_property`, `designer_get_property`, `designer_undo`,
+  `designer_redo`; `DesignerReady` searches the current or a loaded designer,
+  `AddUndoAction` and `PersistentAdded(..., False)` avoid duplicates/GTK AV.
+  Live with `examples/live_form`.
+- **fpcunit (10):** `run_fpcunit_project` builds itself, starts with
+  `--all --format=xml --file=<xml>` and returns `built/run/passed/failed/
+  errored/ignored/output_slice`; suite/test filters checked live.
+- **Root fields (11):** `read_file`/`list_dir`/`search_files`/`find_usages`
+  carry `root` or `file`/`searched root`; `find_usages` uses the project
+  directory.
+- **Window manager (12):** `run_live_check.sh` starts `metacity` under Xvfb
+  (fallbacks openbox/xfwm4/icewm) with `WM_PID` and traps.
+- **Language (13):** tool texts/JSON fields English, README/TODO/CHANGELOG/
+  LIMITATIONS/TOOLS German.
+- **Version (14):** 0.12 in `src/ide/lm.controller.pas`, `install_ide.sh`,
+  `lazagent_mcp.lpk` and CHANGELOG; `run_tests.sh` checks equality.
+- **Example debug info (15):** `examples/live_project/lmcheck.lpi` has
+  `dsDwarf3` and `-gl`, verified by
+  `TestShippedExampleHoldsWhatTheIdeCheckNeeds`.
+- **Tool texts (16):** `locals[]`, `value_kind`, `values[]`, `asked`, `flags`,
+  `bits`, `raw_bytes`, `size_bytes`, `attach`, designer/FPCUnit tools are named
+  in `TOOLS.md` and the answer texts.
+- **Breakpoint line (18):** `BreakpointLineWarning`/`StripPascalLine` warn about
+  empty/comment/declaration lines and lines past the end of the file;
+  `breakpoint not set: <warn>` instead of silent success.
+- **`value_kind` (19):** `WatchKindName` + `DbgLocalsArray`; `rdkUnknown` means
+  `no value yet`, error means `error`.
+- **Sink per expression (20):** `TEvalSink`/`FEvalSinks`, assignment via
+  `asked`, missing answers as `asked but never answered`.
+- **Build before debug (21):** `debug_run {build_if_needed: true}` builds first
+  and answers `build before debug_run failed: ...` instead of a late error.
+- **AV protection (23):** guards in breakpoint/register paths, `DbgForceStop`
+  via `DoStopProject`, tools after project end return refusals instead of AV.
+
+### Packaging
+
+- `lazagent_mcp.lpk` listed `src/ide/lm.dbg.pas` twice; the duplicate `<Item>`
+  entry is removed (`lazbuild lazagent_mcp.lpk` rc 0) so the release manifest
+  carries no duplicate unit.
+
+### Checks
+
+- `./check_sources.sh src` rc 0.
+- `./compile_mcp.sh` rc 0 (with/without IDE units).
+- `./run_tests.sh` **Tests 79 0 0**.
+- `./run_e2e.sh` rc 0 without IDE.
+- `LM_SCRATCH_IDE=1 LM_LIVE_TIMEOUT=1200 ./run_live_check.sh` **rc 0, 80
+  checks** against the `install_ide.sh` IDE: project/build, debugger, registers
+  (flags/raw), locals (`value_kind`), expressions, breakpoint log, exception,
+  designer, fpcunit, console PT, attach and AV guard.
 
 ## 0.11 — 2026-11-16
 
-### Praxis mit einem eigenen Projekt: Auswertungen, Rahmen, Zustands texte
-- Uebungsauftrag: "kleines Programm bauen und die Funktionalitaet in der Praxis
-    testen". Ergebnis ist ein GUI-Projekt aus fuenf Dateien
-    (`/home/muckl/mcp_praxis/lmbudget`: `lmbudget.lpr`, `lmbudget.lpi`,
-    `ubudget.pas`, `umain.pas`, `umain.lfm`), gebaut ueber `build_project`
-    (0 Fehler, anfaenglich zwei `DecimalSeparator`-Warnungen, ueber `edit_file`
-    behoben), gehalten bei `ubudget.pas:57` durch einen Klick auf den Knopf
-    `Auswerten` (`xdotool` fensterbezogen), gelesen ueber `debugger_frames`,
-    `debugger_locals`, `debugger_registers`, `debugger_evaluate`,
-    `debugger_values`.
-- `debugger_evaluate` nimmt jetzt auch `expressions` (Liste). Die Ausdruecke
-    werden einzeln abgefragt und mit 1,2 s Abstand gestellt
-    (`DbgEvaluateSpread`, `TEvalSpreadThread`), weil der eingebaute Debugger nur
-    eine Auswertung auf einmal beantwortet ( LIMITATIONS Punkt 34, gemessen: vier
-    Fragen in einem Zug — drei Antworten verloren).
-- Die Antworten bei `debugger_values` tragen den Ausdruck (`asked`) und die
-    Startnummer des Programms (`run`); der Ring-puffer ist auf sechs Felder
-    umgestellt, der Text bleibt zuletzt, damit ein Text mit `|` ganz bleibt. Das
-    Merkblatt (`run`, `skipped_empty_answers`) steht oben an der Antwort und
-    nicht mehr als letzte Zeile im `values[]`-Ring — die IDE-Pruefung zahlte die
-    Merkblaetter sonst als Antworten und verlor damit drei Pruefungen.
-- Ein einzelner Zugrifffehler in `debug_breakpoint` unmittelbar nach der
-    IDE-Pruefung ist in `TODO.md` Punkt 23 aufgeschrieben; drei Nachbauten
-    brachte ihn nicht hervor.
-- `debugger_locals` nennt den Typ (`type`) und markiert Zeilen, die der Debugger
-    selbst ablehnt (`reported_by_debugger: error`); die Antwort warnt, dass
-    Werte, die das Programm noch nicht geschrieben hat, Rohe Speicherinhalte sind.
-- `debugger_state` unterscheidet ein laufendes Programm von einem Halt: der Text
-    "the program stands still …" hing bisher auch an `running`.
-- `debug_run` sagt eine unmoegliche Aktion **sofort** ab, statt sie einzureihen
-    und die Absage spaeter im Notizfeld zu verstecken (`CommandRefusal`,
-    `src/ide/lm.ideapi.pas:1740`; gemessen nach einem IDE-Neustart, als der
-    Debugger-Knopf erst nach einem Bau freigeht).
-- Neue Schutzregel im Quellen-Pruefer: Regel 6 in `check_sources.sh` meldet den
-    Vergleich eines Funktionsergebnisses mit dem leeren Text in einer Bedingung,
-    wenn die Funktion einen `out`-Parameter hat ( LIMITATIONS Punkt 35).
-- Aufgeschrieben, was in der Praxis offen bleibt: `TODO.md` Punkte 17 bis 22
-    (leere Antwortzeile bei der Serienauswertung, Haltepunkt auf Code-Zeile,
-    unbelegte Lokalwerte, Reihenfolge der Ausdrucks-Antworten, Debugger-Knopf nach
-    Neustart, fremder Klient mit toter Sitzung).
+### Practice with an own project: evaluations, frames, state texts
+- Exercise: "build a small program and test the functionality in practice".
+  Result is a GUI project of five files (`/home/muckl/mcp_praxis/lmbudget`:
+  `lmbudget.lpr`, `lmbudget.lpi`, `ubudget.pas`, `umain.pas`, `umain.lfm`),
+  built via `build_project` (0 errors, initially two `DecimalSeparator`
+  warnings, fixed via `edit_file`), stopped at `ubudget.pas:57` by clicking the
+  `Auswerten` button (`xdotool`, window-specific), read via
+  `debugger_frames`, `debugger_locals`, `debugger_registers`,
+  `debugger_evaluate`, `debugger_values`.
+- `debugger_evaluate` now also accepts `expressions` (list). Expressions are
+  asked individually with 1.2 s spacing (`DbgEvaluateSpread`, `TEvalSpreadThread`)
+  because the built-in debugger answers only one evaluation at a time
+  (LIMITATIONS item 34, measured: four questions in one go — three answers lost).
+- Answers in `debugger_values` carry the expression (`asked`) and the program's
+  start number (`run`); the ring buffer was changed to six fields, text stays
+  last so text containing `|` remains whole. The memo (`run`,
+  `skipped_empty_answers`) sits at the top of the answer and no longer as the last
+  line in the `values[]` ring — the IDE check otherwise counted the memos as
+  answers and lost three checks.
+- A single access error in `debug_breakpoint` immediately after the IDE check is
+  recorded in `TODO.md` item 23; three reproductions did not bring it out.
+- `debugger_locals` names the type (`type`) and marks lines the debugger itself
+  rejects (`reported_by_debugger: error`); the answer warns that values the
+  program has not written yet are raw memory contents.
+- `debugger_state` distinguishes a running program from a halt: the text "the
+  program stands still …" previously also applied to `running`.
+- `debug_run` immediately refuses an impossible action instead of queueing it
+  and hiding the refusal later in the note field (`CommandRefusal`,
+  `src/ide/lm.ideapi.pas:1740`; measured after an IDE restart, when the debugger
+  button only became available after a build).
+- New guard rule in the source checker: rule 6 in `check_sources.sh` reports
+  comparing a function result with the empty text in a condition when the
+  function has an `out` parameter (LIMITATIONS item 35).
+- Recorded what remains open in practice: `TODO.md` items 17 to 22 (empty answer
+  line in series evaluation, breakpoint on a code line, unverified local values,
+  order of expression answers, debugger button after restart, foreign client
+  with a dead session).
 
 ## 0.10 — 2026-11-16
 
-### Antwortschluessel und der Sockel, der nicht vererbt wird
-- `debugger_locals` antwortet unter `locals`, `debugger_values` unter `values`
-    (vorher beide unter `answers`); die Werkzeugtexte nennen die Schluessel nicht,
-    `TOOLS.md` jetzt schon.
-- `MarkListeningSocketCloseOnExec` in `src/core/lm.procutil.pas` setzt das
-    `FD_CLOEXEC`-Brill auf genau den lauschenden MCP-Descriptor (Inode aus
-    `/proc/net/tcp[6]`, Deskriptor aus `/proc/self/fd`), aufgerufen in
-    `TMCPServer.Start`. Ein unter dem Debugger gestartetes Programm haelt den
-    Hafen nicht mehr (`LIMITATIONS.md` Punkt 22 auf 'Behoben').
-- Neuer fpcunit-Fall `TTestListeningSocket.TestListeningSocketIsMarkedOnceAndCounted`
-    an einem echten fphttpserver-Sockel; dabei gefunden: `TFPHTTPServer.Active :=
-    True` wird auf dem Hauptthread nicht fertig, und der Annahme-Thread steckt nach
-    `Active := False` im `accept`, bis eine echte Verbindung ihn weckt.
-- Zahl der Werkzeuge berichtigt: es sind 64, nicht 66. Die Zahl kommt aus dem
-    IDE-Log (`lm.controller: 64 tools are registered`); ein `grep -c` auf das Wort
-    name in der tools/list-Antwort zaehlt auch Schema-Felder.
-- Neue Punkte in `LIMITATIONS.md`: 33 (ein Haltepunkt auf einer Zeile ohne Code
-    haltet nie, und die IDE sagt nichts davon).
+### Answer keys and the socket that is not inherited
+- `debugger_locals` answers under `locals`, `debugger_values` under `values`
+  (previously both under `answers`); tool texts name the keys, `TOOLS.md` now does
+  too.
+- `MarkListeningSocketCloseOnExec` in `src/core/lm.procutil.pas` sets the
+  `FD_CLOEXEC` flag on exactly the listening MCP descriptor (inode from
+  `/proc/net/tcp[6]`, descriptor from `/proc/self/fd`), called in
+  `TMCPServer.Start`. A program started under the debugger no longer holds the
+  port (`LIMITATIONS.md` item 22 on 'fixed').
+- New fpcunit case
+  `TTestListeningSocket.TestListeningSocketIsMarkedOnceAndCounted` on a real
+  fphttpserver socket; found: `TFPHTTPServer.Active := True` does not finish on
+  the main thread, and the accept thread remains stuck in `accept` after
+  `Active := False` until a real connection wakes it.
+- Tool count corrected: it is 64, not 66. The number comes from the IDE log
+  (`lm.controller: 64 tools are registered`); a `grep -c` on the word names in the
+  tools/list answer also counts schema fields.
+- New items in `LIMITATIONS.md`: 33 (a breakpoint on a line without code never
+  stops, and the IDE says nothing about it).
 
 ## 0.9 — 2026-11-16
 
-### Das Profil uebernimmt das gebaute Binaer, und die Pruefung merkt es
-- `install_ide.sh` kopiert das frisch gebaute IDE-Binary ins Profil
-  (`~/.lazarus/bin/lazarus`), sonst laeuft beim naechsten Start ein altes Stueck
-  ohne das neue Paket (`LIMITATIONS.md`, Punkt 31).
-- `run_live_check.sh` vergleicht vor jedem Lauf die Version der laufen IDE mit
-  der aus `src/ide/lm.controller.pas` und meldet die Abweichung;
-  `LM_STRICT_VERSION=1` bricht mit rc 3 ab.
-- Eigener Xvfb: ohne `DISPLAY` faehrt in `LM_SCRATCH_IDE`-Laufen ein eigener
-  Display hoch (Punkt 32), gemessen 31 Pruefpunkte mit rc 0.
-- Ein neuer fpcunit-Fall haelt das Lager und die Pruefung zusammen:
-  `TestShippedExampleHoldsWhatTheIdeCheckNeeds` prueft an `examples/live_project`
-  die Haltepunktzeile ausserhalb von Kommentaren, die Routine AddUp, den
-  Programmkopf und die members von `notinproject.pas` (73 Faelle).
+### The profile takes over the built binary, and the check notices
+- `install_ide.sh` copies the freshly built IDE binary into the profile
+  (`~/.lazarus/bin/lazarus`), otherwise the next start runs an old piece without
+  the new package (`LIMITATIONS.md`, item 31).
+- `run_live_check.sh` compares the version of the running IDE with the one from
+  `src/ide/lm.controller.pas` before every run and reports the difference;
+  `LM_STRICT_VERSION=1` aborts with rc 3.
+- Own Xvfb: without `DISPLAY`, `LM_SCRATCH_IDE` runs bring up their own display
+  (item 32), measured 31 checks with rc 0.
+- A new fpcunit case ties storage and check together:
+  `TestShippedExampleHoldsWhatTheIdeCheckNeeds` checks on
+  `examples/live_project` the breakpoint line outside comments, the routine
+  AddUp, the program header and the members of `notinproject.pas` (73 cases).
 
-### Die Pruefung nimmt ein Projekt aus dem Lager
-- `examples/live_project` (`lmcheck.lpr`, `lmcheck.lpi`, `notinproject.pas`,
-  `examples/README.md`) ist jetzt die Vorlage, die `tests/live_ide_check.py`
-  kopiert, statt das Projekt im Skript zu dichten. Dieselben Dateien lassen sich
-  von Hand in der IDE oeffnen; die Beispiele erklaeren ihre eigenen Einzelheiten
-  (DWARF-Zeile, Konsolenmerkmal, der Anlauf von 1,2 Sekunden).
-- Die Klassenpruefung von `code_outline` liegt jetzt auf `notinproject.pas`, die
-  absichtlich nicht zum Projekt gehoert.
-- Pruefungen der IDE-Pruefung: 31 Punkte, sowohl gegen eine von Hand gestartete
-  IDE als auch mit `LM_SCRATCH_IDE=1` auf eigener Ablage und eigenem Hafen
-  (gemessen rc 0, 'Hilfs-IDE antwortet nach 2s auf Hafen 4599').
-- Fallstrick beim Uebernehmen einer Vorlage: die Pruefung suchte die Haltepunkt-
-  zeile mit dem Merker `sum := a + b` und fand zuerst den Satz in der
-  Kopfbesprechung - ein Haltepunkt in einem Kommentar zundet nie, das Programm
-  lief durch (`letzter Zustand: idle`). Die Pruefung nimmt jetzt die letzte
-  Zeile mit dem Merker, und die Besprechung im Beispiel nennt den Merker nicht
-  mehr wortlich.
+### The check takes a project from storage
+- `examples/live_project` (`lmcheck.lpr`, `lmcheck.lpi`,
+  `notinproject.pas`, `examples/README.md`) is now the template that
+  `tests/live_ide_check.py` copies, instead of constructing the project in the
+  script. The same files can be opened by hand in the IDE; the examples explain
+  their own particulars (DWARF line, console feature, the 1.2 second start).
+- The class check by `code_outline` is now on `notinproject.pas`, which is
+  deliberately not part of the project.
+- Checks by the IDE check: 31 points, both against a manually started IDE and
+  with `LM_SCRATCH_IDE=1` on its own storage and port (measured rc 0, 'help IDE
+  answers on port 4599 after 2s').
+- Pitfall when taking over a template: the check looked for the breakpoint line
+  with marker `sum := a + b` and first found the sentence in the header comment
+  — a breakpoint in a comment never fires, the program ran through (`last state:
+  idle`). The check now takes the last line with the marker, and the comment in
+  the example no longer names the marker literally.
 
 ## 0.8 — 2026-11-16
 
-### Gliederung einer Quelle inkl. Klassen-Memberschaft
-- `code_outline` nennt jetzt Felder, Properties, Konstanten und Methoden einer
-  Klasse mit ihrer Sichtbarkeit (`private`, `protected`, `public`, `published`,
-  `strict private/protected`, `default`) und der Klasse als Bereich.
-- Gemessen an `ide/debugmanager.pas`: `members 189` (private 83, public 79,
+### Outline of a source including class membership
+- `code_outline` now names fields, properties, constants and methods of a class
+  with their visibility (`private`, `protected`, `public`, `published`,
+  `strict private/protected`, `default`) and the class as scope.
+- Measured on `ide/debugmanager.pas`: `members 189` (private 83, public 79,
   protected 24, default 3; field 26, procedure 104, function 43, const 9,
-  destructor 2, property 3, constructor 2). An `src/ide/lm.dbg.pas`: `members 2`.
-- Zwei Fallen behoben: `TakeName` verschluckte das Trennzeichen hinter einem Namen
-  (`A, B: Integer;` ergab nur `A`), und eine ueberlaufene Parameterliste zaehlte
-  ihr zweites Blatt als Feld — `NameListAdd` schneidet jetzt selbst, `ParenDelta`
-  merkt offene Klammern ueber Zeilen.
-- Tests: 72 fpcunit-Faelle (zwei neue fuer Memberschaft, zwei neue Behauptungen
-  gegen ueberlaufene Listen), IDE-Pruefung 31 Punkte mit zwei neuen Pruefungen an
-  einer Werfeinheit mit Klasse.
+  destructor 2, property 3, constructor 2). On `src/ide/lm.dbg.pas`: `members 2`.
+- Two traps fixed: `TakeName` swallowed the separator after a name
+  (`A, B: Integer;` yielded only `A`), and an overflowing parameter list counted
+  its second leaf as a field — `NameListAdd` now cuts itself, `ParenDelta` tracks
+  open parentheses across lines.
+- Tests: 72 fpcunit cases (two new for membership, two new assertions against
+  overflowing lists), IDE check 31 points with two new checks on a throw unit
+  with a class.
 
 ## 0.7 — 2026-11-16
 
-### Rahmen direkt nach dem Halt
-- `debugger_frames` fordert Callstack und Rahmen jetzt selbst beim Debugger an
+### Frames directly after the halt
+- `debugger_frames` now requests call stack and frames from the debugger itself
   (`TCallStackSupplier.RequestCount/RequestAtLeastCount/RequestEntries/
   RequestCurrent`, `TCallStackBase.CountLimited/LowestUnknown/HighestUnknown/
-  SetHasAtLeastCountInfo`, `PrepareRange`); vorher konnte der erste Blick leer
-  ausgehen. Gemessen: 'Rahmen nach 1 Versuch(en)' mit `AddUp` oben
-  (`LIMITATIONS.md` Punkt 21).
+  SetHasAtLeastCountInfo`, `PrepareRange`); previously the first look could come
+  back empty. Measured: 'frames after 1 attempt(s)' with `AddUp` on top
+  (`LIMITATIONS.md` item 21).
 
-### Die Pruefung stellt ihre eigene IDE her
-- `LM_SCRATCH_IDE=1 ./run_live_check.sh` startet eine IDE in einer eigenen Ablage
-  auf einem eigenen Hafen, prueft gegen sie und faehrt sie wieder herunter
-  (gemessen: rc 0, 29 Pruefungen, Hafen nach 2 s erreichbar).
-- Noetig dafuer: `LastCalledByLazarusFullPath` in der uebernommenen
-  `environmentoptions.xml` auf das gestartete Programm setzen, sonst fragt die IDE
-  nach ihrer Ablage (`LIMITATIONS.md` Punkt 29), und ein Blick auf die
-  Fenstertitel, damit eine Frage nicht bis zur Frist wartet.
-- Hafen-Belegung wird vor dem Start geprueft (Punkt 30).
+### The check brings up its own IDE
+- `LM_SCRATCH_IDE=1 ./run_live_check.sh` starts an IDE in its own storage on its
+  own port, checks against it and shuts it down again (measured: rc 0, 29 checks,
+  port reachable after 2 s).
+- Needed for this: set `LastCalledByLazarusFullPath` in the adopted
+  `environmentoptions.xml` to the started program, otherwise the IDE asks for its
+  storage (`LIMITATIONS.md` item 29), and a look at window titles so a question
+  does not wait until the deadline.
+- Port occupancy is checked before the start (item 30).
 
 ## 0.6 — 2026-11-16
 
-### Rahmen anfordern statt abwarten
-- `debugger_frames` fragt den Stapel jetzt selbst beim Debugger ab
-  (`st.PrepareRange(0, 24)`), wenn die Liste der IDE leer ist, und sagt offen,
-  dass ein zweiter Blick reicht — statt nur auf die IDE zu verweisen.
-- Die IDE-Pruefung zaehlt die Versuche und meldet sie ('Rahmen nach 1
-  Versuch(en): …'); sie wiederholt bis dreimal.
-- `LIMITATIONS.md` Punkt 21 neu gefasst, `TODO.md` Punkt 2 verkleinert.
+### Request frames instead of waiting
+- `debugger_frames` asks the stack from the debugger itself
+  (`st.PrepareRange(0, 24)`) when the IDE list is empty, and says openly that a
+  second look is enough — instead of only pointing to the IDE.
+- The IDE check counts the attempts and reports them ('frames after 1
+  attempt(s): …'); it repeats up to three times.
+- `LIMITATIONS.md` item 21 rewritten, `TODO.md` item 2 reduced.
 
 ## 0.5 — 2026-11-16
 
-Register mit Format, Programmliste aus `/proc`, und die Wahrheit ueber
-Anhaengen und Konsole.
+Registers with format, program list from `/proc`, and the truth about attaching
+and console.
 
-* `debugger_registers` versteht `format` (default, hex, binary, octal, decimal,
-  raw). Der eingebaute Debugger bietet pro Register nur sein Standardtextbild,
-  dazu liefert das Paket `other_forms` mit Hex und Binary aus der Zahl des
-  Debuggers gerechnet (`"hex $00481C20, bin 10010000001110000100000"`).
-* `debugger_processes` bleibt nicht mehr leer: wenn der Debugger keine Programme
-  nennt, liefert das Paket die Liste aus `/proc` (gemessen 300 Eintraege) und sagt
-  in der Notiz deutlich, woher sie kommt. `max_items` zaehlt mit.
-* `debug_attach` sagt jetzt offen, dass der Debugger eine UEbernahme nicht
-  meldet, und verlangt nach einer leeren Antwort eine Pruefung ueber
-  `debugger_state`/`debugger_threads`. Gemessen: im bereiten Zustand nimmt die IDE
-  den Versuch an, weiter passiert nichts — ein Programm ohne Debug-Informationen
-  wird stillschweigend ignoriert.
-* Die Konsole ist endgueltig erklaert: der eingebaute Dwarf-Debugger erzeugt kein
-  Pseudo-Terminal (`TDebuggerIntf.GetPseudoTerminal` gibt `nil`), in der ganzen
-  IDE-Quelle baut nur der GDB-/MI-Debugger eines. Die IDE-Pruefung haelt fest,
-  dass die Antwort den Grund nennt.
-* IDE-Pruefung wuchs auf 29 Punkte (Register im Hexformat, Programmliste,
-  Konsole) und laeuft in fuenf Sekunden; `LIMITATIONS.md` Punkt 18, 19 und 20 sind
-  gegen die Quellen nachgeprueft und neu gefasst.
-* Verpackungsfalle gefunden: Die IDE schreibt `lazagent_mcp.lpk` beim Einbau um,
-  die Versionszeile verschwindet dabei (der Commit mit `0.3` endete ohne
-  `<Version>`). `install_ide.sh` traegt `PKG_VERSION` nach dem Einbau wieder ein,
-  und `MCP_SERVER_VERSION` in `src/ide/lm.controller.pas` ist die Quelle fuer
-  `serverInfo.version` — gemessen `"version" : "0.5"` beim `initialize`.
+* `debugger_registers` understands `format` (default, hex, binary, octal,
+  decimal, raw). The built-in debugger offers only its standard text picture per
+  register, so the package also supplies `other_forms` with hex and binary
+  computed from the debugger's number (`"hex $00481C20, bin
+  10010000001110000100000"`).
+* `debugger_processes` no longer stays empty: when the debugger names no
+  programs, the package supplies the list from `/proc` (measured 300 entries) and
+  says clearly in the note where it comes from. `max_items` counts.
+* `debug_attach` now says openly that the debugger does not report a takeover,
+  and after an empty answer asks for a check via `debugger_state`/
+  `debugger_threads`. Measured: in the ready state the IDE accepts the attempt,
+  nothing further happens — a program without debug information is silently
+  ignored.
+* The console is finally explained: the built-in Dwarf debugger creates no
+  pseudo terminal (`TDebuggerIntf.GetPseudoTerminal` returns `nil`); in the whole
+  IDE source only the GDB/MI debugger builds one. The IDE check records that the
+  answer names the reason.
+* IDE check grew to 29 points (registers in hex format, program list, console)
+  and runs in five seconds; `LIMITATIONS.md` items 18, 19 and 20 were rechecked
+  against the sources and rewritten.
+* Packaging trap found: the IDE rewrites `lazagent_mcp.lpk` during installation,
+  and the version line disappears (the commit with `0.3` ended without
+  `<Version>`). `install_ide.sh` writes `PKG_VERSION` back after installation,
+  and `MCP_SERVER_VERSION` in `src/ide/lm.controller.pas` is the source for
+  `serverInfo.version` — measured `"version" : "0.5"` at `initialize`.
 
 ## 0.4 — 2026-11-16
 
-### Roh-Register aus dem laufenden Debugger
+### Raw registers from the running debugger
 
-* `debugger_registers` fragt nicht mehr nur die Liste, die die IDE nur fuer ihr
-  CPU-Fenster fuellt, sondern den Lieferanten des laufenden Debuggers
-  (`TRegisterSupplier.RequestData`, `m.Registers.Supplier`). Im Halt kommen echte
-  Werte: `rip`, `rsp`, `rbp` mit Zahlen.
-* Neue Angaben `thread_id` und `stack_frame`. Ohne sie fragt das Paket bis zu vier
-  Faden und den aeussersten Rahmen. Findet es nichts, nennt die Antwort den Grund:
-  Zustand, Zahl der Fragen, ob der Lieferant erreichbar ist.
-* Die IDE-Pruefung haelt fest, was sie sieht: `debugger_registers meldt echte
-  Registerwerte` und ein Punkt fuer Rahmen 1 — der beantwortet jetzt seine eigenen
-  Werte, im Unterschied zum aeussersten Rahmen. Ohne Rahmenangabe sammelt das
-  Werkzeug, was die IDE-Liste schon hat.
-* Neu in der IDE-Pruefung: sie Raeumt vor dem Oeffnen die letzte Sitzung weg
-  (`close_project` mit `discard_unsaved`) und bekommt pro Lauf einen eigenen
-  Projektordner. Sonst fragt die IDE 'Dateien auf dem Datentr(a)eger geaendert'
-  und der Bau haelt an dieser Frage — gemessen mit 603 s Stillstand. Danach:
-  26 Pruefungen in etwa vier Sekunden, rc 0. Grenzen: `LIMITATIONS.md` 27.
-* Weg und Grenzen stehen in `LIMITATIONS.md` Punkt 18.
+* `debugger_registers` no longer asks only the list the IDE fills for its CPU
+  window, but the supplier of the running debugger (`TRegisterSupplier.
+  RequestData`, `m.Registers.Supplier`). At a halt real values arrive: `rip`,
+  `rsp`, `rbp` with numbers.
+* New fields `thread_id` and `stack_frame`. Without them the package asks up to
+  four threads and the outermost frame. If it finds nothing, the answer names the
+  reason: state, number of questions, whether the supplier is reachable.
+* The IDE check records what it sees: `debugger_registers reports real register
+  values` and one point for frame 1 — it now answers its own values, unlike the
+  outermost frame. Without a frame specification the tool collects what the IDE
+  list already has.
+* New in the IDE check: it clears the last session before opening (`close_project`
+  with `discard_unsaved`) and gets its own project directory per run. Otherwise
+  the IDE asks 'files changed on disk' and the build stalls on this question —
+  measured with 603 s of standstill. After that: 26 checks in about four seconds,
+  rc 0. Limits: `LIMITATIONS.md` 27.
+* Path and limits are in `LIMITATIONS.md` item 18.
 
 ## 0.3 — 2026-11-16
 
-### Die laufende IDE ist geprueft, nicht nur gemessen
+### The running IDE is checked, not only measured
 
-* Neues `tests/live_ide_check.py` mit `run_live_check.sh`: 23 Pruefungen gegen
-  eine laufen IDE — Projekt oeffnen, bauen, Haltepunkt setzen, anhalten, Rahmen,
-  lokale Werte, Ausdruck auswerten, Wert setzen und bestaetigen, Threads,
-  Zustands-Ereignisse, weiterlaufen, `debug_stop`, `code_outline`, `ide_windows`,
-  aufrumen (Hilfsprojekt weg, kein Kindprozess). Gemessen: 'OK: die Pruefungen
-  gegen die laufende IDE sind erfuellt', fuenf Sekunden gegen eine warme IDE.
-* `open_project` und `close_project` nehmen `discard_unsaved`: nach einem
-  IDE-Start ohne Projekt haelt die IDE ein Standardprojekt ohne Datei auf der
-  Platte, und bisher war der Weg zu einem eigenen Projekt durch die Verweigerung
-  zu (Speicherdialog, den kein Agent beantworten kann). Ohne Projekt meldet
-  `project_info` jetzt eindeutig 'no project is open in this IDE'.
-* `debug_breakpoint` sagt, wenn die genannte Datei von dem offenen Projekt gar
-  nicht gebaut wird — ein Haltepunkt, der nie halten kann, war die stillste
-  Sackgasse fuer autonome Laeufe (neu: `BreakpointFileNote` in
-  `src/ide/lm.ideapi.pas`).
-* Fristen ueberall: `run_live_check.sh` mit `LM_LIVE_TIMEOUT` (900 s) und
-  `LM_LIMIT_SEC` (600 s, jede Warteluft und jede HTTP-Anfrage kappt sich auf die
-  Restzeit), curl-Aufrufe mit `-m 20` (`smoke_mcp.sh`, `lmcall`-Muster),
-  `run_e2e.sh` hoert auf seine Sonde und holt sie spaetstens nach zehn Sekunden
-  per SIGKILL (`stop_pid`). Beweise: `LM_LIMIT_SEC=3` -> rc 1 nach 4 s, toter
-  Port -> rc 2 nach 1 s.
-* Dokumentierte Fallen neu (LIMITATIONS 24-26): Elementnamen eines
-  handgeschriebenen `.lpi` (`DebugInfoType` in `<Linking><Debugging>`,
-  `CustomOptions` in `<Other>`), `stopped` direkt nach `debug_run` (erst
-  `running` sehen), und das Fenster 'Ausfuehrung beendet' nach einem Programm,
-  das von selbst endet.
+* New `tests/live_ide_check.py` with `run_live_check.sh`: 23 checks against a
+  running IDE — open project, build, set breakpoint, pause, frames, local values,
+  evaluate expression, set and confirm value, threads, state events, continue,
+  `debug_stop`, `code_outline`, `ide_windows`, clean up (help project away, no
+  child process). Measured: 'OK: the checks against the running IDE are
+  fulfilled', five seconds against a warm IDE.
+* `open_project` and `close_project` accept `discard_unsaved`: after an IDE start
+  without a project the IDE holds a standard project with no file on disk, and
+  previously the way to an own project was closed by the refusal (save dialog,
+  which no agent can answer). Without a project `project_info` now clearly reports
+  'no project is open in this IDE'.
+* `debug_breakpoint` says when the named file is not built by the open project at
+  all — a breakpoint that can never stop was the quietest dead end for autonomous
+  runs (new: `BreakpointFileNote` in `src/ide/lm.ideapi.pas`).
+* Deadlines everywhere: `run_live_check.sh` with `LM_LIVE_TIMEOUT` (900 s) and
+  `LM_LIMIT_SEC` (600 s, every wait loop and every HTTP request caps itself at
+  the remaining time), curl calls with `-m 20` (`smoke_mcp.sh`, `lmcall` pattern),
+  `run_e2e.sh` listens to its probe and fetches it after at most ten seconds with
+  SIGKILL (`stop_pid`). Proofs: `LM_LIMIT_SEC=3` -> rc 1 after 4 s, dead port ->
+  rc 2 after 1 s.
+* Newly documented traps (LIMITATIONS 24-26): element names of a handwritten
+  `.lpi` (`DebugInfoType` in `<Linking><Debugging>`, `CustomOptions` in
+  `<Other>`), `stopped` directly after `debug_run` (first see `running`), and the
+  window 'execution finished' after a program that ends by itself.
 
 ## 0.2 — 2026-11-16
 
-### Debugger ueber MCP
+### Debugger over MCP
 
-* Neue Einheit `src/ide/lm.dbg.pas`: redet mit `DebugBossManager` /
-  `TBaseDebugManager` der IDE (Ersatzzweig, wenn die IDE-internen Einheiten
-  fehlen).
-* Neue und geaenderte Werkzeuge: `debugger_state` (inklusive
-  `allowed_commands`, `execution_point_file`/`-line`, `last_action_note`),
-  `debugger_frames`, `debugger_select_frame`, `debugger_locals`,
-  `debugger_evaluate`, `debugger_values`, `debugger_set`, `debugger_threads`,
-  `debugger_registers`, `debugger_events`, `debugger_console`,
-  `debug_console_input`, `debug_breakpoint` (set/list/remove/enable/disable/
-  condition auf der **lebenden** Liste), `debug_run`, `debug_run_to_cursor`,
-  `debug_step_to_cursor`, `debug_pause`, `debug_step_over`, `debug_step_into`,
-  `debug_step_out`, `debug_stop`, `debug_detach`, `debug_attach`,
-  `debugger_processes`.
-* Der Start uebergibt die IDE-Aktion jetzt aus einem `TDeferredCmdThread`
-  (`TLMIdeApi.StartCommandDeferred`) — synchron fuhr sich die IDE fest.
-* Neue Pruefung vor dem Start: `DbgBlockingQuestion` erkennt das Debug-Info-Format,
-  das der Debugger der IDE verlangt, und nennt den Weg
-  (`project_options` → `{"debug_info_type": "dwarf3"}`). Ohne sie bricht die IDE
-  den Start still ab und legt ein Fragefenster hin (`ide/main.pp:7360`,
-  `ide/main.pp:7723`).
-* `project_options` kann Debug-Info jetzt lesen und setzen: `debug_info_type`
-  (`auto`, `stabs`, `dwarf2`, `dwarf2_set`, `dwarf3`) und `external_debug_info`.
-* Laeuft bis zur richtigen Zeile: `TLMIdeApi.EditorPlaceCaret` setzt den Caret in
-  der offenen Datei und macht sie zur angesprochenen — die IDE laeuft bis zu
-  ihrer Caret-Zeile, und ein Werkzeuganruf brachte den Caret bisher nicht hin.
+* New unit `src/ide/lm.dbg.pas`: talks to `DebugBossManager` /
+  `TBaseDebugManager` of the IDE (replacement branch when IDE-internal units are
+  missing).
+* New and changed tools: `debugger_state` (including `allowed_commands`,
+  `execution_point_file`/`-line`, `last_action_note`), `debugger_frames`,
+  `debugger_select_frame`, `debugger_locals`, `debugger_evaluate`,
+  `debugger_values`, `debugger_set`, `debugger_threads`, `debugger_registers`,
+  `debugger_events`, `debugger_console`, `debug_console_input`,
+  `debug_breakpoint` (set/list/remove/enable/disable/condition on the **live**
+  list), `debug_run`, `debug_run_to_cursor`, `debug_step_to_cursor`,
+  `debug_pause`, `debug_step_over`, `debug_step_into`, `debug_step_out`,
+  `debug_stop`, `debug_detach`, `debug_attach`, `debugger_processes`.
+* The start now hands the IDE action to a `TDeferredCmdThread`
+  (`TLMIdeApi.StartCommandDeferred`) — synchronously the IDE deadlocked.
+* New check before start: `DbgBlockingQuestion` recognizes the debug info format
+  the IDE's debugger requires and names the way (`project_options` →
+  `{"debug_info_type": "dwarf3"}`). Without it the IDE silently aborts the start
+  and leaves a question window (`ide/main.pp:7360`, `ide/main.pp:7723`).
+* `project_options` can now read and set debug info: `debug_info_type` (`auto`,
+  `stabs`, `dwarf2`, `dwarf2_set`, `dwarf3`) and `external_debug_info`.
+* Runs to the right line: `TLMIdeApi.EditorPlaceCaret` sets the caret in the open
+  file and makes it the addressed one — the IDE runs to its caret line, and a
+  tool call previously did not bring the caret there.
 
-### Gliederung einer Quelle
+### Outline of a source
 
-* `code_outline`: Kopf, Abschnitte, uses-Namen, Typen, Routinen und globale
-  Groessen einer Datei mit Zeilennummern — durch die IDE gelesen, ein
-  ungepeicherter Editor zaehlt als der Stand, auf dem gearbeitet wird.
-* Die Gliederung selbst liegt in der Kern-Einheit: `PascalOutline` in
-  `src/core/lm.textscan.pas`, damit sie ohne IDE pruefbar ist. Drei neue
-  Faelle in `tests/test_mcp.lpr` (insgesamt 70) halten Kommentare,
-  Zeichenketten, mehrzeilige uses-Klauseln, globale `var`/`const`-Bloecke und
-  die Unterscheidung von Erklaerung und Koerper fest.
-* Begrenzung ausgedrueckt, nicht versteckt: keine Memberschaft einer Klasse,
-  keine Aufloesung von Units; der Antworttext nennt das und verweist auf
-  `find_definition`.
+* `code_outline`: header, sections, uses names, types, routines and global
+  variables of a file with line numbers — read through the IDE, an unsaved editor
+  counts as the state being worked on.
+* The outline itself lives in the core unit: `PascalOutline` in
+  `src/core/lm.textscan.pas`, so it is testable without an IDE. Three new cases
+  in `tests/test_mcp.lpr` (total 70) cover comments, strings, multi-line uses
+  clauses, global `var`/`const` blocks and the distinction between declaration
+  and body.
+* Limit expressed, not hidden: no class membership, no unit resolution; the
+  answer text says this and points to `find_definition`.
 
-### Fenster der IDE
+### IDE windows
 
-* `ide_windows` zeigt, was die IDE auf dem Schirm hat, inklusive der Fragen, die
-  auf eine Antwort warten; `ide_close_window` beantwortet oder schliesst eine
-  Nummer (mit `confirm`, das Hauptfenster bleibt unangetastet). Damit ist der
-  alte Arbeitsaround "Dialog von Hand wegdruecken" agentenseitig erledigt.
+* `ide_windows` shows what the IDE has on screen, including the questions waiting
+  for an answer; `ide_close_window` answers or closes an index (with `confirm`,
+  the main window is left untouched). This completes the old workaround
+  "push the dialog away by hand" on the agent side.
 
-### Arbeiten ohne Fallstricke bei ungespeicherten Dateien
+### Working without pitfalls on unsaved files
 
-* Kein implizites Speichern mehr: die Editoren-Werkzeuge benutzen
-  `LazarusIDE.DoSaveEditorFile` statt `DoSaveAll`; geschrieben wird, wenn der
-  Aufrufer `save_file`/`save_all` sagt.
-* `save_project_as` macht ein nie gespeichertes Projekt echt, ohne Rueckfrage
-  (Einheiten auf Platte, `CodeToolBoss.LoadFile` + `ui.Source`, `WriteProject`).
-* Neue Ablehnungsmuster statt Dialogen: `VirtualProjectWorkNote` /
+* No implicit saving anymore: the editor tools use
+  `LazarusIDE.DoSaveEditorFile` instead of `DoSaveAll`; writing happens when the
+  caller says `save_file`/`save_all`.
+* `save_project_as` makes a never-saved project real, without a question (units
+  on disk, `CodeToolBoss.LoadFile` + `ui.Source`, `WriteProject`).
+* New refusal patterns instead of dialogs: `VirtualProjectWorkNote` /
   `UnsavableWorkNote` in `save_all`, `close_project`, `open_project`,
   `add_search_path`, `project_add_file`, `build_project`.
-* Mehrdeutige Tragenamen bei `find_usages`/`rename_symbol`: die Antwort nennt
-  `ambiguous_files[]` und verlangt `unit_file` mit vollem Pfad, statt zu raten.
-* Puffer-Sicht in den Platten-Werkzeugen: `read_file view="buffer"`,
+* Ambiguous carried names in `find_usages`/`rename_symbol`: the answer names
+  `ambiguous_files[]` and requires `unit_file` with a full path instead of
+  guessing.
+* Buffer view in the disk tools: `read_file view="buffer"`,
   `edit_file base=buffer|disk`, `write_file force=true`, `stale_editors[]`.
 
-### Bau und Nachweis
+### Build and proof
 
-* `check_sources.sh` (laeuft vor `compile_mcp.sh` und `run_tests.sh`) prueft
-  fuünf wiederkehrende Fehlermuster (u. a. `Exit(Result)` ohne Zuweisung,
-  `Spec[i]` ueber das Ende hinaus, Freigabe vor Benutzung).
-* `compile_mcp.sh` beweist beide Bauweisen: mit und ohne die IDE-internen
-  Einheiten (`-dLM_HAS_IDEPROJECT`).
-* Suchpfade im `.lpk` als Makros (`$(LazarusDir)/ide/packages/…`) — dasselbe
-  Paket baut auf einer anderen Installation ohne Handarbeit.
-* Tests: 67 fpcunit-Faelle, alle gruen.
+* `check_sources.sh` (runs before `compile_mcp.sh` and `run_tests.sh`) checks
+  five recurring error patterns (including `Exit(Result)` without assignment,
+  `Spec[i]` beyond the end, freeing before use).
+* `compile_mcp.sh` proves both build modes: with and without the IDE-internal
+  units (`-dLM_HAS_IDEPROJECT`).
+* Search paths in the `.lpk` as macros (`$(LazarusDir)/ide/packages/…`) — the same
+  package builds on another installation without manual work.
+* Tests: 67 fpcunit cases, all green.
 
 ## 0.1 — 2026-11-13/14
 
-* Erster Stand des Pakets: MCP-Dienst (Streamable HTTP, `POST /mcp`, Port 4571)
-  im IDE-Prozess, 44 Werkzeuge — Platte und Programme, IDE-Projekt/Editoren/Bau,
-  Debugger-Kommandos, CodeTools (Fundstellen, Hover, Umbenennen), Bauweisen,
-  Compilerschalter, IDE-Kommandos aus einer Allowlist; Optionen-Seite
-  (`Werkzeuge ▸ Einstellungen ▸ Umgebung ▸ lazagent_mcp`).
-* Kern-Einheiten aus `/home/muckl/lazarus_agent` uebernommen (`la.*` → `lm.*`).
-* Beweis der Installation in ein echtes IDE-Profil (`install_ide.sh`,
-  `uninstall_ide.sh`), Rueckweg dokumentiert.
+* First state of the package: MCP service (Streamable HTTP, `POST /mcp`, port
+  4571) in the IDE process, 44 tools — disk and programs, IDE
+  project/editors/build, debugger commands, CodeTools (references, hover,
+  rename), build modes, compiler switches, IDE commands from an allowlist; options
+  page (`Tools ▸ Options ▸ Environment ▸ lazagent_mcp`).
+* Core units taken over from `/home/muckl/lazarus_agent` (`la.*` → `lm.*`).
+* Proof of installation into a real IDE profile (`install_ide.sh`,
+  `uninstall_ide.sh`), rollback documented.

@@ -7,3 +7,12 @@ build/
 *.lps
 __pycache__/
 *.pyc
+
+# built example programs: the check builds them again on every run
+examples/live_console/lmconsole
+examples/live_exception/lmexception
+examples/live_form/lmform
+examples/live_project/lmcheck
+# editor backups of example projects
+backup/
+examples/*/backup/

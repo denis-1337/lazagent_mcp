@@ -1,7 +1,8 @@
-{ notinproject — eine Klasse mit Abschnitten, die absichtlich NICHT zum Projekt
-  gehoert (sie steht nur neben lmcheck.lpi im Ordner). Die Pruefung legt
-  `code_outline` auf diese Datei: sie muss die members mit ihrer Sichtbarkeit
-  nennen und die Klasse als Bereich tragen, ohne dass die IDE die Datei kennt.}
+{ SPDX-License-Identifier: Apache-2.0 }
+{notinproject — a class with sections that are intentionally NOT part of the project
+  (the file only sits next to lmcheck.lpi). The check runs `code_outline` on
+  this file: it must name the members with their visibility and carry the class
+  as a region even though the IDE does not know the file.}
 unit notinproject;
 
 {$mode objfpc}{$H+}

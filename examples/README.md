@@ -1,51 +1,51 @@
-# Werfstueck fuer die Pruefung und zum Selbstausprobieren
+# Test fixture for the check and for trying things yourself
 
-`live_project` ist ein winziges Konsolenprogramm (`lmcheck.lpr`) mit einem dazu
-passenden Projekt (`lmcheck.lpi`). Es hat genau eine Funktion mit lokalen
-Groessen, damit sich der Debugger zeigen laesst:
+`live_project` is a tiny console program (`lmcheck.lpr`) with a matching project
+(`lmcheck.lpi`). It has exactly one function with local values so the debugger
+can show them:
 
 ```pascal
 function AddUp(a, b: Integer; const tag: string): Integer;
 var
   sum, twice: Integer;
 begin
-  sum := a + b;              { hier steht der Haltepunkt der Pruefung }
+  sum := a + b;              { the check places its breakpoint here }
   twice := sum * 2;
   …
 ```
 
-Die Pruefung `tests/live_ide_check.py` (aufgerufen von `run_live_check.sh`)
-kopiert diesen Ordner in ein Werfverzeichnis — `/tmp/lm_live_check/lauf-<zeit>`
-oder was `LM_WORK_DIR` vorgibt — und arbeitet daran alles durch, was ein
-agentischer Lauf braucht: Projekt oeffnen, bauen, Haltepunkt setzen, anhalten,
-Rahmen und lokale Groessen ansehen, einen Ausdruck auswerten und einen Wert
-setzen, Threads und Zustandswechsel abfragen, weiterlaufen, an eine Cursorstelle
-laufen, stoppen. Ausserdem haelt sie an diesem Ordner die Gliederungspruefung:
-`code_outline` auf `lmcheck.lpr` und auf `notinproject.pas` (eine Klasse mit
-`private`/`public`-Abschnitten, die **nicht** zum Projekt gehoert).
+The check `tests/live_ide_check.py` (called by `run_live_check.sh`) copies this
+directory into a scratch directory — `/tmp/lm_live_check/run-<time>` or what
+`LM_WORK_DIR` specifies — and runs through everything an agentic run needs:
+open the project, build, set a breakpoint, pause, inspect frames and local values,
+evaluate an expression and set a value, query threads and state changes,
+continue, run to a cursor position, stop. It also runs the outline check in this
+directory: `code_outline` on `lmcheck.lpr` and on `notinproject.pas` (a class
+with `private`/`public` sections that does **not** belong to the project).
 
-Von Hand in der IDE geoffnet taugt derselbe Ordner zum Ausprobieren der
-Werkzeuge: Haltepunkt auf die Zeile mit der Summenbildung, `debug_run`, dann
+Opened by hand in the IDE, the same directory is useful for trying the tools:
+breakpoint on the line that computes the sum, `debug_run`, then
 `debugger_frames`, `debugger_locals`, `debugger_evaluate`, `debugger_set`,
 `debug_run_to_cursor`.
 
-## Warum das Projekt so geschrieben ist, wie es geschrieben ist
+## Why the project is written the way it is
 
-- `<DebugInfoType Value="dsDwarf3"/>` im Projekt: der eingebaute Dwarf-Debugger
-  der IDE liest nichts anderes, und ohne diese Zeile verweigert jedes
-  `debug_run` mit einer Begruendung (`LIMITATIONS.md`, Punkt 4).
-- Konsolenprogramm (`<ConsoleApplication Value="True"/>`): die IDE setzt dem
-  Programm nur dann eine Konsole, die man ueber `debugger_console` lesen koennte
-  — beim eingebauten Debugger passiert das allerdings gar nicht (Punkt 19).
-- Der `Sleep(1200)` am Anfang des Hauptblocks ist Absicht: ein Programm, das vor
-  dem Debugger fertig ist, nimmt die Sitzung mit, und die Pruefung sieht dann
-  nur noch `stopped`.
-- Der Parameter `hello` in den Laufparametern zeigt, dass `ParamStr(1)` aus dem
-  Projekt kommt und nicht vom Agenten gesetzt werden muss.
+- `<DebugInfoType Value="dsDwarf3"/>` in the project: the IDE's built-in Dwarf
+  debugger reads nothing else, and without this line every `debug_run` refuses
+  with an explanation (`LIMITATIONS.md`, item 4).
+- Console program (`<ConsoleApplication Value="True"/>`): the IDE only gives the
+  program a console that `debugger_console` could read when the built-in debugger
+  supports one — with the built-in debugger that does not happen at all
+  (item 19).
+- The `Sleep(1200)` at the start of the main block is intentional: a program
+  that finishes before the debugger takes the session with it, and the check
+  then sees only `stopped`.
+- The `hello` parameter in the run parameters shows that `ParamStr(1)` comes
+  from the project and does not have to be set by the agent.
 
-Ein handgeschriebenes Projekt braucht ausserdem die Elementnamen der IDE:
-`<Linking><Debugging><DebugInfoType …>` innerhalb der Compileroptionen und
-`<Other><CustomOptions …>` — andere Formen (`<Debug_Info>`, `<OtherOptions>`)
-liest die IDE stillschweigend nicht (Punkt 24). Am billigsten ist es, dieses
-Beispiel zu kopieren und anzupassen: die IDE schreibt beim Speichern ihre eigene
-Form hin, und die Pruefung sieht dann ihr eigenes Format statt einer Vermutung.
+A hand-written project also needs the IDE's element names:
+`<Linking><Debugging><DebugInfoType …>` inside the compiler options and
+`<Other><CustomOptions …>` — other forms (`<Debug_Info>`, `<OtherOptions>`) are
+silently not read by the IDE (item 24). The cheapest approach is to copy this
+example and adapt it: when saving, the IDE writes its own form, and the check
+then sees its own format instead of a guess.

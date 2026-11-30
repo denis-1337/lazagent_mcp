@@ -1,33 +1,33 @@
 #!/bin/sh
-# Stille Fehler, die der Compiler durchlaesst. Laeuft vor dem Compilieren
-# (compile_mcp.sh) und vor den Tests (run_tests.sh), denn beide haben schon
-# lebende IDEs gestoert, ohne dass ein Build davon erfuhr.
-#   1) Exit(Result) in einer Funktion, die Result nie setzt: die Antwort ist
-#      still False. Am 2026-11-14 im MCP-Server als LEORE Antwort von
-#      find_usages/hover_info aufgefallen — ohne Fehler, ohne Protokolleintrag.
-#   2) Spec[i] geschrieben ueber das Ende von SetLength(Spec, n) hinaus:
-#      schreibt in fremden Speicher. Am 2026-11-14 der Zugangspunkt fuer den
-#      Access Violation der IDE beim Paket-Entladen (lm.tools.fs.pas:194).
-#   3) Ein Objekt, das erst im try-Zweig erzeugt wird, im finally aber immer
-#      freigeholt wird: bei einem fruehen Exit ist der Zeiger unverwertet.
-#   4) Eine Variable, die im finally freigeholt wird, wird nach dem finally
-#      noch gelesen: dasselbe Access-Verwertungs-Loch, eine Zeile spaeter.
-#      Am 2026-11-14 in project_info: 'if unres.Count > 0' stand nach
-#      'unres.Free'. Die IDE antwortete 'tool project_info failed:
-#      main-thread action failed: EAccessViolation: Access violation'.
-# Aufruf: check_sources.sh [quellbaum]   (Standard: src)
+# Silent bugs the compiler lets through. Runs before compilation (compile_mcp.sh)
+# and before tests (run_tests.sh), because both have previously disturbed live
+# IDEs without any build reporting it.
+#   1) Exit(Result) in a function that never sets Result: the answer is silently
+#      False. Found on 2026-11-14 in the MCP server as an empty answer from
+#      find_usages/hover_info - no error, no protocol entry.
+#   2) Spec[i] written past the end of SetLength(Spec, n): writes into foreign
+#      memory. On 2026-11-14 this was the access point for the IDE's access
+#      violation while the package was unloaded (lm.tools.fs.pas:194).
+#   3) An object created only in the try branch but always freed in finally:
+#      on an early exit the pointer is uninitialised.
+#   4) A variable freed in finally is still read after finally: the same
+#      access-violation hole, one line later. On 2026-11-14 in project_info:
+#      'if unres.Count > 0' stood after 'unres.Free'. The IDE answered 'tool
+#      project_info failed: main-thread action failed: EAccessViolation: Access
+#      violation'.
+# Usage: check_sources.sh [source-tree]   (default: src)
 DIR="${1:-src}"
 if [ ! -d "$DIR" ]; then
-  echo "check_sources.sh: kein Quellbaum $DIR" >&2
+  echo "check_sources.sh: no source tree $DIR" >&2
   exit 2
 fi
 python3 - "$DIR" <<'PY' || exit 1
 import re, sys, pathlib
 
 def strip_comments(t):
-    # Kommentare stoeren den Vergleich nicht — die Pruefworter nennen genau die
-    # Muster, nach denen sie suchen. Neuenzeilen bleiben erhalten, damit die
-    # Zeilennummern in der Meldung stimmen.
+    # Comments do not disturb the comparison — the check words name exactly the
+    # patterns they search for. Newlines are preserved so line numbers in the
+    # message are correct.
     out, i, n = [], 0, len(t)
     while i < n:
         two = t[i:i+2]
@@ -46,8 +46,8 @@ def strip_comments(t):
     return ''.join(out)
 
 def try_finally_blocks(t):
-    # try/finally-Paare mit Zaehler: ein (.*?)-Muster nimmt das erstbeste 'end'
-    # und verpaart verschachtelte try-Blocke falsch — das meldet dann Unfug.
+    # try/finally pairs with a counter: a (.*?)-pattern takes the first 'end'
+    # and pairs nested try blocks incorrectly — that reports nonsense.
     tok = re.compile(r'\b(begin|try|finally|except|end|case|record|asm)\b')
     stack, out = [], []
     for m in tok.finditer(t):
@@ -75,22 +75,22 @@ for p in sorted(root.rglob('*.pas')):
     t = strip_comments(p.read_text(encoding='utf-8', errors='replace'))
     for m in re.finditer(r'\bExit\(\s*Result\s*\)', t):
         line = t[:m.start()].count('\n') + 1
-        bad.append('%s:%d: Exit(Result) — Result wird hier nie gesetzt, die '
-                   'Antwort ist still False' % (p, line))
+        bad.append('%s:%d: Exit(Result) - Result is never set here, so the '
+                   'answer is silently False' % (p, line))
     marks = [(m.start(), int(m.group(1))) for m in
              re.finditer(r'SetLength\(Spec,\s*(\d+)\)', t)]
     for k, (pos, n) in enumerate(marks):
         end = marks[k+1][0] if k+1 < len(marks) else len(t)
         for i in sorted({int(x) for x in re.findall(r'\bSpec\[(\d+)\]', t[pos:end])}):
             if i >= n:
-                bad.append('%s: Spec[%d] geschrieben, aber SetLength(Spec, %d)'
+                bad.append('%s: Spec[%d] written, but SetLength(Spec, %d)'
                            % (p, i, n))
-    # 3) Ein Objekt, das erst im try-Zweig erzeugt wird, im finally aber immer
-    #    freigeholt wird: wird der try-Zweig vorher verlassen, ist der Zeiger
-    #    unverwertet und .Free laeuft in einen Access Violation der IDE — nicht
-    #    in eine Fehlermeldung. (2026-11-14: rename_symbol mit einem mehrdeutigen
-    #    Namen, der Ablehnungs-Zweig verliess den try vor
-    #    ctfiles := TStringList.Create; dasselbe Muster in CTRenameSymbol mit held.)
+    # 3) An object created only in the try branch but always freed in finally:
+    #    if the try branch is left early, the pointer is uninitialised and .Free
+    #    runs into an IDE access violation - not into an error message.
+    #    (2026-11-14: rename_symbol with an ambiguous name; the rejection branch
+    #    left the try before ctfiles := TStringList.Create; the same pattern in
+    #    CTRenameSymbol with held.)
     for (try_pos, fin_pos, end_pos) in try_finally_blocks(t):
         body = t[try_pos:fin_pos]
         fin = t[fin_pos:end_pos]
@@ -102,12 +102,12 @@ for p in sorted(root.rglob('*.pas')):
             if (re.search(r'\b%s\s*:=\s*[A-Za-z_][A-Za-z_0-9]*\.Create' % re.escape(name), body)
                     and not re.search(r'\b%s\s*:=\s*[A-Za-z_][A-Za-z_0-9]*\.Create' % re.escape(name), before)):
                 line = t[:try_pos].count('\n') + 1
-                bad.append('%s:%d: %s wird erst im try erzeugt, aber im finally immer '
-                           'freigegeben — bei einem fruehen Exit ist der Zeiger '
-                           'unverwertet' % (str(p), line, name))
-    # 4) Nach dem finally noch einmal auf die Freigegebene zugreifen.
-    #    Fenster: vom Ende des finally bis zum naechsten 'end' ( lieber zu
-    #    frueh aufhoeren als etwas melden, das die naechste Funktion ist).
+                bad.append('%s:%d: %s is created only in try but always freed in '
+                           'finally - on an early exit the pointer is '
+                           'uninitialised' % (str(p), line, name))
+    # 4) Access the freed object again after finally.
+    #    Window: from the end of finally to the next 'end' (stop earlier rather
+    #    than report something that is the next function).
     toks = [m for m in re.finditer(r'\bend\b', t)]
     for (try_pos, fin_pos, end_pos) in try_finally_blocks(t):
         fin = t[fin_pos:end_pos]
@@ -124,10 +124,10 @@ for p in sorted(root.rglob('*.pas')):
             u = re.search(r'\b%s\s*[.\[(]' % re.escape(name), window)
             if u:
                 line = t[:end_pos + u.start()].count('\n') + 1
-                bad.append('%s:%d: %s wird im finally freigegeben und danach noch '
-                           'benutzt — Zugriff auf Freigegebenes' % (str(p), line, name))
-# 5) ein Objekt, das ein IDE-Aufruf freigibt, danach noch lesen.
-#    DoCloseEditorFile gibt den Editor frei; sein Name muss vorher gelesen sein.
+                bad.append('%s:%d: %s is freed in finally and used afterwards - '
+                           'access to freed memory' % (str(p), line, name))
+# 5) an object freed by an IDE call is still read afterwards.
+#    DoCloseEditorFile frees the editor; its name must be read beforehand.
 for p2 in sorted(root.rglob('*.pas')):
     t2 = strip_comments(p2.read_text(encoding='utf-8', errors='replace'))
     for m in re.finditer(r'\bDoCloseEditorFile\(\s*([A-Za-z_][A-Za-z_0-9]*)\s*[,)]', t2):
@@ -137,15 +137,16 @@ for p2 in sorted(root.rglob('*.pas')):
         u = re.search(r'\b%s\s*[\[(.]' % re.escape(var), win)
         if u:
             line = t2[:m.end() + u.start()].count('\n') + 1
-            bad.append('%s:%d: %s wird nach DoCloseEditorFile noch benutzt - die '
-                       'IDE hat es da schon freigegeben' % (p2, line, var))
-# 6) ein Funktionsergebnis in der Bedingung mit dem leeren Text vergleichen, wenn
-#    die Funktion einen out-Parameter hat. Gemessen 2026-11-16 im IDE-Binaer:
-#    "if DbgEvaluateStart(FCurrent, refused) = '' then" lief in den Absage-Zweig,
-#    obwohl der Aufruf "asked; ..." zurueckgab (Protokoll 19:00:53 gegen 19:11:55).
-#    Vier Nachbauten (Programmfunktion, Methode mit out-Parameter, Thread-Methode,
-#    eigene Unit mit Interface-Deklaration; je -O-, -O1, -O2, -OoREGVAR) zeigen es
-#    nicht, der Ausloeser ist unbekannt - die Regel bleibt als Schutz.
+            bad.append('%s:%d: %s is used after DoCloseEditorFile - the IDE '
+                       'already freed it there' % (p2, line, var))
+# 6) compare a function result in a condition with the empty string when the
+#    function has an out parameter. Measured on 2026-11-16 in the IDE binary:
+#    "if DbgEvaluateStart(FCurrent, refused) = '' then" went into the rejection
+#    branch although the call returned "asked; ..." (protocol 19:00:53 vs
+#    19:11:55). Four reconstructions (program function, method with out
+#    parameter, thread method, own unit with interface declaration; each with
+#    -O-, -O1, -O2, -OoREGVAR) do not show it; the trigger is unknown - the
+#    rule remains as protection.
 for p3 in sorted(root.rglob("*.pas")):
     t3 = p3.read_text(encoding="utf-8", errors="replace")
     names = set()
@@ -156,10 +157,10 @@ for p3 in sorted(root.rglob("*.pas")):
         for m in re.finditer(r"\b(?:if|while|until)\b[^\n]*\b" + re.escape(name)
                              + r"\s*\([^\n]*\)\s*(?:=|<>)\s*\x27\x27", t3):
             line = t3[:m.start()].count("\n") + 1
-            bad.append("%s:%d: %s hat einen out-Parameter; sein Ergebnis nicht in "
-                       "der Bedingung mit dem leeren Text vergleichen - erst in "
-                       "eine lokale Variable, dann pruefen" % (p3, line, name))
+            bad.append("%s:%d: %s has an out parameter; do not compare its "
+                       "result in the condition with the empty text - assign it "
+                       "to a local variable first, then check" % (p3, line, name))
 for b in bad:
-    print("FEHLER (stille Quelle):", b)
+    print("FAIL (silent source):", b)
 sys.exit(1 if bad else 0)
 PY

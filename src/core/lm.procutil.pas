@@ -1,9 +1,10 @@
-{ lazagent_mcp – lm.procutil
-  Den Exit-Status eines Prozesses so melden, dass ein Modell ihn nicht
-  missversteht. fcl-process: ExitCode ist 0, wenn ein Programm durch ein
-  Signal endet (Absturz, kill) – „exit=0“ liest sich fuer das Modell wie
-  Erfolg. Die Signalnummer steckt nur im Roh-Status von waitpid.
-  Ebene 0, headless testbar. }
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.procutil
+  Report the exit status of a process so that a model does not
+  Misunderstood. fcl-process: ExitCode is 0 if a program is
+  Signal ends (crash, kill) – “exit=0” reads for the model as
+  Success. The signal number is only in the raw state of waitpid.
+  Level 0, headless-testable.}
 unit lm.procutil;
 
 {$mode objfpc}{$H+}
@@ -14,174 +15,174 @@ uses
   SysUtils, Classes, process;
 
 const
-  { Kein geholter waitpid-Status: weder Exit-Zahl noch Signal. }
+  {No fetched waitpid status: neither exit number nor signal.}
   RAW_STATUS_UNKNOWN = Low(Integer);
 
-  { Die vier Bedeutungen eines geholten waitpid-Status.  `END_KIND_UNKNOWN`
-    heisst: das Ende ist nicht geholt, die Zahl an der Stelle ist keine
-    Aussage.  `END_KIND_STOPPED` und `END_KIND_CONTINUED` melden ein Kind, das
-    **nicht geendet** hat: der waitpid-Status eines gestoppten Kindes traegt im
-    unteren Byte $7F, den eines fortgesetzten $13 (die Signalnummer steht im
-    oberen Byte).  Beides faellt nicht unter "von einem Signal beendet". }
+  {The four meanings of a fetched waitpid status. `END KIND UNKNOWN'
+    This means: the end is not fetched, the number at the point is not
+    Statement. `END KIND STOPPED` and `END KIND CONTINUED` report a child who:
+    * *not ended**: the waitpid status of a stopped child wears in
+    lower byte $7F, that of a continued $13 (the signal number is in the
+    upper byte. Both do not fall under "end of a signal".}
   END_KIND_UNKNOWN = 0;
   END_KIND_EXIT = 1;
   END_KIND_SIGNAL = 2;
   END_KIND_STOPPED = 3;
   END_KIND_CONTINUED = 4;
 
-  { Die zwei unteren Bytes, an denen die beiden Nicht-Ende-Formen zu erkennen
-    sind, und der Bereich, in dem auf Linux eine Signalnummer liegt. }
+  {The two lower bytes by which the two non-end forms can be recognized
+    and the area in which a signal number is located on Linux.}
   STOP_STATUS_MARKER = $7F;
   CONTINUED_STATUS_MARKER = $13;
   LOWEST_REAL_SIGNAL = 1;
   HIGHEST_REAL_SIGNAL = 64;
 
-{ Signalnamen, die bei Programmen wirklich vorkommen (Absturz, kill). }
+{Signal names that really occur in programs (crash, kill).}
 function SignalName(aSignal: Integer): string;
 
-{ Was der geholte waitpid-Status bedeutet: einer der vier END_KIND-Werte oben.
-  Die Sonde dieser Runde (build/probe_r317_stop.log) zeigt, dass die zwei
-  Nicht-Ende-Formen von fcl-process **nicht** geliefert werden: ein mit
-  SIGSTOP gestopftes Kind (Zustand T in /proc) bleibt nach fcl-process
-  `Running=1` mit dem Platzhalter als Roh-Status.  Die Formen kommen aus dem
-  waitpid-Aufruf selbst (WUNTRACED) und damit aus jeder Stelle, die einen
-  Status direkt einsammelt. }
+{What the fetched waitpid status means: one of the four END KIND values above.
+  The probe of this round (build/probe r317 stop.log) shows that the two
+  non-end forms of fcl-process **not** can be supplied: one with
+  SIGSTOP stuffed child (state T in /proc) remains after fcl-process
+  `Running=1` with the placeholder as raw status. The forms come from the
+  Waipid call itself (WUNTRACED) and thus from every point that
+  status is collected directly.}
 function EndKindOf(aRawStatus: Integer): Integer;
 
-{ waitpid-Status (Unix): die Signalnummer, **die ein Ende gemeldet hat**; 0 bei
-  regulaerem Exit, bei einem ungeholten Status und bei den zwei Formen, die kein
-  Ende melden (gestoppt $7F, fortgesetzt $13).  Ein negativer Wert ist die
-  Signalnummer, die fcl-process nach eignem `Terminate` meldet.  Vor der Korrektur
-  lief die Maske auch durch die Nicht-Ende-Formen: der Status 127 eines
-  gestoppten Kindes wurde zur Signalnummer 127, fuer die es keinen Namen gibt
-  (`units/core.lm.procutil.md`, Befund PU-07). }
+{waitpid status (Unix): the signal number **which has reported an end**; 0 at
+  regular exit, in the case of an unclaimed status and in the two forms, which are not
+  End report (stopped $7F, continued $13). A negative value is the
+  Signal number that reports fcl-process after its own `terminate`. Before the correction
+  the mask also ran through the non-end forms: the status 127 of a
+  stopped child became signal number 127, for which there is no name
+  (`units/core.lm.procutil.md`, Finding PU-07).}
 function SignalOfStatus(aRawStatus: Integer): Integer;
 
-{ Die exit-Zeile fuer das Modell: 'exit=3' oder
-  'exit=-1 (killed by signal 11 SIGSEGV)'. }
+{The exit line for the model: 'exit=3' or
+  'exit=-1 (killed by signal 11 SIGSEGV)'.}
 function ExitLine(aExitCode, aRawStatus: Integer): string;
 
-{ Eigenes Home-Verzeichnis, '' wenn nicht feststellbar. FPC 3.2.2 hat kein
-  GetHomeDir in SysUtils; HOME (Unix) bzw. USERPROFILE (Windows) ist der
-  Weg, den auch eine Shell nimmt. }
+{Own home directory, if not detectable. FPC 3.2.2 does not have
+  GetHomeDir in SysUtils; HOME (Unix) or USERPROFILE (Windows) is the
+  A way that a shell also takes.}
 function UserHomeDir: string;
 
-{ Fuehrt ein fuehrendes '~' / '~/' in einen echten Pfad ueber. Ein Modell
-  schreibt '~/skript.sh', weil das die uebliche Notation ist; fcl-process
-  und exec kennen keine Tilde und melden 'Executable not found: "~/...'
-  ohne Hinweis. '~user' wird nicht angefasst. }
+{Lead a leading '~' / '~/' into a real path. A model
+  writes '~/script.sh' because that is the usual notation; fcl-process
+  and exec know no tilde and report 'Executable not found: '~/...'
+  without indication. 'User' is not touched.}
 function ExpandUserHome(const aPath: string): string;
 
-{ Kommando mit Pfadteil relativ zum angegebenen cwd suchen.
-  fcl-process sucht ein Programm im Ordner des Aufrufers, nicht im cwd des
-  Prozesses: './prog' mit cwd=<ordner> findet sonst nichts. Nackte Namen
-  bleiben bei der PATH-Suche - eine Shell fuehrt ein Programm aus dem
-  aktuellen Ordner auch nur mit './' aus. }
+{Search command with path part relative to the specified cwd.
+  fcl-process searches for a program in the caller's folder, not in the cwd of the
+  Process: './prog' with cwd=<folder> finds nothing else. Naked names
+  stay with the PATH search - a shell guides a program from the
+  Current folders also only with './' off.}
 function ResolveCommand(const aCmd, aCwd: string): string;
 
-{ Exit-Code und Roh-Status eines beendeten Prozesses, sicher gelesen.
-  Nicht zu holen ist der Roh-Status auf einer Plattform ohne dieses Wort,
-  wenn fcl-process wirft, und solange der Prozess noch nicht abgeholt ist.
-  In allen drei Faellen steht der eingebaute Unbekannt-Wert
-  `RAW_STATUS_UNKNOWN` von oben, **nicht** die -1: fcl-process selbst meldet
-  -1, solange das Ende nicht abgeholt ist, und das ist ein Platzhalter, keine
-  Signalnummer. Messung in Runde 313 mit build/probe_r313_rohstatus an
-  '/bin/sh -c kill -SEGV': vor dem Abholen -1, nach dem Abholen 139
-  (= 11 mit dem Core-Bit 128), der Exit-Code bleibt dabei 0. Uebernommen wie
-  eine Signalnummer wurde daraus die falsche Tatsache 'killed by signal 1'
-  (SIGHUP) fuer einen Prozess, der mit dem Segmentierungsfehler endete.
-  Wer den Unbekannt-Wert liest, kann nachfragen: eine Sitzung holt das Ende
-  beim naechsten Blick nach (src/core/lm.term.pas:555-563).  Fuer den Fall
-  ohne abgeholtes Ende gilt beides als keine Aussage: der Roh-Status auf
-  Unbekannt und der Exit-Code auf -1, nicht auf die 0 von fcl-process. }
+{Exit code and raw status of a completed process, safely read.
+  Not to fetch the raw status on a platform without this word,
+  if fcl-process throws, and as long as the process is not yet picked up.
+  In all three cases, the built-in unknown value is
+  `RAW STATUS UNKNOWN` from above, **not** the -1: fcl-process itself reports
+  -1, as long as the end is not picked up, and this is a placeholder, no
+  signal number. Measurement in round 313 with build/probe r313 raw status
+  '/bin/sh -c kill -SEGV': before picking up -1, after picking up 139
+  (=11 with the core bit 128), the exit code remains 0. Taken over as
+  a signal number became the false fact 'killed by signal 1'
+  (SIGHUP) for a process that ended with the segmentation error.
+  If you read the unknown value, you can ask: a session brings the end
+  at the closest glance (src/core/lm.term.pas:555-563). For the case
+  without picked up end, both are considered as no statement: the raw status on
+  Unknown and the exit code to -1, not to the 0 of fcl-process.}
 procedure ProcessStatus(aProc: TProcess; out aExitCode, aRawStatus: Integer);
 
 const
-  { Frist, die eine Stelle auf das abgeholte Ende eines Prozesses warten
-    darf.  Sie ist keine Verzoenerung: sie laeuft nur, solange das Ende
-    nicht zu holen ist, und endet normalerweise nach dem ersten Blick, denn
-    ein beendetes Kind ist ein verwaistes Kind, und waitpid kommt sofort
-    zurueck.  Gemessen in build/probe_r313_endabholung an 120
-    abstuerzenden Sitzungen.  Die alte Quelle (keine Frist, kein Schutz)
-    nennt **in 17 von 120 Faellen ein erdachtes SIGHUP**
-    (`exit=-1 (killed by signal 1)`) statt des Segmentierungsfehlers - aber
-    nur unter Last, vierundzwanzig Lastprozesse auf acht Kernen
-    (build/probe_r313_endabholung_vorrunde_last.log: 103 richtig, 17
-    erfunden).  Unbelastet tritt der Wettlauf nicht auf (dieselbe Quelle,
-    120 von 120 richtig, build/probe_r313_endabholung_vorrunde_unbelastet.log).
-    Mit der Frist nennen auch unter Last alle 120 ihr Ende
-    (build/probe_r313_endabholung_nachher_last.log).  In der Zwischenstufe
-    - nur der Schutz, noch keine Frist - war die Meldung eine Luecke statt
-    einer Luege: `exit=-1` ohne jedes Signal in 18 von 120 Faellen
-    (build/probe_r313_endabholung_vorher.log).  Der Wettlauf ist also eine
-    Lastfolge; die Frist nimmt ihn, nicht die Last. }
+  {Deadline waiting for a job to be picked up at the end of a process
+    may be: It is not a deterrent: it runs only as long as the end
+    not to fetch, and usually ends after the first look, because
+    a finished child is an orphaned child, and waitpid arrives immediately
+    back. Measured in build/probe r313 end pickup at 120
+    abstaining meetings. The old source (no deadline, no protection)
+    Names **in 17 out of 120 cases an invented SIGHUP * *
+    (`exit=-1 (killed by signal 1)`) instead of the segmentation error - but
+    only under load, twenty-four load processes on eight cores
+    (build/probe_r313_endabholung_vorrunde_last.log: 103 correct, 17
+    invented. Unencumbered, the race does not occur (same source),
+    120 of 120 correct, build/probe r313 end pickup preliminary unloaded.log.
+    With the deadline call even under load all 120 their end
+    (build/probe r313 end pickup after last.log). In the intermediate stage
+    - only the protection, no deadline - the notification was a gap instead
+    a lie: `exit=-1` without any signal in 18 out of 120 cases
+    (build/probe r313 end pickup previously.log). The race is therefore a
+    It is a burden; the time limit takes it, not the burden.}
   END_STATUS_LIMIT_MS = 5000;
 
-{ Holt das Ende eines Prozesses innerhalb einer Frist ein und liest erst dann
-  den Status.  Ein Ende ist erst dann eine Tatsache, wenn es abgeholt ist:
-  fcl-process holt es beim Blick auf `Running` ab (ein waitpid ohne Warten),
-  und erst danach ist der Roh-Status die Zahl des Endes.  Vorher meldet
-  fcl-process den Platzhalter -1, und der Weg durch `SignalOfStatus` machte
-  daraus ein behauptetes SIGHUP (Messung in build/probe_r313_rohstatus: vor
-  dem Abholen -1, nach dem Abholen 139).
+{Gets the end of a process within a deadline and reads only then
+  status. An end is only a fact when it is picked up:
+  fcl-process picks it up when looking at `Running` (a waitpid without waiting),
+  and only after that is the raw status the number of the end. Prior notification
+  fcl-process made the placeholder -1, and the path through `SignalOfStatus`
+  from this an asserted SIGHUP (measurement in build/probe r313 raw status: before)
+  the pick-up −1, after pick-up 139).
 
-  Der Rueckgabewert sagt, ob das Ende innerhalb der Frist abgeholt ist; bis
-  zum Ablauf der Frist gilt der Unbekannt-Wert, und damit gilt auch der
-  Exit-Code als keine Aussage (ProcessStatus).  Ein noch laufender Prozess
-  wird nicht fuer beendet erklaert: die Frist laeuft aus, ohne eine Tatsache
-  zu liefern.  }
+  The return value indicates whether the end is picked up within the deadline; up to
+  at the end of the period, the unknown value applies, and thus also the
+  Exit code as no statement (ProcessStatus). An ongoing process
+  is not explained for the end: the period runs out without a fact
+  to deliver.}
 function WaitEndStatus(aProc: TProcess; aLimitMs: Integer;
   out aExitCode, aRawStatus: Integer): Boolean;
 
-{ --- Prozessbaeume -------------------------------------------------------
-  TProcess.Terminate trifft nur das direkte Kind. Startet das Kind aber ein
-  eigenes Programm - 'sh -c "sleep 40"' ist der alltaegliche Fall -, lebt der
-  Enkel weiter, und der Enkel haelt die Ausgabeleitung offen: ein Leser bleibt
-  im Read stecken, bis der Enkel von selbst fertig wird. Gemessen in Runde 238
-  (build/probe_r238_term.log): 39983 ms fuer 'sh -c "echo $$; sleep 40"' gegen
-  51 ms fuer 'sleep 40' ohne Zwischen-Shell. Die Zahl der Enkel ist dabei egal,
-  gewartet wird die volle Lebenszeit. }
+{--- Process trees -------------------------------------------------------
+  TProcess.Terminate meets only the direct child. Start the child but
+  his own program - 'sh -c "sleep 40" is the everyday case -, lives the
+  Grandson continues, and the grandson keeps the output line open: a reader remains
+  In the book until the grandson is ready by himself. Measured in round 238
+  (build/probe r238 term.log): 39983 ms for 'sh -c "echo $$; sleep 40" against
+  51 ms for 'sleep 40' without intermediate shell. The number of grandchildren does not matter,
+  The full life is maintained.}
 
 const
-  { Die Nachfrist zwischen dem sauberen und dem harten Signal. }
+  {The grace period between the clean and the hard signal.}
   PROC_STOP_GRACE_MS = 300;
   PROC_SIGTERM = 15;
   PROC_SIGKILL = 9;
-  { Hochstzahl der Prozesse, die ein Baum hochstens liefert: ein Prozess,
-    der unaufhoerlich Kinder zeugt, darf die Suche nicht endlos machen.
-    Tiefer als zehn Ebenen legt lazagent nichts an. }
+  {Maximum number of processes that a tree delivers at most: a process,
+    He who incessantly fathers children must not make the search endless.
+    Lower than ten levels, Lazagent does nothing.}
   PROC_TREE_MAX_PIDS = 64;
   PROC_TREE_MAX_DEPTH = 10;
 
-{ Die direkten lebenden Kinder von aPid in aOut (Nummern als Text). Ein
-  Prozess, der schon beendet aber noch nicht abgeholt ist (Zustand 'Z'), ist
-  kein Kind mehr: er haelt nichts offen, und ein Signal trifft nichts. Ohne
-  /proc bleibt aOut leer. }
+{The direct living children of aPid in aOut (numbers as text). One
+  process, which has already ended but has not yet been picked up (state "Z"), is
+  no more children: he holds nothing open, and a signal hits nothing. Without
+  /proc remains aOut empty.}
 procedure AddDirectChildPids(aPid: Integer; aOut: TStrings);
 
-{ Die Zahl der lebenden Prozesse in dem Baum, der an aPid haengt - aPid
-  selbst mitgezaehlt, ein Prozess, der nur noch auf seine Abholung wartet,
-  nicht. Ein Baum ohne aPid zaehlt 0. }
+{The number of living processes in the tree that adheres to aPid - aPid
+  itself, a process that is only waiting for its collection,
+  not. A tree without aPid counts 0.}
 function CountProcessTree(aPid: Integer): Integer;
 
-{ aSignal an jeden lebenden Prozess des Baums, die tiefsten zuerst. Gibt die
-  Zahl der Prozesse zurueck, die die Signalnummer erreicht hat. }
+{aSignal to every living process of the tree, the deepest first. There are
+  number of processes that the signal number has reached.}
 function SignalProcessTree(aPid, aSignal: Integer): Integer;
 
-{ Beendet den Baum unter aPid: SIGTERM, Nachfrist PROC_STOP_GRACE_MS, dann
-  SIGKILL fuer alles, was noch lebt. Gibt die Zahl der Prozesse zurueck, die
-  nach dem harten Signal noch leben (0 = der Baum ist weg). Ohne /proc ist
-  nichts zu machen; dann -1. }
+{Finishes the tree under aPid: SIGTERM, grace period PROC STOP GRACE MS, then
+  SIGKILL for everything still alive. Returns the number of processes that
+  still living after the hard signal (0 = the tree is gone). Without /proc
+  Do nothing; then -1.}
 function StopProcessTree(aPid: Integer): Integer;
 
-{ Setzt das FD_CLOEXEC-Brill auf genau den Dateideskriptor dieses Prozesses, der
-  den lauschenden TCP-Sockel von aPort haelt. Ein Programm, das die IDE unter dem
-  Debugger startet, erbt diesen Sockel sonst: der MCP-Hafen bleibt besetzt, auch
-  wenn die IDE laengst neu gestartet werden soll (LIMITATIONS Punkt 22). Eine
-  pauschale Runde ueber alle Dateideskriptoren erwischt auch die Pipes des
-  Debuggers, deshalb die Suche ueber die Inode aus /proc/net/tcp und die eigenen
-  Dateideskriptoren. Ohne /proc tut sich nichts; aNote sagt immer, was passiert
-  ist, und die Zahl der markierten Sockel ist das Ergebnis. }
+{Sets the FD CLOEXEC glass to the exact file descriptor of this process that
+  The listening TCP socket from aPort. A program that includes the IDE under the
+  Debugger starts, otherwise inherits this base: the MCP port remains occupied, also
+  if the IDE is to be restarted (LIMITATIONS point 22). One
+  blanket round about all file descriptors also caught the pipes of the
+  Debuggers, therefore the search over the inode from /proc/net/tcp and the own
+  File descriptors. Without /proc nothing happens; aNote always says what happens
+  is, and the number of marked bases is the result.}
 function MarkListeningSocketCloseOnExec(aPort: Integer;
   out aNote: string): Boolean;
 
@@ -189,9 +190,9 @@ implementation
 
 {$IFDEF UNIX}
 {
-  fpOpen/fpRead/fpClose/fpKill: /proc lesen und ein Signal an einen Prozess
-  der Prozessnummer nach schicken. Das Muster nimmt auch lm.policy.pas
-  (Zeile 12-14) vor: die Unit bleibt auch ohne diese Unit baubar. }
+  fpOpen/fpRead/fpClose/fpKill: read /proc and send a signal to a process
+  by the process number. The pattern also takes lm.policy.pas
+  (line 12-14): the unit remains buildable even without this unit.}
 uses
   baseunix;
 {$ENDIF}
@@ -213,8 +214,8 @@ var
 begin
   Result := aPath;
   if (Length(aPath) = 0) or (aPath[1] <> '~') then Exit;
-  { '~user/...' ist die Tilde eines anderen Nutzers - die aufzuloesen waere
-    eine Raten, kein Auflösen. }
+  {'~user/...' is the tilde of another user - who were to be dissolved
+    One rate, no resolution.}
   if (Length(aPath) > 1) and (aPath[2] <> PathDelim) and (aPath[2] <> '/') then Exit;
   home := UserHomeDir();
   if home = '' then Exit;
@@ -227,8 +228,8 @@ function ResolveCommand(const aCmd, aCwd: string): string;
 begin
   Result := ExpandUserHome(aCmd);
   if (aCwd = '') or (Result = '') then Exit;
-  { Nackte Namen bleiben bei der PATH-Suche - eine Shell fuehrt ein
-    Programm aus dem aktuellen Ordner auch nur mit './' aus. }
+  {Naked names remain in the PATH search - a shell leads
+    Program from the current folder also only with './'.}
   if (Pos(PathDelim, Result) = 0) and (Pos('/', Result) = 0) then Exit;
   if (Result[1] = '/') or (ExtractFileDrive(Result) <> '') then Exit;
   Result := IncludeTrailingPathDelimiter(aCwd) + Result;
@@ -257,15 +258,15 @@ function EndKindOf(aRawStatus: Integer): Integer;
 begin
   if aRawStatus = RAW_STATUS_UNKNOWN then Exit(END_KIND_UNKNOWN);
   if aRawStatus < 0 then
-    { eine negative Zahl meldet fcl-process nach eignem `Terminate`: die Nummer
-      des gesandten Signals, das Kind ist beendet }
+    {a negative number reports fcl-process after its own `terminate`: the number
+      of the transmitted signal, the child is finished}
     Exit(END_KIND_SIGNAL);
-  { Die zwei Marken sitzen im vollen unteren Byte: ein durch ein Signal beendetes
-    Kind hat namlch das Signal im unteren Byte **und** das Core-Bit $80 darin, ein
-    unteres Byte bis $FF ist also ein Ende.  Gemessen in
-    build/probe_r317_stop_nach.log, Teil 4: das Statuswort eines mit SIGSTOP
-    angehaltenen Kindes ist 4991 = 19*256 + $7F (unteres Byte $7F, oheres Byte 19),
-    das eines mit SIGKILL beendeten ist 9. }
+  {The two marks sit in the full lower byte: one ended by a signal
+    Child has namlch the signal in the lower byte **and* the core bit $80 in it, a
+    So lower byte to $FF is an end. Measured in
+    build/probe r317 stop after.log, Part 4: the status word of a person with SIGSTOP
+    stopped child is 4991 = 19*256 + $7F (lower byte $7F, oher byte 19),
+    One that ended with SIGKILL is 9.}
   if (aRawStatus and $FF) = STOP_STATUS_MARKER then Exit(END_KIND_STOPPED);
   if (aRawStatus and $FF) = CONTINUED_STATUS_MARKER then Exit(END_KIND_CONTINUED);
   if (aRawStatus and $7F) <> 0 then Exit(END_KIND_SIGNAL);
@@ -276,13 +277,13 @@ function SignalOfStatus(aRawStatus: Integer): Integer;
 var
   kind: Integer;
 begin
-  { fcl-process meldet zwei Formen. Der waitpid-Status: unteres Byte 0 =>
-     regulaerer Exit-Code, sonst die Signalnummer (das Core-Dump-Bit $80
-     zaehlt nicht zur Nummer). Und nach TProcess.Terminate: die negative
-     Signalnummer. Beides ist ein Ende.  Die zwei Formen des gestoppten und des
-     fortgesetzten Kindes melden **kein** Ende und tragen deshalb keine
-     Signalnummer in dieser Funktion - ihre Signalnummer steht im oberen Byte
-     und wird von `ExitLine` aus dem Status selbst gelesen. }
+  {fcl-process reports two forms. The waitpid status: lower byte 0 =>
+     regular exit code, otherwise the signal number (the core dump bit $80)
+     Does not count to the number. And after TProcess.Terminate: the negative
+     signal number. Both are an end. The two forms of the stopped and the
+     Continued child report **no** end and therefore do not wear
+     Signal number in this function - its signal number is in the upper byte
+     and is read by `ExitLine` from the status itself.}
   kind := EndKindOf(aRawStatus);
   if (kind = END_KIND_UNKNOWN) or (kind = END_KIND_EXIT) then Exit(0);
   if kind <> END_KIND_SIGNAL then Exit(0);
@@ -298,12 +299,12 @@ begin
   kind := EndKindOf(aRawStatus);
   if kind = END_KIND_STOPPED then
     begin
-      { Ein Kind, das gestoppt wurde, hat nicht geendet. Die Nummer im oberen
-        Byte ist das Signal, das es angehalten hat.  Gemessen vorher: der Status
-        127 meldete 'killed by signal 127', ebenso das Statuswort 4991, das
-        der Kernel fuer ein mit SIGSTOP angehaltenes Kind liefert (gemessen in
-        build/probe_r317_stop_vor.log Teil 4: waitpid mit WUNTRACED gibt 4991,
-        das Kind steht in T; dasselbe Wort meldete 'killed by signal 127'). }
+      {A child who was stopped did not end. The number in the upper
+        Byte is the signal that stopped it. Measured before: the status
+        127 reported 'killed by signal 127', as well as the status word 4991, which
+        the kernel for a child stopped with SIGSTOP (measured in
+        build/probe r317 stop before.log Part 4: waitpid with WUNTRACED gives 4991,
+        the child is in T; the same word reported 'killed by signal 127'.}
       sig := (aRawStatus shr 8) and $FF;
       nm := SignalName(sig);
       if nm <> '' then nm := ' ' + nm;
@@ -315,17 +316,17 @@ begin
   if kind = END_KIND_CONTINUED then
     Exit('exit=-1 (continued; the child did not end)');
   if kind = END_KIND_UNKNOWN then
-    { kein geholtes Ende: keine Zahl an der Stelle ist eine Aussage }
+    {no fetched ending: no number at the point is a statement}
     Exit('exit=-1');
   sig := SignalOfStatus(aRawStatus);
   if (kind = END_KIND_SIGNAL) and ((sig < LOWEST_REAL_SIGNAL) or (sig > HIGHEST_REAL_SIGNAL)) then
-    { die Nummer liegt ausserhalb des Bereichs, in dem ein Signal liegen kann:
-      kein Grund zu behaupten, ein Signal habe das Kind beendet }
+    {the number is outside the range in which a signal may lie:
+      No reason to claim a signal ended the child}
     Exit('exit=-1 (ended by an unrecognised status ' + IntToStr(aRawStatus) + ')');
   if sig = 0 then
     Exit('exit=' + IntToStr(aExitCode));
-  { Ein abgestuerztes Programm hatte keinen Exit-Code; ExitCode ist hier 0,
-    und 'exit=0' liest sich fuer das Modell wie Erfolg. }
+  {A truncated program had no exit code; ExitCode is 0 here,
+    and 'exit=0' reads like success for the model.}
   nm := SignalName(sig);
   if nm <> '' then nm := ' ' + nm;
   Result := 'exit=-1 (killed by signal ' + IntToStr(sig) + nm + ')';
@@ -335,14 +336,14 @@ procedure ProcessStatus(aProc: TProcess; out aExitCode, aRawStatus: Integer);
 var
   ec, raw: Integer;
 begin
-  { Runde 316: beide Ausgabegroessen entstehen in Zwischenwerten und werden
-    am Ende auf einmal gesetzt.  Ruft ein Aufrufer die Ausgabegroessen direkt
-    an die Felder eines Objekts, das ein anderer Faden liest, war der Stand
-    dazwischen lesbar: zuerst die Zahl (0, solange fcl-process das Ende nicht
-    geholt hat), dann der Roh-Status.  Der Leser sah ein Paar aus einer Zahl
-    ohne geholtes Ende und meldete `exit=0`.  Gemessen in
-    build/probe_r316_vor.log: 5897105 solche Meldungen in 400 Sitzungen, die
-    mit 5 enden. }
+  {Round 316: both outputs are created in intermediate values and
+    Set at the end all at once. If a caller calls the output figures directly
+    to the fields of an object that reads another thread, was the stand
+    in between: first the number (0, as long as fcl-process does not end
+    Then the raw status. The reader saw a pair of a number
+    without a fetched end and reported `exit=0`. Measured in
+    build/probe r316 before.log: 5897105 such messages in 400 sessions that
+    end with 5.}
   ec := -1;
   raw := RAW_STATUS_UNKNOWN;
   if aProc = nil then
@@ -357,49 +358,49 @@ begin
     ec := -1;
   end;
   {$IFDEF UNIX}
-  { Runde 316, zweiter Schritt: auf Unix wird die Zahl **aus dem Roh-Status**
-    gelesen, nicht aus einer zweiten Abfrage von fcl-process.  Die Sonde
-    dieser Runde (build/probe_r316_verlauf.log) zeigt die zwei Staende eines
-    Kindes, das mit 5 endet: beim Laufen (Exit-Code 0, Roh-Status -1), nach
-    dem Abholen (Exit-Code 5, Roh-Status 1280).  Liest die Einheit beide
-    Zahlen nacheinander und holt in diesem Augenblick ein anderer Faden mit
-    seinem `Running`-Blick das Ende ab, kommt die Zahl vom Stand vor dem
-    Abholen und der Roh-Status vom Stand danach - ein Paar aus zwei Welten,
-    das als `exit=0` endgueltig an der Sitzung stehen blieb
-    (build/probe_r316_nach.log: 1 von 400 Sitzungen mit dieser letzten
-    Meldung).  Ein einzelner Gegriff auf den Roh-Status und die Zahl daraus
-    kann diesen Riss nicht haben. }
+  {Round 316, second step: on Unix, the number ** is taken from the raw status * *
+    read, not from a second query of fcl-process. The probe
+    of this round (build/probe r316 verlauf.log) shows the two stages of one
+    Child ending with 5: when running (exit code 0, raw status -1), after
+    the collection (exit code 5, raw status 1280). Read the unity of both
+    Numbers one after the other and at this moment fetches another thread with
+    The end of his "running" view comes from the number before the
+    pick up and the raw status from the stand afterwards - a pair of two worlds,
+    that remained as `exit=0` final at the meeting
+    (build/probe r316 after.log: 1 of 400 sessions with this last
+    Notification. A single grip on the raw status and the number from it
+    Can't have this crack.}
   try
     raw := aProc.ExitStatus;
   except
     raw := RAW_STATUS_UNKNOWN;
   end;
-  { Der Platzhalter von fcl-process fuer das noch nicht abgeholte Ende ist
-    keine Signalnummer: die negative Zahl wird von `SignalOfStatus` als von
-    uns gesendetes Signal gelesen und macht aus einem offenen Ende ein
-    behauptetes SIGHUP. Eine wirklich durch SIGHUP beendete Meldung kommt in
-    der positiven Form (waitpid-Status 1), unsere eignen Signale meldet
-    fcl-process als negative Nummer des gesendeten Signals - gemessen in
-    build/probe_r313_terminate mit Terminate(0), Terminate(15) und
-    Terminate(1), die alle -15 ergaben. }
+  {The placeholder of fcl-process for the not yet picked up end is
+    no signal number: the negative number is defined by `SignalOfStatus` as
+    The signal sent to us reads and turns from an open end
+    claimed SIGHUP. A message really ended by SIGHUP comes into
+    positive form (waitpid status 1), our own signals are reported
+    fcl-process as negative number of the transmitted signal - measured in
+    build/probe r313 terminate with Terminate(0), Terminate(15) and
+    Terminates(1), which yielded all -15.}
   if raw = -1 then
     raw := RAW_STATUS_UNKNOWN;
-  { Gehoert das Ende nicht abgeholt, ist auch der Exit-Code keine Aussage:
-    fcl-process liefert 0, solange das Kind laeuft oder das Ende nicht
-    geholt ist, und 'exit=0' liest sich fuer das Modell wie Erfolg.  Gemessen
-    in build/probe_r313_rohstatus (Exit-Code 0 vor und nach dem Abholen, der
-    Roh-Status -1 vor und 139 nach dem Abholen) und in der Suite
-    `TestProcessStatusBeforeCollectIsNoSignal`, die vor der Korrektur
-    'exit=0' meldete. }
+  {If the end is not picked up, the exit code is not a statement:
+    fcl-process delivers 0 as long as the child is running or the end is not
+    "Exit=0" reads like success for the model. Measured
+    in build/probe r313 raw status (exit code 0 before and after collection, which
+    Raw status -1 before and 139 after pickup) and in the suite
+    `TestProcessStatusBeforeCollectIsNoSignal`, which precedes the correction
+    'exit=0' reported.}
   if raw = RAW_STATUS_UNKNOWN then
     ec := -1
   else if raw < 0 then
-    { eine negative Zahl meldet fcl-process nach eignem `Terminate`: das ist
-      die Nummer des gesandten Signals, kein Exit-Code }
+    {a negative number reports fcl-process after its own `terminate`: this is
+      the number of the transmitted signal, not an exit code}
     ec := -1
   else if (raw and $7F) <> 0 then
-    { das Kind ist durch ein Signal beendet (unteres Byte die Nummer, das
-      Core-Bit $80 zaehlt nicht zur Nummer): es gibt keinen Exit-Code }
+    {the child is terminated by a signal (lower byte the number that
+      Core-Bit $80 does not count to number: there is no exit code}
     ec := -1
   else
     ec := raw shr 8;
@@ -420,9 +421,9 @@ begin
   waited := 0;
   while (not Result) and (aProc <> nil) and (Int64(waited) < Int64(aLimitMs)) do
   begin
-    { `Running` ist der Blick, der abholt: fcl-process ruft dabei waitpid
-      ohne Warten auf.  Ist der Prozess noch nicht abgeholt, bleibt der
-      Roh-Status der Platzhalter, und es wird erneut gesehen. }
+    {`Running` is the look that picks up: fcl-process calls for waitingpid
+      without waiting. If the process is not yet picked up, the
+      Raw status of the placeholder, and it is seen again.}
     if not aProc.Running then
     begin
       ProcessStatus(aProc, aExitCode, aRawStatus);
@@ -435,8 +436,8 @@ begin
 end;
 
 {$IFDEF UNIX}
-{ Eine /proc-Datei lesen. Ihre Groesse steht nicht im Verzeichniseintrag,
-  also wird bis zum Ende gelesen, nicht nach Groesse. }
+{Read a /proc file. Your size is not in the directory entry,
+  So it is read to the end, not to Groesse.}
 function ReadProcEntry(const aName: string): string;
 var
   fh: PtrInt;
@@ -458,13 +459,13 @@ begin
   end;
 end;
 
-{ Elternnummer und Zustand aus /proc/<pid>/stat. Der Name des Prozesses steht
-  in Klammern und kann Klammern enthalten, deshalb hinter der letzten.
-  Dahinter kommt erst der Zustand ('R', 'S', 'D', 'Z', ...), dann die
-  Elternnummer. Ein Prozess im Zustand 'Z' ist beendet und wartet nur auf
-  seinen Vater: er haelt keine Leitung offen und kein Signal trifft ihn,
-  deshalb gilt er als weg. False ohne die Datei, ohne Zahl oder bei einer
-  Prozessnummer, die es nicht (mehr) gibt. }
+{Parent number and condition from /proc/<pid>/stat. The name of the process is
+  in brackets and can contain brackets, therefore behind the last one.
+  Behind it comes first the state ('R', 'S', 'D', 'Z', ...), then the
+  Parental number. A process in state 'Z' is finished and just waiting for
+  his father: he holds no line open and no signal hits him,
+  That is why it is considered gone. False without the file, without a number or
+  Process number that does not (anymore) exist.}
 function ProcParentAndState(aPid: Integer; out aPpid: Integer;
   out aState: Char): Boolean;
 var
@@ -513,18 +514,18 @@ begin
 end;
 {$ELSE}
 begin
-  { Kein /proc: die Kinder sind nicht zu finden. Der Aufrufer faellt auf
-    das direkte Kind zurueck. }
+  {No /proc: the children can not be found. The caller is on
+    The direct child back.}
 end;
 {$ENDIF}
 
-{ Vorwarts: der Vater vor seinen Kindern. Wer signalisiert, geht rueckwaerts
-  ueber die Liste - sonst reapen Vater frueher, als man die Kinder findet. }
+{For now: the father before his children. Who signals goes backwards
+  Over the list - otherwise reapen father sooner than you find the children.}
 {$IFDEF UNIX}
-{ Die Nummer zurueck aus dem gesammelten Zeiger: ueber die vorzeichlose Zahl,
-  damit der Compiler keine Warnung (4082) ueber die Umwandlung von Zeigern in
-  vorzeichenbehaftete Zahlen meldet - die Vergleichs- und Bereichsprobleme
-  dieser Umwandlung sind der Grund, warum die Helfer die Zahlen so holen. }
+{The number returned from the collected pointer: over the unrepresented number,
+  so that the compiler does not warn (4082) about converting pointers into
+  Reports signed figures - the comparison and area problems
+  This conversion is the reason why the helpers get the numbers so.}
 function PidOfItem(aItem: Pointer): Integer;
 begin
   Result := Integer(PtrUInt(aItem));
@@ -555,7 +556,7 @@ begin
               known := True;
               Break;
             end;
-        if known then Continue;   { ein Zyklus ist hier gefangen }
+        if known then Continue;   {A cycle is trapped here}
         CollectTreeFrom(child, aDepth + 1, aPids);
       end;
   finally
@@ -616,9 +617,9 @@ begin
   if living > 0 then
     begin
       SignalProcessTree(aPid, PROC_SIGKILL);
-      { SIGKILL ist nicht im selben Augenblick abgearbeitet: der Kernel gibt
-        den Prozess erst beim naechsten Terminierungspunkt auf. Ohne dieses
-        Nachsehen meldete der Wert einen Prozess, der schon tot ist. }
+      {SIGKILL is not processed at the same moment: the kernel gives
+        the process only at the next termination point. Without this
+        The value reported a process that is already dead.}
       t0 := GetTickCount64;
       repeat
         living := CountProcessTree(aPid);
@@ -631,24 +632,24 @@ begin
 end;
 
 const
-  { Das FD_CLOEXEC-Brill: in <fcntl.h> bit 0 der Schalter eines Dateideskriptors
-    (FD_CLOEXEC = 1). Die RTL der FPC 3.2.2 nennt diesen Namen nicht, deshalb die
-    eigene Konstante - gesetzt mit fpFcntl(fd, F_SETFD, …). }
+  {The FD_CLOEXEC flag: bit 0 of a file descriptor's flags
+    (FD_CLOEXEC = 1). The FPC 3.2.2 RTL does not define this name, so use our
+    own constant - set with fpFcntl(fd, F_SETFD, ...).}
   FD_CLOEXEC_FLAG = 1;
 
-  { Alle Eintraege beim Durchsuchen von /proc/self/fd. Das in neueren RTLs
-    vorhandene faAnyAll kennt die RTL der FPC 3.2.2 nicht, und faDirectory allein
-    sieht die Symlinks auf Sockets nicht: gemessen liefert faDirectory einen
-    Deskriptor, faDirectory or faSysFile vier und $FF vier. }
+  {All entries when searching /proc/self/fd. This in newer RTLs
+    existing faAnyAll does not know the RTL of FPC 3.2.2, and faDirectory alone
+    does not see the symlinks on sockets: measured faDirectory delivers a
+    Descriptor, faDirectory or faSysFile four and $FF four.}
   FD_LIST_ALL_ATTRS = $FF;
 
-{ Die Inodes der lauschenden Sockets von aPort: /proc/net/tcp und /proc/net/tcp6
-  tragen pro Zeile `sl local_address rem_address st tx_queue:rx_queue
-  tr:tm->when retrnsmt uid timeout inode`; die Inode steht im zehnten Feld
-  (tx_queue:rx_queue und tr:tm->when sind je ein Feld), die lauschende Zeile traegt
-  `st = 0A`, und der Hafen steht hexadecimal hinter dem Doppelpunkt. Gemessen an
-  der laufen IDE: Hafen 4571 -> `00000000:11DB … 0A … 1269366` und dazu
-  `/proc/<pid>/fd/16 -> socket:[1269366]`. }
+{The inodes of listening sockets from aPort: /proc/net/tcp and /proc/net/tcp6
+  carry per line `sl local_address rem_address st tx_queue:rx_queue
+  tr:tm->when retrnsmt uid timeout inode`; The inode is in the tenth field.
+  (tx queue:rx queue and tr:tm->when are each a field), the listening line wears
+  `st = 0A`, and the port is hexadecimal behind the colon. Measured at
+  the run IDE: Port 4571 -> `00000000:11DB ... 0A ... 1269366` and
+  `/proc/<pid>/fd/16 -> socket:[1269366]`.}
 function ListeningInodesOfPort(aPort: Integer; aInodes: TStrings): Integer;
 var
   names: array[0..1] of string;
@@ -669,8 +670,8 @@ begin
       try
         lines.LoadFromFile(names[n]);
       except
-        { ein Lesefehler auf /proc zerstoert hier nichts: es wird nur nichts
-          gefunden };
+        {a reading error on /proc does not destroy anything here: it only becomes
+          nothing found};
         Continue;
       end;
       for i := 1 to lines.Count do
@@ -699,9 +700,9 @@ begin
   end;
 end;
 
-{ Auf jeden Dateideskriptor dieses Prozesses, der auf eine der Inodes zeigt,
-  das FD_CLOEXEC-Brill setzen. Der eigene Handle des Durchsuchens laeuft mit,
-  sein Link zeigt aber nicht auf einen Socket. }
+{On each file descriptor of this process pointing to one of the inodes,
+  set the FD CLOEXEC glasses. And then, the searcher’s own way.
+  But his link does not point to a socket.}
 function MarkCloseOnExecForInodes(aInodes: TStrings; out aNote: string): Integer;
 var
   sr: TSearchRec;

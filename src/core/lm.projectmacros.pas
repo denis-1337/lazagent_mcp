@@ -1,12 +1,13 @@
-{ lazagent_mcp – lm.projectmacros
-  Die Makro- und Ziel-Ordner-Mechanik einer Lazarus-Projektdatei (`.lpi`):
-  Makros ersetzen, die Ziel-Tragen sammeln (`OtherUnitFiles`, `IncludeFiles`,
-  `IncludePath`, `SrcPath`), das Ziel-Verzeichnis der Datei lesen und die
-  Ziel-Ordner durchspielen, die `$(TargetCPU)` und `$(TargetOS)` einsetzen,
-  und die beiden Zielnamen, auf denen dieses Programm selbst gebaut ist.
-  Gelesen wird als Text (derselbe Grund wie in lm.projectsession).
-  Seit Runde 253 (Punkt 24: zu große Dateien aufteilen), vorher in
-  lm.projectpaths. Ebene 0, headless testbar. }
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.projectmacros
+  The macro and target folder mechanics of a Lazarus project file (`.lpi`):
+  Replace macros that collect target wearers (`OtherUnitFiles`, `IncludeFiles`,
+  `IncludePath`, `SrcPath`), read the target directory of the file and
+  Play through target folders that use $(TargetCPU) and $(TargetOS)
+  and the two target names on which this program itself is built.
+  Read as text (same reason as in lm.projectsession).
+  Since round 253 (point 24: split too large files), previously in
+  lm.projectpaths. Level 0, headless-testable.}
 unit lm.projectmacros;
 
 {$mode objfpc}{$H+}
@@ -16,34 +17,34 @@ interface
 uses
   SysUtils, Classes;
 
-{ Den Ausgabepfad so finden, wie er auf DIESEM Rechner gemeint ist.
-  Der geloeste Ausgabepfad gilt fuer das eingebaute Ziel dieses Programms
-  (LpiTargetCpu, LpiTargetOs). Kommt ein Projekt von einer anderen Maschine,
-  gibt es diesen Ordner hier nicht, aber an der Stelle, an der die Projektdatei
-  ihr Ziel-Makro schreibt, liegt der Ordner jenes Ziels.
-  Gemessen am echten Baum des Nutzers (377 Projektdateien, 391 davon mit
-  <UnitOutputDirectory>): 376 schreiben Ziel-Makros in den Ausgabepfad
-  ("lib\$(TargetCPU)-$(TargetOS)" 555-, mit "...\release" 140-, mit
-  "...\debug" 134-, in Slash-Schreibweise 26-mal), und keine einzige
-  Projektdatei nennt ein Ziel in der Datei selbst (0 Tragen <Target OS= CPU=>;
-  die IDE holt die Werte aus dem eingestellten Compiler, fTargetCPU/fTargetOS in
-  /usr/share/lazarus/4.8.0/ide/buildmanager.pas:675-684). Unter diesen Tragen
-  liegen auf diesem Rechner: 188 genau EIN Ziel-Ordner, 22 mehrere, 166 keiner.
-  Die Ordnernamen: x86_64-win64 (157), x86_64-freebsd (11), x86_64-linux (10),
+{Find the output path as it is meant on this computer.
+  The loosest output path applies to the built-in goal of this program
+  (LpiTargetCpu, LpiTargetOs). If a project comes from another machine,
+  there is no such folder here, but at the point where the project file
+  If your target macro writes, the folder of that target lies.
+  Measured by the real tree of the user (377 project files, 391 of them with
+  <UnitOutputDirectory>): 376 write target macros into the output path
+  ("lib\$(TargetCPU)-$(TargetOS)" 555, with "...\release" 140-, with
+  "...\debug" 134-, in slash spelling 26 times, and not a single
+  Project file names a target in the file itself (0 carry <Target OS=CPU=>);
+  the IDE fetches the values from the set compiler, fTargetCPU/fTargetOS in
+  /usr/share/lazarus/4.8.0/ide/buildmanager.pas:675-684). Under these conditions
+  188 exactly one target folder, 22 several, 166 none.
+  The folder names: x86 64-win64 (157), x86 64-freebsd (11), x86 64-linux (10),
   i386-win32 (8).
-  Genau ein passender Ordner wird genommen, mehrere bleiben eine Raterei und
-  werden in aOthers genannt. Ein Ordner passt nur, wenn er die FORM der Trage
-  erfuellt: $(TargetCPU) und $(TargetOS) stehen je fuer genau einen Ordnernamen,
-  der Rest der Trage muss wortgleich wiederkehren (eine Trage
-  "lib/$(TargetCPU)-$(TargetOS)/release" sucht also lib/<name>-<name>/release
-  und nicht irgendeinen Ordner). Rueckgabe ist die Zahl der passenden Ordner,
-  aChosen ist nur bei genau einem gesetzt. }
+  Exactly one suitable folder is taken, several remain a guesswork and
+  They are called in aOthers. A folder fits only if it has the shape of the carry
+  meets: $(TargetCPU) and $(TargetOS) are each for exactly one folder name,
+  the rest of the stretcher must recur word-by-word (one stretcher)
+  "lib/$(TargetCPU)-$(TargetOS)/release" looks for lib/<name>-<name>/release
+  And not just any folder. This is the number of matching folders.
+  aChosen is only set at exactly one.}
 function OutputDirTargetVariants(const aProjectText, aProjectDir,
   aLazarusDir: string; out aChosen: string; aOthers: TStrings): Integer;
-{ Das Ziel, auf dem dieses Programm gebaut ist, in der Schreibweise der
-  Lazarus-Makros ('x86_64', 'linux'), '' fuer ein Ziel, das als Makro-Wert nicht
-  bekannt ist. Eine Projektdatei schreibt lib/$(TargetCPU)-$(TargetOS); wer das
-  nachpruefen will, kommt an diese beiden Werte nicht anders heran. }
+{The goal on which this program is built, in the spelling of the
+  Lazarus macros ('x86 64', 'linux'), for a target that is not considered macro value
+  is known. A project file writes lib/$(TargetCPU)-$(TargetOS); who the
+  If you want to check, these two values are no different.}
 function LpiTargetCpu: string;
 function LpiTargetOs: string;
 function SubstituteMacros(const aEntry, aOutDir, aProjectDir,
@@ -53,9 +54,9 @@ function OutDirRawOfText(const aProjectText: string; out aRaw: string): Boolean;
 
 implementation
 
-{ Das Ziel, auf dem dieses Programm gebaut ist: eine Projektdatei schreibt
-  lib/$(TargetCPU)-$(TargetOS), und FPC weiss beides schon beim Bauen. Leer auf
-  einem Ziel, das die IDE nicht als Makro-Wert kennt - dann sagt der Grund Bescheid. }
+{The goal on which this program is built: writing a project file
+  lib/$(TargetCPU)-$(TargetOS), and FPC already knows both when building. Empty on
+  a goal that the IDE does not know as a macro value - then the reason says.}
 function LpiTargetCpu: string;
 begin
 {$IFDEF CPUX64}
@@ -94,8 +95,8 @@ begin
 {$ENDIF}
 end;
 
-{ Ersetzt $(Name) in aEntry durch die Werte, die der Aufrufer weiss. Ein
-  unbekanntes Makro oder ein $( ohne Ende: False, und aWhy nennt das Makro. }
+{Replaces $(Name) in aEntry by the values the caller knows. One
+  unknown macro or a $(without end: false, and aWhy calls this macro).}
 function SubstituteMacros(const aEntry, aOutDir, aProjectDir, aLazarusDir: string;
   out aOut: string; out aWhy: string): Boolean;
 
@@ -158,24 +159,24 @@ begin
       end;
     if e < 0 then
     begin
-      aWhy := 'Makro ohne Ende im Suchpfad: ' + s;
+      aWhy := 'macro without end in search path: ' + s;
       Exit;
     end;
     name := Copy(s, p + 2, e - p - 2);
     if not ValueOf(name, val) then
     begin
-      aWhy := 'Makro im Suchpfad bleibt unbekannt: $(' + name + ')';
+      aWhy := 'macro in search path remains unknown: $(' + name + ')';
       Exit;
     end;
     s := Copy(s, 1, p - 1) + val + Copy(s, e + 1, MaxInt);
   end;
-  aWhy := 'ein Suchpfad-Eintrag haelt zu viele Makro-Schichten nicht aus: ' + aEntry;
+  aWhy := 'a search-path entry does not tolerate too many macro layers: ' + aEntry;
 end;
 
-{ Die Werte aller Trage mit diesem Namen, in der Reihenfolge des Textes. Der
-  Tragenname muss abgeschlossen sein (Leer, Tab, Umbruch, '/' oder '>'), damit
-  ein laengerer Name nicht mitzaehlt. Das Value-Attribut muss innerhalb der
-  Trage liegen. }
+{The values of all carry with this name, in the order of the text. The
+  Wear name must be completed (empty, tab, changeover, '/' or '>') so that
+  Not a longer name. The value attribute must be within the
+  part lies.}
 function CollectTagValues(const aText, aTag: string; aValues: TStrings): Integer;
 var
   rest, v, val: string;
@@ -216,8 +217,8 @@ begin
   end;
 end;
 
-{ Der rohe Value-Wert von <UnitOutputDirectory>, wie die Projektdatei ihn
-  schreibt ('' wenn die Trage fehlt oder leer ist). }
+{The raw value of <UnitOutputDirectory> as the project file
+  Write (“when the stretcher is missing or empty”).}
 function OutDirRawOfText(const aProjectText: string; out aRaw: string): Boolean;
 var
   vals: TStringList;
@@ -240,8 +241,8 @@ end;
 function OutputDirTargetVariants(const aProjectText, aProjectDir,
   aLazarusDir: string; out aChosen: string; aOthers: TStrings): Integer;
 
-  { Ein Pfad in Tragen-Schreibweise (Ruckstriche als Trenner) in seine Stuecke
-    zerlegen; leerer Stuecke und '.' fallen weg. Zaehlt die Stuecke. }
+  {A path in carry-writing (strokes as separators) into its pieces
+    dismantling; empty pieces and '.' fall away. Count the pieces.}
   function Segments(const aPath: string; aList: TStrings): Integer;
   var
     s, piece: string;
@@ -264,12 +265,12 @@ function OutputDirTargetVariants(const aProjectText, aProjectDir,
     Result := aList.Count;
   end;
 
-  { Ein Stueck der Form mit Platzhaltern gegen einen Ordnernamen pruefen: ein
-    '*' steht fuer den Namen, den ein Makro der Trage verlangt, und deckt alles
-    ausser einem Trenner ab ('$(TargetCPU)-$(TargetOS)' wird in der Form zu
-    '*-*' und sucht damit einen Namen mit Bindestrich in der Mitte). Was zwischen
-    den Platzhaltern steht, muss wortgleich wiederkehren; Gross- und
-    Kleinschreibung ist gleichgueltig. }
+  {Check a piece of shape with placeholders against a folder name:
+    '*' stands for the name that a macro of wear demands, and covers everything
+    except for a disconnector ('$(TargetCPU)-$(TargetOS)' becomes available in the form of
+    '*-*' and thus seeks a name with a hyphen in the middle. What Between
+    standing on the placeholders, shall be the same word; large and
+    Lower case is equal.}
   function PieceMatches(const aPattern, aName: string): Boolean;
   var
     piece: string;
@@ -293,8 +294,8 @@ function OutputDirTargetVariants(const aProjectText, aProjectDir,
       p := q;
       if p > Length(aPattern) then
       begin
-        { das letzte Stueck muss bis ans Namenende reichen, sonst hort der Name
-          frueher auf als die Trage vorschreibt }
+        {the last piece must reach to the name end, otherwise the name hoards
+          Sooner than before, when it comes.}
         if (left >= Length(piece)) and
            (CompareText(Copy(aName, Length(aName) - Length(piece) + 1,
              Length(piece)), piece) = 0) then
@@ -310,8 +311,8 @@ function OutputDirTargetVariants(const aProjectText, aProjectDir,
     Result := True;
   end;
 
-  { Form und Ordnerpfad Stueck fuer Stueck vergleichen; verschiedene
-    Stueckzahlen passen nicht. }
+  {Compare form and folder path for piece; Various
+    Staple numbers do not fit.}
   function ShapeMatches(const aForm, aName: string): Boolean;
   var
     f, n: TStringList;
@@ -331,9 +332,9 @@ function OutputDirTargetVariants(const aProjectText, aProjectDir,
     end;
   end;
 
-  { Von aDir aus die Stuecke von aForm der Reihe nach abarbeiten. Abbruch bei
-    40 Treffern: ein Baum mit Hunderten Ziel-Ordnern ist keine freie Wahl, und
-    die Suche soll keine Projektbaeume durchwandern. }
+  {From aYour work the pieces of aForm in sequence. Discontinuation
+    40 hits: a tree with hundreds of target folders is not a free choice, and
+    the search should not wander through project speeds.}
   procedure Walk(const aDir, aForm: string; aFound: TStrings);
   var
     sr: TSearchRec;
@@ -341,10 +342,10 @@ function OutputDirTargetVariants(const aProjectText, aProjectDir,
     rest, form: string;
     f: TStringList;
   begin
-    { Die Kappe gilt beim Hinzunehmen, nicht beim Betreten des Ordners: ein
-      einziger Ordner mit mehreren passenden Ziel-Ordnern lief sonst ganz
-      durch, und die Suche zaehlte mehr als die vierzig, die sie abbrechen
-      will (in Runde 253 mit 45 passenden Ordnern nachgemessen). }
+    {The cap applies when adding, not when entering the folder:
+      The only folder with several matching destination folders was otherwise completely
+      by, and the search counted more than the forty which they break off
+      wants (measured in round 253 with 45 matching folders).}
     f := TStringList.Create;
     try
       Segments(aForm, f);
@@ -386,11 +387,11 @@ begin
   starred := StringReplace(raw, '\', '/', [rfReplaceAll]);
   after := StringReplace(starred, '$(TargetCPU)', '*', [rfReplaceAll, rfIgnoreCase]);
   after := StringReplace(after, '$(TargetOS)', '*', [rfReplaceAll, rfIgnoreCase]);
-  if after = starred then Exit;   { diese Trage kennt kein Ziel-Makro }
+  if after = starred then Exit;   {this part knows no target macro}
   base := Trim(aProjectDir);
   if base = '' then base := GetCurrentDir;
-  { Die restlichen Makros (etwa $(ProjectDir)) zuerst loesen; ein Makro, das
-    nicht bekannt ist, macht die Form unlesbar - dann wird nicht gesucht. }
+  {Loose the remaining macros (about $(ProjectDir)) first; a macro that
+    is not known, makes the form unreadable - then is not sought.}
   if Pos('$(', after) > 0 then
   begin
     sub := '';
@@ -403,7 +404,7 @@ begin
     Segments(after, seg);
     i := 0;
     while (i < seg.Count) and (Pos('*', seg[i]) = 0) do Inc(i);
-    if i = seg.Count then Exit;   { kein Platzhalter: nicht anwendbar }
+    if i = seg.Count then Exit;   {No wildcard: not applicable}
     head := base;
     for k := 0 to i - 1 do
       head := IncludeTrailingPathDelimiter(head) + seg[k];

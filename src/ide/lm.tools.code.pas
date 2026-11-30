@@ -1,15 +1,16 @@
-{ lazagent_mcp – lm.tools.code (Ebene 5)
-  Die drei Code-Werkzeuge ueber CodeTools: find_usages, rename_symbol,
-  hover_info. Sie laufen im IDE-Hauptthread (lm.maintread), weil CodeTools keine
-  eigenen Threads kennt, und fragen die IDE nach der Dateiliste: die Dateien des
-  aktiven Projekts und die offenen Editoren.
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.tools.code (Level 5)
+  The three code tools about CodeTools: find usages, rename symbol,
+  hover info. They run in the IDE main thread (lm.maintread) because CodeTools does not
+  knows its own threads, and ask the IDE for the file list: the files of the
+  active project and open editors.
 
-  Kein code_outline: die Baum-Knoten von CodeTools (simpleparser/CodeTreeNode)
-  sind auf diesem System nicht erreichbar - die Unit `simpleparser` fehlt
-  (weder Quelltext noch .ppu), also ist ein Ueberblick ueber dieerklaerungen
-  einer Einheit nicht zuverlaessig aus CodeTools zu holen. Statt zu raten
-  (Zeilen mit `procedure`/`function` abzusuchen) gibt es das Werkzeug nicht;
-  dafuer liefern hover_info und find_usages die Stellen, an denen etwas steht. }
+  No code outline: CodeTools tree nodes (simpleparser/CodeTreeNode)
+  are not accessible on this system - the unit `simpleparser` is missing
+  (neither source code nor .ppu), so an overview of the explanations
+  not reliably fetch a unit from CodeTools. Instead of guessing
+  (to search lines with `procedure`/`function`) the tool does not exist;
+  For this purpose, hover info and find usages provide the places where something stands.}
 unit lm.tools.code;
 
 {$mode objfpc}{$H+}
@@ -27,13 +28,13 @@ implementation
 uses
   lm.log, LazFileUtils, lm.textscan, lm.projectpaths;
 
-{ Die Projektdateien und offenen Editoren einsammeln: CollectSearchFiles und
-  CollectDeclarationLines stehen jetzt in lm.ideapi (sie brauchen nur IdeApi),
-  damit find_definition, hover_info, find_usages und der Compiler-Dialog
-  dieselbe Liste verwenden. }
+{Collect the project files and open editors: CollectSearchFiles and
+  CollectDeclarationLines are now in lm.ideapi (you only need IdeApi),
+  thus find definition, hover info, find usages and the compiler dialogue
+  use the same list.}
 
 type
-  { Basisklasse: fuehrt Body() im IDE-Hauptthread aus. }
+  {Base class: executes Body() in the IDE main thread.}
   TCodeBodyTool = class(TLMTool)
   private
     FArgs: TJSONObject;
@@ -65,21 +66,21 @@ begin
   FRes := Body(FArgs, FErr);
 end;
 
-{ True, wenn die IDE die Quelle selbst traegt: ein offener Editor oder ein
-  CodeTools-Puffer. Eine nie gespeicherte Einheit (ein Projekt ohne .lpi) und
-  eine ungespeicherte Editor-Aenderung gibt es auf der Platte nicht — oder
-  nicht in der Fassung, die der Nutzer sieht. Ohne diesen Weg waere die Stelle,
-  an der gerade gearbeitet wird, fuer die Werkzeuge nicht auffindbar (Befund
-  2026-11-14: ein nie gespeichertes Projekt, find_usages fand den Bezeichner in
-  seiner eigenen Datei nicht). }
+{True, if the IDE carries the source itself: an open editor or an
+  CodeTools buffer. A never saved unit (a project without .lpi) and
+  There is no unstored editor change on the disk — or
+  Not in the version that the user sees. Without this path would be the place,
+  which is currently being worked on, cannot be found for the tools (finding
+  2026-11-14: a never-saved project; find_usages found the identifier only in
+  its own file).}
 function IdeHoldsSource(const aFile: string): Boolean;
 begin
   Result := (IdeApi.EditorIndexOfSourceName(aFile) >= 0)
     or (IdeApi.CodeBufferForFile(aFile) <> nil);
 end;
 
-{ Der Bezeichner an der Stelle — aus dem Text, den die IDE fuer die Quelle sieht
-  (Editor-Puffer mit ungespeicherten Aenderungen, sonst die Plattendatei). }
+{The identifier at the point — from the text that the IDE sees for the source
+  (Editor buffer with unstored changes, otherwise the disk file).}
 function WordAtSourcePosition(const aFile: string; aLine, aCol: Integer;
   out aWord: string): Boolean;
 var
@@ -91,9 +92,9 @@ begin
   Result := False;
 end;
 
-{ Wort-Scan ueber die Quellen, die die IDE sieht: Dateien auf der Platte und
-  Puffer ohne Plattendatei. aBufferHits (ein Zaehler des Aufrufers, hier
-  erhoeht) zaehlt die Fundstellen, die aus einem ungespeicherten Puffer kamen. }
+{Word scan over the sources that the IDE sees: files on the disk and
+  Buffer without disk file. aBufferHits (a numerator of the caller, here)
+  counts the locations that came from an unstored buffer.}
 function ScanSourcesForWord(aSources: TStrings; const aWord: string;
   aSkip, aHits: TStringList; var aBufferHits: Integer): Integer;
 var
@@ -134,8 +135,8 @@ begin
   end;
   if not FileExistsUTF8(aFile) and not IdeHoldsSource(aFile) then
   begin
-    { Ein Name, den weder die Platte noch die IDE kennt, ist ein Tippfehler oder
-      eine Datei eines anderen Projekts — kein Grund zu raten. } 
+    {A name that neither the plate nor the IDE knows is a typo or
+      a file from another project — no reason to guess.}
     aErr := 'file not found: ' + aFile
       + ' - no such file on disk, and the IDE holds no open editor or CodeTools '
       + 'buffer under this name either';
@@ -144,9 +145,9 @@ begin
   Result := True;
 end;
 
-{ Die Quelldateien des offenen Projekts, so wie die IDE sie versteht — fuer ein
-  Werkzeug, das nur die Kandidaten braucht und keinen Bericht ueber Puffer oder
-  Mehrdeutigkeit will. } 
+{The source files of the open project, as the IDE understands them — for a
+  tool that only needs the candidates and does not report on buffer or
+  ambiguity.}
 procedure ProjectSourceCandidates(aOut: TStrings);
 var
   junk: TStringList;
@@ -159,8 +160,8 @@ begin
   end;
 end;
 
-{ Die Mehrdeutigkeits-Antwort von CollectSearchFilesEx: ein Objekt pro Name, mit
-  name / used / also_exists[]. } 
+{The ambiguity answer of CollectSearchFilesEx: one object per name, with
+  name / used / also_exists[].}
 function AmbiguousEntry(aAmb: TJSONArray; const aName: string): TJSONObject;
 var
   i: Integer;
@@ -198,15 +199,15 @@ begin
   end;
 end;
 
-{ Dieselbe Stelle, aber mit den Kandidaten, die das Projekt hergibt: ein
-  relativer Name aus einem nie gespeicherten Projekt kann an mehreren Orten
-  existieren (der Projektordner fehlt, und die IDE arbeitet als Prozess in
-  einem ganz anderen Ordner). Der erste Kandidat ist eine Regel, keine
-  Erkenntnis. Darum fragt die Stelle nach: ein Kandidat, der hier keinen
-  Bezeichner traegt, kann nicht gemeint sein, und findet sich gar keiner, sagt
-  die Antwort, welche Orte gemeint sein koennen — suchen und benennen in der
-  falschen gleichnamigen Datei ist der teuerste Fehler, den diese Werkzeuge
-  machen koennen. } 
+{Same job, but with the candidates that the project gives: a
+  relative name from a never saved project can be found in several places
+  exist (the project folder is missing, and the IDE works as a process in
+  A completely different folder. The first candidate is a rule, no
+  Knowledge. Therefore, the position asks: a candidate who does not
+  The name bears, can not be meant, and no one can be found, says
+  the answer, which places can be meant - search and name in the
+  The wrong file of the same name is the most expensive error that these tools
+  You can do it.}
 function PositionArgsAmong(aArgs: TJSONObject; aCandidates: TStrings;
   out aFile: string; out aLine, aCol: Integer; out aErr: string): Boolean;
 
@@ -247,10 +248,10 @@ begin
   end;
   if found then
   begin
-    { Ein Exit(Result) an dieser Stelle waer eine stillen False-Antwort ohne
-      Fehler: Result ist hier nie gesetzt worden, nur found. Genau das hat die
-      Probe am laufenden IDE-Server gefunden — find_usages und hover_info
-      antworteten leer. }
+    {An exit (result) at this point would be a silent false answer without
+      Error: Result has never been set here, only found. This is exactly what they have
+      Sample found on running IDE server — find usages and hover info
+      antworteten leer.}
     Result := True;
     Exit;
   end;
@@ -258,8 +259,8 @@ begin
     + IntToStr(aCol) + ' - put line/column on the identifier itself';
   if other then
   begin
-    { Der Name existiert woanders auch: das muss hier stehen, sonst haelt der
-      Aufrufer die untersuchte Datei fuer die einzige. }
+    {The name also exists elsewhere: it must be here, otherwise the
+      Caller the examined file for the only one.}
     aErr := aErr + LineEnding + 'this name stands at more than one place and '
       + 'none of them carries an identifier at this position. Candidates from '
       + 'the open project:';
@@ -269,8 +270,8 @@ begin
   end;
 end;
 
-{ Prueft nicht die Stelle, sondern die Datei: eine, die die IDE haelt, ist auch
-  ohne Plattendatei eine Datei. } 
+{Check not the location, but the file: one that holds the IDE is also
+  without disk file a file.}
 
 function PathEndsWithSource(const aFile: string): Boolean;
 var
@@ -281,7 +282,7 @@ begin
             (e = '.dpr') or (e = '.p');
 end;
 
-{ 'C:\x\a.pas:12:5' oder '/x/a.pas:12:5' in Datei, Zeile, Spalte wenden. }
+  {'C:\x\a.pas:12:5' or '/x/a.pas:12:5' into file, line and column.}
 procedure AddPosParts(aObj: TJSONObject; const aHead: string);
 var
   c1, c2: Integer;
@@ -305,7 +306,7 @@ begin
   aObj.Add('column', StrToIntDef(tail, 0));
 end;
 
-{ --- code_outline --- }
+{--- code_outline ---}
 
 type
   TCodeOutlineTool = class(TCodeBodyTool)
@@ -325,7 +326,7 @@ begin
     + 'nothing is resolved or evaluated - for a declaration you can rely on, use '
     + 'find_definition. Answers {file, origin, outline:[{kind,name,line,scope,'
     + 'detail}], counts, truncated, note}.');
-  Writing := False;  { liest nur }
+  Writing := False;  {read only}
   ResultCharBudget := 12000;
   SetLength(Spec, 2);
   Spec[0].Name := 'filename'; Spec[0].Typ := ptString; Spec[0].Required := True;
@@ -410,7 +411,7 @@ begin
     parts.Free;
   end;
 end;
-{ --- find_usages --- }
+{--- find_usages ---}
 
 type
   TFindUsagesTool = class(TCodeBodyTool)
@@ -427,9 +428,10 @@ begin
     + 'whole-word scan). Handles unsaved data: a project that was never saved and '
     + 'an editor with unsaved changes are searched from the IDE buffers, and the '
     + 'answer names what could not be read at all. '
-    + 'Answers {count, usages:[{file,line,column,text}]} - the place to start '
-    + 'before a rename or when following a symbol.');
-  Writing := False;  { liest nur - der Read-only-Schalter der Einstellungen laesst es immer zu }
+    + 'Answers {root, count, usages:[{file,line,column,text}]} - the place to start '
+    + 'before a rename or when following a symbol; root names the project folder '
+    + 'that was searched ("" if the project was never saved).');
+  Writing := False;  {only reads - the read-only switch of the settings always allows}
   ResultCharBudget := 12000;
   SetLength(Spec, 4);
   Spec[0].Name := 'unit_file'; Spec[0].Typ := ptString; Spec[0].Required := True;
@@ -443,8 +445,8 @@ begin
   Spec[3].Description := 'unused yet, reserved: CodeTools already returns interface and implementation hits';
 end;
 
-{ Der Identifier an der gewünschten Stelle: ohne ihn kann kein Wort-Scan helfen.
-  FindUsages braucht ihn für die Nachprüfung über alle Projektdateien. }
+{The identifier in the desired place: without it, no word scan can help.
+  FindUsages needs it for verification of all project files.}
 function TFindUsagesTool.Body(aArgs: TJSONObject; out aErr: string): string;
 var
   fn, ident, ctErr: string;
@@ -475,8 +477,8 @@ begin
   amb := TJSONArray.Create;
   try
     nbuf := 0;
-    { Erst die Kandidaten des Projekts, dann die Stelle: ein relativer Name aus
-      einem nie gespeicherten Projekt ist erst nach dieser Aufloesung weissbar. } 
+    {First the candidates of the project, then the job: a relative name from
+      a never saved project is only known after this solution.}
     CollectSearchFilesEx(files, buffers, unresolved, fromHist, amb);
     cands.Assign(files);
     for i := 0 to buffers.Count - 1 do
@@ -493,10 +495,10 @@ begin
         + ' - put line/column on the identifier itself';
       Exit;
     end;
-    { CodeTools kennt auch Quellen ohne Plattendatei — es haelt sie selbst im
-      Speicher. Ohne den Puffernamen in der Liste waere die Liste leer und
-      CodeTools wuerde mit 'the file list is empty' abbrechen, genau bei dem
-      Fall, den der Nutzer gerade hat (ein nie gespeichertes Projekt). } 
+    {CodeTools also knows sources without disk file – it keeps them in the
+      Memory. Without the buffer name in the list, the list would be empty and
+      CodeTools was cancelled with 'the file list is empty', just like the
+      Case that the user currently has (a never saved project).}
     ctfiles.Assign(files);
     for i := 0 to buffers.Count - 1 do
       if ctfiles.IndexOf(buffers[i]) < 0 then ctfiles.Add(buffers[i]);
@@ -507,8 +509,8 @@ begin
     broke := (ctErr <> '');
     if broke and not UnitResolutionErrorMsg(ctErr) then
     begin
-      { Ein echter CodeTools-Fehler (nicht nur die AuflösungsLücke) bleibt eine
-        Fehlerantwort — sonst verschleieren wir einen Defekt. }
+      {A real CodeTools error (not just the resolution gap) remains a
+        Error response — otherwise we will hide a defect.}
       aErr := ctErr;
       Exit;
     end;
@@ -517,8 +519,8 @@ begin
     try
       for i := 0 to hits.Count - 1 do
       begin
-        { 'pfad:zeile:spalte' in die drei Felder wenden. Der Pfad kann selbst
-          Doppelpunkte tragen (ein Laufwerk), deshalb wird von hinten gelesen. }
+        {Turn 'path:line:column' into the three fields. The path itself can
+          Colon points carry (a drive), therefore it is read from behind.}
         p := PosEx(': ', hits[i]);
         one := TJSONObject.Create;
         if p > 0 then
@@ -533,9 +535,9 @@ begin
           one.Add('raw', hits[i]);
         arr.Add(one);
       end;
-      { Wort-Scan über dieselben Dateien: CodeTools sieht in dieser Umgebung
-        nur Stellen in EINER Datei (Einheiten-Auflösung fehlt, siehe
-        lm.textscan) — was der Scan findet, kommt als ungeprüfte Zusatzliste. }
+      {Word scan over the same files: CodeTools looks in this environment
+        only digits in ONE file (unit resolution missing, see
+        lm.textscan) — what the scan finds comes as an unchecked additional list.}
       nt := 0;
       nbuf := 0;
       ScanSourcesForWord(files, ident, skip, more, nbuf);
@@ -545,10 +547,15 @@ begin
       o.Add('usages', arr);
       o.Add('text_match_count', nt);
       o.Add('files_searched', files.Count + buffers.Count);
+      {The root against which was sought: in a saved project of the
+        Project folder, for a never saved project (no own)
+        folder. Without this, the model reads the number of searched files,
+        Not knowing which tree was meant.}
+      o.Add('root', IdeApi.ActiveProjectFolder);
       if nbuf > 0 then o.Add('text_matches_from_unsaved_buffers', nbuf);
       if buffers.Count > 0 then
       begin
-        { Quellen, die es auf der Platte nicht gibt: nur im IDE-Editor. } 
+        {Sources that do not exist on the plate: only in the IDE editor.}
         arr := TJSONArray.Create;
         for i := 0 to buffers.Count - 1 do arr.Add(buffers[i]);
         o.Add('unsaved_buffer_files', arr);
@@ -561,17 +568,17 @@ begin
       end;
       if fromHist.Count > 0 then
       begin
-        { Dieses Projekt hat keinen eigenen Ordner (nie gespeichert): diese
-          Dateien lagen im Ordner einer Datei, die sich die IDE gemerkt hat. } 
+        {This project does not have its own folder (never saved): these
+          Files were in the folder of a file that the IDE remembered.}
         arr := TJSONArray.Create;
         for i := 0 to fromHist.Count - 1 do arr.Add(fromHist[i]);
         o.Add('found_via_ide_open_files_history', arr);
       end;
       if amb.Count > 0 then
       begin
-        { Derselbe Tragename liegt an mehreren Orten. Suchen kann man in so einer
-          Lage nur in einer der Dateien — welche gemeint war, weiss allein der
-          Aufrufer, also nennt die Antwort die gewaehlte und den Rest. } 
+        {The same worm is in several places. You can search in such a
+          Location only in one of the files — which was meant, only the
+          Caller, so the answer calls the selected and the rest.}
         o.Add('ambiguous_files', amb);
         amb := nil;
         o.Add('ambiguity_note', 'the same file name exists in more than one '
@@ -640,7 +647,7 @@ begin
   end;
 end;
 
-{ --- hover_info --- }
+{--- hover_info ---}
 
 type
   THoverInfoTool = class(TCodeBodyTool)
@@ -655,7 +662,7 @@ begin
     'What the IDE would show as a hint for the identifier at unit_file/line/' +
     'column: its declaration or type (CodeTools FindSmartHint). Cheap way to ' +
     'check a symbol without opening the file.');
-  Writing := False;  { liest nur - der Read-only-Schalter der Einstellungen laesst es immer zu }
+  Writing := False;  {only reads - the read-only switch of the settings always allows}
   ResultCharBudget := 4000;
   SetLength(Spec, 3);
   Spec[0].Name := 'unit_file'; Spec[0].Typ := ptString; Spec[0].Required := True;
@@ -678,9 +685,8 @@ var
   found: Integer;
 begin
   aErr := '';
-  { Der Name kann relativ sein (ein nie gespeichertes Projekt) und an mehreren
-    Orten stehen: erst aufloesen, dann die Stelle nehmen, die dort einen
-    Bezeichner traegt. } 
+  {The name can be relative (a never-saved project) and stand in several places:
+    first resolve, then take the place where the identifier is stored.}
   cands := TStringList.Create;
   try
     ProjectSourceCandidates(cands);
@@ -695,8 +701,8 @@ begin
     aErr := ctErr;
     Exit;
   end;
-  { Fallback (lm.textscan): in dieser IDE schlägt das Nachschlagen über
-    Einheiten fehl — suchen wir die Deklarationszeile des Wortes per Muster. }
+  {Fallback (lm.textscan): in this IDE, lookup over
+    Units fail — let’s find the word’s declaration line by pattern.}
   if not WordAtSourcePosition(fn, ln, cl, ident) then
   begin
     aErr := ctErr;
@@ -729,7 +735,7 @@ begin
   end;
 end;
 
-{ --- rename_symbol --- }
+{--- rename_symbol ---}
 
 type
   TRenameSymbolTool = class(TCodeBodyTool)
@@ -806,10 +812,10 @@ begin
   fromHist := TStringList.Create;
   premod := TStringList.Create;
   amb := TJSONArray.Create;
-  ctfiles := nil; { wird erst spaeter erzeugt; der finally block ruft immer
-    .Free dafuer auf — ein nicht initialisierter Zeiger dort ist ein Access
-    Violation der IDE, nicht eine Fehlermeldung (2026-11-14 im mehrdeutigen
-    Zweig von rename_symbol gelaufen) }
+  ctfiles := nil; {is produced later; The finally block always calls
+    .Free for on — an uninitialized pointer there is an access
+    Violation of the IDE, not an error message (2026-11-14 in the ambiguous)
+    Branch of rename symbol runs}
   try
     CollectSearchFilesEx(files, buffers, unresolved, fromHist, amb);
     cands.Assign(files);
@@ -818,25 +824,25 @@ begin
     if not PositionArgsAmong(aArgs, cands, fn, ln, cl, aErr) then Exit;
     if AmbiguousForName(amb, aArgs.Get('unit_file', '')) then
     begin
-      { Umbenennen schreibt in Dateien. Unter mehreren gleichnamigen Dateien
-        waer die Wahl eine Vermutung, und die kostet Arbeit des Nutzers. } 
+      {Renaming writes to files. Among several eponymous files
+        The choice would be a guess, and that costs the work of the user.}
       aErr := 'rename_symbol refused: this name exists at more than one place, '
         + 'and a rename cannot guess which one is meant. Pass unit_file with the '
         + 'full path of the file you mean; the places this project resolves it '
         + 'to are: ' + AmbiguousList(amb, aArgs.Get('unit_file', ''));
       Exit;
     end;
-    { CodeTools haelt auch Quellen ohne Plattendatei im Speicher. Ohne ihren Namen
-      in der Liste waere die Liste bei einem nie gespeicherten Projekt leer und
-      CodeTools faende keine Referenz — genau der Fall, in dem das Werkzeug
-      sonst grundlos 'no reference found' meldete. }
+    {CodeTools also keeps sources without disk file in memory. Without his name
+      in the list, the list would be empty for a never saved project and
+      CodeTools does not make a reference — exactly the case in which the tool
+      otherwise it would report 'no reference found' without reason.}
     ctfiles := TStringList.Create;
     ctfiles.Assign(files);
     for i := 0 to buffers.Count - 1 do
       if ctfiles.IndexOf(buffers[i]) < 0 then ctfiles.Add(buffers[i]);
-    { Vorher merken, welchen Puffern die IDE eigene ungespeicherte Aenderungen
-      zutraut: nur bei einem vorher sauberen Puffer darf nach unserem Schreib-
-      vorgang zwangsweise neu geladen werden. }
+    {First remember which buffers the IDE own unstored changes
+      trust: only with a previously clean buffer, according to our writing-
+      The process is forcibly reloaded.}
     for i := 0 to files.Count - 1 do
       premod.Add(BoolToStr(IdeApi.CodeBufferIsModified(files[i]), True));
     n := CTRenameSymbol(fn, ln, cl, oldn, newn, ctfiles, changed, renamesBuf,
@@ -854,9 +860,9 @@ begin
         o.Add('note', 'no file had to be written: CodeTools kept the changes in the IDE editors (unsaved)');
       if (buffers.Count > 0) or (renamesBuf.Count > 0) then
       begin
-        { Quellen ohne Plattendatei — ein nie gespeichertes Projekt, eine nie
-          gespeicherte Einheit. Der Umbenennungs-Weg ueber die Platte endet vor
-          ihnen, und das muss in die Antwort. } 
+        {Sources without disk file — a never saved project, a never
+          stored unit. The renaming path over the plate ends before
+          to them, and that must be in the answer.}
         arr := TJSONArray.Create;
         for i := 0 to buffers.Count - 1 do arr.Add(buffers[i]);
         for i := 0 to renamesBuf.Count - 1 do
@@ -869,11 +875,11 @@ begin
       end;
       if fromHist.Count > 0 then
       begin
-        { Hier ist Vorsicht angebracht: die Dateien liegen auf der Platte, aber
-          die IDE kennt sie nur unter einem relativen Namen, weil das Projekt
-          nie gespeichert wurde. Ein Speichern aus dem IDE-Editor heraus kann
-          den Umbenennungsstand zurueckschreiben, und ein Speichern unter einem
-          neuen Ordner zieht die Projektdatei nach. } 
+        {Caution is appropriate here: the files are on the disk, but
+          the IDE knows them only under a relative name, because the project
+          was never stored. Saving from the IDE editor can
+          the renaming status, and a storage under a
+          The new folder pulls the project file.}
         arr := TJSONArray.Create;
         for i := 0 to fromHist.Count - 1 do arr.Add(fromHist[i]);
         o.Add('found_via_ide_open_files_history', arr);
@@ -886,11 +892,11 @@ begin
       end;
       if amb.Count > 0 then
       begin
-        { Fuer eine Umbenennung ist das der gefaehrlichste Fall: geschrieben wird
-          in eine von mehreren gleichnamigen Dateien, und welche gemeint war,
-          weiss nur der Aufrufer. Also beide nennen - aber ohne zu behaupten,
-          die umbenannte Datei waere eine davon: die Liste beschreibt die
-          Projekt-Namen, nicht unbedingt das Ziel des Aufrufs. }
+        {For a renaming, this is the most dangerous case: it is written
+          in one of several files of the same name, and which was meant,
+          Only the caller knows. So name both - but without claiming,
+          the renamed file would be one of them: the list describes the
+          Project names, not necessarily the objective of the call.}
         o.Add('ambiguous_files', amb);
         amb := nil;
         o.Add('ambiguity_note', 'the project resolves some of its own file names '
@@ -900,11 +906,11 @@ begin
           + 'ambiguous - pass the full path when one of these names is what you '
           + 'meant, and check the other places by hand');
       end;
-      { Die IDE-Puffer der geschriebenen Dateien nachziehen, sonst gilt der IDE
-        die Datei als "auf dem Datenträger geaendert" und sie fragt vor dem
-        nächsten Bauen modal nach (Befund 2026-11-14: dieses Dialogfeld hielt
-        DoBuildProject 82 Sekunden). Dieser Zweig sitzt schon im Hauptthread,
-        deshalb hier direkt und nicht über den Nachschreibe-Haken. }
+      {Remove the IDE buffers of the written files, otherwise the IDE applies
+        the file as "modified on the disk" and it asks before the
+        next building modal (finding 2026-11-14: this dialog field held up)
+        DoBuildProject 82 seconds. This branch is already in the main thread,
+        Therefore, here directly and not via the rewrite hook.}
       held := TStringList.Create;
       try
         reloaded := 0;
@@ -938,10 +944,10 @@ begin
       finally
         held.Free;
       end;
-      { Ehrliche Pruefung: steht der alte Name noch in einer Projektdatei oder
-      in einem IDE-Puffer ohne Plattendatei, hat die Umbenennung diese Stelle
-      uebersehen (in dieser IDE schlaegt die Einheiten-Aufloesung fehl) — das
-      verschweigen wir nicht. } 
+      {Honest assessment: is the old name still in a project file or
+      in an IDE buffer without disk file, the renaming has this location
+      (in this IDE, the unit solution fails)
+      Let us not hide it.}
       ScanSourcesForWord(files, oldn, nil, remain, nbuf);
       ScanSourcesForWord(buffers, oldn, nil, remain, nbuf);
       o.Add('complete', remain.Count = 0);

@@ -1,20 +1,21 @@
+{ SPDX-License-Identifier: Apache-2.0 }
 unit lm.mcp.server;
 
-{ Der Server: ein einfacher HTTP-Server im IDE-Prozess, ein Endpoint /mcp.
+{The server: a simple HTTP server in the IDE process, an endpoint /mcp.
 
-  Gemacht mit fphttpserver (TFPHTTPServer, Threaded = True), genau so wie die
-  IDE selbst ihren TestInsight-Server betreibt
-  (components/fpcunit/ide/testinsightserver.pas: Start über einen Worker-Thread,
-  der Active := True setzt; Stop über OnRequest := nil, Active := False, eine
-  "Fake"-Verbindung, die den blockierenden Accept freigibt, dann WaitFor).
+  Made with fphttpserver (TFPHTTPServer, Threaded = True), just like the
+  the IDE itself runs its TestInsight server
+  (components/fpcunit/ide/testinsightserver.pas): start via a worker thread,
+  the active sets :=true; Stop via OnRequest := nil, Active := False, one
+  "Fake" connection that releases the blocking accept, then WaitFor.
 
-  Die gebundene Version von fphttpserver/FPC 3.2.2 hat keine `Address`-Eigenschaft
-  (die Quelle unter /usr/share/fpcsrc ist neuer als die installierte .ppu):
-  einen Bind auf 127.0.0.1 kann man hier nicht machen. Der Server lauscht auf
-  allen Interfaces, und die Absicherung liegt im Request-Pfad (fremde
-  Absender werden mit 403 verworfen, siehe lm.mcp.protocol.Preflight).
+  The bound version of fphttpserver/FPC 3.2.2 has no `Address` property
+  (the source under /usr/share/fpcsrc is newer than the installed .ppu):
+  A bind on 127.0.0.1 cannot be made here. The server is listening
+  all interfaces, and the protection is in the request path (foreign)
+  Senders are discarded with 403, see lm.mcp.protocol.Preflight.
 
-  Kein SSE: GET /mcp liefert 405, das akzeptiert der Client. }
+  No SSE: GET /mcp delivers 405, which the client accepts.}
 
 {$mode objfpc}{$H+}
 
@@ -26,13 +27,13 @@ uses
 
 const
   MCP_ENDPOINT = '/mcp';
-  { Die Frist fuer einen Handoff in den IDE-Hauptthread waehrend eines
-    Requests. pi wartet 60 s auf eine Antwort; 55 s lassen Raum fuer die
-    Antwort selbst. }
+  {The deadline for a handoff in the IDE main thread during a
+    Requests. pi waits 60 s for an answer; 55 s leave room for the
+    answer itself.}
   MCP_REQUEST_HANDOFF_MS = 55000;
 
 type
-  { Der Annahme-Worker: setzt Active und blockiert im Accept. }
+  {The acceptance worker: sets Active and blocks in the Accept.}
   TLMAcceptThread = class(TThread)
   private
     FSrv: TFPHTTPServer;
@@ -87,7 +88,7 @@ implementation
 uses
   lm.log, lm.procutil;
 
-{ TLMAcceptThread }
+{TLMAcceptThread}
 
 constructor TLMAcceptThread.Create(aSrv: TFPHTTPServer);
 begin
@@ -106,7 +107,7 @@ begin
   end;
 end;
 
-{ TMCPServer }
+{TMCPServer}
 
 constructor TMCPServer.Create(aReg: TLMToolRegistry; aCfg: TLMConfig;
   const aServerVersion: string);
@@ -156,9 +157,9 @@ end;
 function TMCPServer.HeaderValue(aReq: TFPHTTPConnectionRequest;
   const aName: string): string;
 begin
-  { Die Header, die httpdefs kennt (Host, Authorization, Content-Type ...),
-    liegen in eigenen Eigenschaften; der Rest - Origin, Mcp-Session-Id,
-    MCP-Protocol-Version - in CustomHeaders als Name=Wert-Zeilen. }
+  {The headers that httpdefs knows (host, authorization, content type ...),
+    lie in their own characteristics; the rest - Origin, Mcp-Session-Id,
+    MCP-Protocol version - in CustomHeaders as name=value lines.}
   Result := Trim(aReq.CustomHeaders.Values[aName]);
 end;
 
@@ -215,7 +216,7 @@ begin
     if path = '' then path := '/'
     else path := '/' + path;
 
-    { Pruefung vor jeder Arbeit: Absender, Host/Origin, Token. }
+    {Test before each work: sender, host/origin, token.}
     pf := FCore.Preflight(ARequest.RemoteAddr,
       HeaderValue(ARequest, 'Origin'), ARequest.Host, ARequest.Authorization);
     if not pf.OK then
@@ -233,7 +234,7 @@ begin
 
     if SameText(ARequest.Method, 'GET') then
     begin
-      { Kein SSE-Strom. Der Client (pi) kommt mit 405 klar. }
+      {No SSE electricity. The client (pi) manages with 405.}
       SendPlain(AResponse, 405, 'use POST /mcp; this server sends no event stream');
       Exit;
     end;
@@ -275,7 +276,7 @@ begin
       try
         SendPlain(AResponse, 500, 'the server could not handle this request');
       except
-        { nichts weiter: die Verbindung geht trotzdem zu Ende }
+        {nothing more: the connection still ends}
       end;
     end;
   end;
@@ -301,8 +302,8 @@ begin
     Exit;
   end;
 
-  { Die Frist fuer Handoffs wird einmal gesetzt, nicht pro Request: mehrere
-    Request-Threads wuerden sich sonst gegenseitig die Frist verbiegen. }
+  {The deadline for handoffs is set once, not per request: several
+    Otherwise, request threads would bend each other's deadlines.}
   FSavedHandoffMs := MainThreadHandoffTimeoutMs;
   FSavedWarnMs := MainThreadHandoffWarnMs;
   SetMainThreadHandoffLimitsForTesting(MCP_REQUEST_HANDOFF_MS, FSavedWarnMs);
@@ -334,11 +335,11 @@ begin
     FreeAndNil(FThread);
     Exit;
   end;
-  { Der lauschende Socket darf nicht an ein Programm vererbt werden, das die IDE
-    unter dem Debugger startet: das Kind haelt dann den Hafen, die IDE laesst
-    sich nicht neu hochfahren, und eine Sonde trifft ins Leere (LIMITATIONS Punkt
-    22). Nur dieser eine Socket bekommt das Brill - die Pipes des Debuggers
-    bleiben, wie sie sind. }
+  {The listening socket must not be inherited to a program that has the IDE
+    starts under the debugger: the child then holds the port, the IDE leaves
+    Do not restart, and a probe hits the void (LIMITATIONS point)
+    22). Only this one socket gets the Brill - the pipes of the debugger
+    Stay as they are.}
   if MarkListeningSocketCloseOnExec(FCfg.Port, cloNote) then
     LogLn(llInfo, 'lm.mcp.server: listening socket will not survive an exec: ' +
       cloNote)
@@ -359,7 +360,7 @@ begin
     FHTTP.OnRequest := nil;
     FRunning := False;
     FHTTP.Active := False;
-    { Der Annahme-Thread steckt im Accept; eine echte Verbindung weckt ihn. }
+    {The acceptance thread is in the accept; A real connection awakens him.}
     try
       TInetSocket.Create('127.0.0.1', FHTTP.Port, 10, nil).Free;
     except
@@ -384,8 +385,8 @@ begin
     end;
   end;
   FCore.DropAllSessions;
-  { Die Standard-Frist zurueck: andere IDE-Arbeitnehmer sollen nicht an einer
-    Request-Frist von 55 s haengen. }
+  {The standard deadline: other IDE employees should not be at
+    Request period of 55 seconds.}
   SetMainThreadHandoffLimitsForTesting(FSavedHandoffMs, FSavedWarnMs);
 end;
 

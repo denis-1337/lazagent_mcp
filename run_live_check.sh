@@ -1,25 +1,24 @@
 #!/bin/bash
-# lazagent_mcp — Pruefung der IDE-Werkzeuge gegen eine laufen IDE.
-# Ohne IDE ist nichts von dem, was hier geprueft wird, pruefbar: Debugger,
-# Editoren, Projekt. Dieses Skript oeffnet ein kleines Hilfsprogramm im /tmp,
-# baut es, haelt es auf einer Zeile an und prueft, was die Debugger-Werkzeuge
-# ueber MCP zurueckgeben. Danach ist die IDE wieder ohne Projekt und das
-# Hilfsprojekt ist weg.
+# lazagent_mcp — check the IDE tools against a running IDE.
+# Without an IDE none of what is checked here can be checked: debugger, editors,
+# projects. This script opens a small helper program in /tmp, builds it, stops
+# it on a line and checks what the debugger tools return over MCP. Afterwards
+# the IDE has no project again and the helper project is gone.
 #
-#   ./run_live_check.sh                    gegen 127.0.0.1:4571
-#   LM_PORT=4572 ./run_live_check.sh       gegen einen anderen Port
-#   LM_SCRATCH_IDE=1 ./run_live_check.sh   eigene IDE in einer leeren Ablage
+#   ./run_live_check.sh                    against 127.0.0.1:4571
+#   LM_PORT=4572 ./run_live_check.sh       against another port
+#   LM_SCRATCH_IDE=1 ./run_live_check.sh   own IDE in an empty store
 #
-# Die eigene IDE (LM_SCRATCH_IDE) laeuft in einem leeren --pcp-Ordner auf einem
-# eigenen Hafen (LM_PORT, Default 4599) und wird am Ende wieder beendet. Das
-# braucht ein X-Display (DISPLAY, Default :0) und das IDE-Programm
-# (LM_LAZARUS_BIN, Default ~/.lazarus/bin/lazarus). Nichts an der normalen IDE
-# des Benutzers wird dabei angefasst.
+# The own IDE (LM_SCRATCH_IDE) runs in an empty --pcp directory on its own port
+# (LM_PORT, default 4599) and is stopped at the end. It needs an X display
+# (DISPLAY, default :0) and the IDE program (LM_LAZARUS_BIN, default
+# ~/.lazarus/bin/lazarus). Nothing in the user's normal IDE is touched.
 set -u
 cd "$(dirname "$0")"
 
 IDE_PID=""
 XVFB_PID=""
+WM_PID=""
 PCPBASE="${LM_SCRATCH_PCP:-/tmp/lm_pcp_check}"
 LOGDIR="${LM_SCRATCH_LOG_DIR:-/tmp/lm_scratch_ide}"
 
@@ -31,7 +30,7 @@ stop_scratch_ide() {
     sleep 0.5
   done
   if kill -0 "$IDE_PID" 2>/dev/null; then
-    echo "die Hilfs-IDE ($IDE_PID) hoert nicht auf SIGTERM - SIGKILL" >&2
+    echo "the helper IDE ($IDE_PID) ignores SIGTERM - SIGKILL" >&2
     kill -9 "$IDE_PID" 2>/dev/null || true
   fi
   IDE_PID=""
@@ -45,114 +44,302 @@ stop_xvfb() {
   XVFB_PID=""
 }
 
+stop_wm() {
+  [ -n "$WM_PID" ] || return 0
+  kill -TERM "$WM_PID" 2>/dev/null || true
+  sleep 0.5
+  kill -0 "$WM_PID" 2>/dev/null && kill -9 "$WM_PID" 2>/dev/null || true
+  WM_PID=""
+}
+
+
+PCP="${LAZARUS_CONFIG_DIR:-$HOME/.lazarus}"
 SCRATCH="${LM_SCRATCH_IDE:-}"
 if [ -n "$SCRATCH" ]; then
-  LAZBIN="${LM_LAZARUS_BIN:-$HOME/.lazarus/bin/lazarus}"
+  LAZBIN="${LM_LAZARUS_BIN:-$PCP/bin/lazarus}"
   PORT="${LM_PORT:-4599}"
   if [ ! -x "$LAZBIN" ]; then
-    echo "kein IDE-Programm zum Starten: $LAZBIN"
-    echo "mit install_ide.sh bauen, dann liegt es in ~/.lazarus/bin/lazarus"
+    echo "no IDE program to start: $LAZBIN"
+    echo "build with install_ide.sh; it is then in ~/.lazarus/bin/lazarus"
     exit 2
   fi
   if ss -ltn 2>/dev/null | grep -q ":$PORT "; then
-    echo "Hafen $PORT ist schon belegt - die Pruefung weiss nicht, wer dort antwortet"
+    echo "port $PORT is already taken - the check does not know who answers there"
     exit 2
   fi
   rm -rf "$PCPBASE"
   mkdir -p "$PCPBASE/lazagent_mcp" "$LOGDIR"
-  # Was die IDE beim ersten Start fragen wuerde, wird uebernommen, nicht
-  # beantwortet: ohne ihre Einstellungsdateien kommt die Ersteinrichtung, und
-  # die kann niemand beantworten. Kopiert werden die Dateien der Ablage, nicht
-  # ihre Bauordner.
-  find "$HOME/.lazarus" -maxdepth 1 -type f \
+  # What the IDE would ask on first start is adopted, not answered: without
+  # its settings files the initial setup appears, and nobody can answer it. The
+  # files of the store are copied, not its build directories.
+  find "$PCP" -maxdepth 1 -type f \
     \( -name '*.xml' -o -name '*.cfg' \) -exec cp {} "$PCPBASE/" \;
-  # Die IDE merkt sich in environmentoptions.xml, mit welchem Programm sie
-  # zuletzt in dieser Ablage lief. Aus einer anderen Ablage uebernommen passt
-  # dieser Pfad nicht, und die IDE fragt nach ('Incorrect configuration
-  # directory found', ide/main.pp:1320) - eine Frage, die niemand beantwortet.
+  if [ ! -f "$PCPBASE/environmentoptions.xml" ]; then
+    echo "the store $PCP has no environmentoptions.xml to take the settings from"
+    echo "the helper IDE would ask its first-start questions and nobody can"
+    echo "answer them. Install first: LAZARUS_CONFIG_DIR=$PCP ./install_ide.sh"
+    exit 2
+  fi
+  # The IDE remembers in environmentoptions.xml with which program it last ran
+  # in this store. Taken from another store this path does not fit, and the IDE
+  # asks ('Incorrect configuration directory found', ide/main.pp:1320) - a
+  # question nobody answers.
   if [ -f "$PCPBASE/environmentoptions.xml" ]; then
     sed -i "s|<LastCalledByLazarusFullPath Value=\"[^\"]*\"/>|<LastCalledByLazarusFullPath Value=\"$LAZBIN\"/>|" \
       "$PCPBASE/environmentoptions.xml"
   fi
+  # The IDE compares the version it reads from the store with its own and asks
+  # ('Upgrade configuration', lazarus ide/main.pp:1345) when they differ. The
+  # store of lazbuild carries no such entry, so the version of the started IDE
+  # is entered. The store writes it as attributes of the Version node
+  # (<Version Value="112" Lazarus="4.8"/>), and the name of the value is an
+  # attribute too (ide/packages/ideconfig/environmentopts.pp:992
+  # GetValue('Version/Lazarus')) - a child element is not read.
+  VER=$(lazbuild --version 2>/dev/null | grep -o '[0-9]\+\.[0-9]\+' | head -1)
+  if [ -n "$VER" ] && [ -f "$PCPBASE/environmentoptions.xml" ]; then
+    if grep -q '<Version[^>]*Lazarus=' "$PCPBASE/environmentoptions.xml"; then
+      sed -i "s|<Version\([^>]*\)Lazarus=\"[^\"]*\"|<Version\1Lazarus=\"$VER\"|" \
+        "$PCPBASE/environmentoptions.xml"
+    elif grep -q '<Version ' "$PCPBASE/environmentoptions.xml"; then
+      sed -i "s|<Version \([^>]*\)/>|<Version \1 Lazarus=\"$VER\"/>|" \
+        "$PCPBASE/environmentoptions.xml"
+    else
+      sed -i "s|</EnvironmentOptions>|<Version Lazarus=\"$VER\"/></EnvironmentOptions>|" \
+        "$PCPBASE/environmentoptions.xml"
+    fi
+  fi
   printf '{"enabled": true, "autostart": true, "port": %s, "read_only": false, "log_level": "error"}\n' \
     "$PORT" > "$PCPBASE/lazagent_mcp/config.json"
   export LAZAGENT_MCP_LOG="$LOGDIR/mcp.log"
-  # Die IDE ist ein Programm mit Fenstern: ohne Display kommt sie nicht hoch.
-  # Fehl das Display des Benutzers, geht ein eigener Xvfb hoch, damit die
-  # Pruefung auch auf einem Rechner ohne Desktop laeuft.
+  # The IDE is a program with windows: without a display it does not come up.
+  # If the user's display is absent, a separate Xvfb comes up so the check also
+  # runs on a machine without a desktop.
   if [ -z "${DISPLAY:-}" ]; then
     if ! command -v Xvfb >/dev/null 2>&1; then
-      echo "kein Display gesetzt und kein Xvfb auf diesem Rechner - die Pruefung"
-      echo "braucht eines (DISPLAY=:0 ./run_live_check.sh oder Xvfb installieren)"
+      echo "no display set and no Xvfb on this machine - the check"
+      echo "needs one (DISPLAY=:0 ./run_live_check.sh or install Xvfb)"
       exit 2
     fi
     NUM=99
     while [ -e "/tmp/.X${NUM}-lock" ]; do NUM=$((NUM + 1)); done
     Xvfb ":$NUM" -screen 0 1280x1024x24 > "$LOGDIR/xvfb.log" 2>&1 &
     XVFB_PID=$!
-    trap 'stop_scratch_ide; stop_xvfb' EXIT INT TERM
+    trap 'stop_scratch_ide; stop_wm; stop_xvfb' EXIT INT TERM
     export DISPLAY=":$NUM"
     sleep 2
-    echo "eigener Display $DISPLAY (Xvfb, pid $XVFB_PID)"
+    echo "own display $DISPLAY (Xvfb, pid $XVFB_PID)"
   fi
-  echo "Hilfs-IDE in $PCPBASE auf Hafen $PORT (Protokolle: $LOGDIR, Display $DISPLAY)"
-  DISPLAY="${DISPLAY:-:0}" setsid "$LAZBIN" --pcp="$PCPBASE" \
+  # On an own Xvfb there is no window manager: without one the IDE windows have
+  # no title, and question detection (wmctrl -l, titles like "Configure")
+  # sees nothing. A light WM is enough; if none exists the check says so
+  # instead of silently missing titles.
+  if command -v metacity >/dev/null 2>&1; then
+    DISPLAY="${DISPLAY:-:0}" setsid metacity --sm-disable \
+      > "$LOGDIR/wm.log" 2>&1 &
+    WM_PID=$!
+  elif command -v openbox >/dev/null 2>&1; then
+    DISPLAY="${DISPLAY:-:0}" setsid openbox \
+      > "$LOGDIR/wm.log" 2>&1 &
+    WM_PID=$!
+  elif command -v xfwm4 >/dev/null 2>&1; then
+    DISPLAY="${DISPLAY:-:0}" setsid xfwm4 \
+      > "$LOGDIR/wm.log" 2>&1 &
+    WM_PID=$!
+  elif command -v icewm >/dev/null 2>&1; then
+    DISPLAY="${DISPLAY:-:0}" setsid icewm \
+      > "$LOGDIR/wm.log" 2>&1 &
+    WM_PID=$!
+  else
+    echo "no window manager found (metacity/openbox/xfwm4/icewm) -"
+    echo "the IDE window titles remain untitled under Xvfb"
+  fi
+  if [ -n "$WM_PID" ]; then
+    sleep 1
+    echo "window manager for the helper display (pid $WM_PID)"
+  fi
+  echo "helper IDE in $PCPBASE on port $PORT (logs: $LOGDIR, display $DISPLAY)"
+  # --skip-checks=All: the store is copied from another installation, so the
+  # IDE would inspect and ask for its directories (lazarus
+  # ide/packages/ideconfig/idecmdline.pas:80 '--skip-checks='). Measured: the
+  # same start without the option sits in the setup dialog forever.
+  # A console program is started by the IDE inside an X terminal (lazarus
+  # components/debuggerintf/fcl-proc331/unix_process.inc:187 DetectXterm), and
+  # a machine without one answers 'Could not detect X-Terminal program' - the
+  # helper program then never reaches its breakpoint. A shim that only runs the
+  # command keeps the output in the pipes of the IDE and needs no window.
+  have_term=0
+  for t in x-terminal-emulator xterm konsole gnome-terminal rxvt xfce4-terminal; do
+    command -v "$t" >/dev/null 2>&1 && have_term=1
+  done
+  if [ "$have_term" != 1 ]; then
+    mkdir -p "$LOGDIR/bin"
+    cat > "$LOGDIR/bin/x-terminal-emulator" <<'SHIM'
+#!/bin/sh
+# Only runs what the IDE asked for: the options of a terminal (-title, -geometry,
+# -e) are stepped over, the program behind -e becomes the process itself.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -e|-E) shift; break ;;
+    -title|-T|-name|-geometry|-fa|-fs|-bg|-fg) shift 2 2>/dev/null || shift ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+[ $# -eq 0 ] && exit 1
+exec "$@"
+SHIM
+    chmod +x "$LOGDIR/bin/x-terminal-emulator"
+    PATH="$LOGDIR/bin:$PATH"
+    export PATH
+    echo "terminal shim for the console program of the check ($LOGDIR/bin)"
+  fi
+  # LAZARUS_CONFIG_DIR for the IDE: the package takes its settings from this
+  # variable before the profile of the IDE (src/ide/lm.config.pas:150). Left as
+  # it is in the environment, the helper IDE would read the port of the
+  # installation (measured: it then sits on 4571 while the check waits for its
+  # own port).
+  DISPLAY="${DISPLAY:-:0}" LAZARUS_CONFIG_DIR="$PCPBASE" setsid "$LAZBIN" --pcp="$PCPBASE" --skip-checks=All \
     > "$LOGDIR/ide.log" 2>&1 &
   IDE_PID=$!
   START=$(date +%s)
-  trap 'stop_scratch_ide; stop_xvfb' EXIT INT TERM
-  hoch=0
-  for _ in $(seq 1 60); do
-    if ss -ltn 2>/dev/null | grep -q ":$PORT "; then hoch=1; break; fi
-    # Eine IDE, die nach ihrem Konfigurationsordner oder nach einem Verzeichnis
-    # fragt, bringt keinen Dienst hervor: ihre Fenster nennt sie ueber den Titel.
-    if DISPLAY="${DISPLAY:-:0}" wmctrl -l 2>/dev/null | grep -qiE         'configure|konfiguration|wizard|assistent|willkommen|directory'; then
-      echo "die Hilfs-IDE fragt etwas (Titel ihrer Fenster):"
-      DISPLAY="${DISPLAY:-:0}" wmctrl -l 2>/dev/null | head -4
-      echo "sie braucht einen fertigen Ablageordner (LM_SCRATCH_PCP) - siehe unten"
-      exit 2
+  trap 'stop_scratch_ide; stop_wm; stop_xvfb' EXIT INT TERM
+  # The store from lazbuild names the installed Lazarus. The code tools of an
+  # IDE read their sources in the tree of the running binary; a check that
+  # starts the rebuilt IDE out of a source tree also has to name that tree -
+  # otherwise the units of the LCL have no path and the rename of the designer
+  # fails (measured: 'Include-Datei nicht gefunden "lcl_defines.inc"' on the
+  # line {$I lclDefines} of lcl/graphics.pp:20).
+  LAZHOME=$(dirname "$LAZBIN")
+  if [ -f "$PCPBASE/environmentoptions.xml" ] \
+     && grep -q '<LazarusDirectory Value=' "$PCPBASE/environmentoptions.xml"; then
+    sed -i "s|<LazarusDirectory Value=\"[^\"]*\"|<LazarusDirectory Value=\"$LAZHOME\"|" \
+      "$PCPBASE/environmentoptions.xml"
+  fi
+  # Debugger backend: an IDE without a backend runs the program through the
+  # process debugger, whose Caption is '(none)' (lazarus
+  # ide/packages/idedebugger/processdebugger.pp:234) and whose commands are only
+  # run, stop and environment (:215). Nothing then stands still, so no
+  # breakpoint, frame or local value of the check can succeed. The shape of the
+  # entry follows ide/packages/idedebugger/test/testxmlopts.pas:130.
+  DEBGDB=$(command -v gdb 2>/dev/null || true)
+  DEBLDB=$(command -v lldb 2>/dev/null || true)
+  DEBCLASS='TGDBMIDebugger'; DEBNAME='gdb'; DEBPATH="$DEBGDB"
+  if [ -z "$DEBGDB" ] && [ -n "$DEBLDB" ]; then
+    DEBCLASS='TLLDBDebugger'; DEBNAME='lldb'; DEBPATH="$DEBLDB"
+  fi
+  DEBF="$PCPBASE/debuggeroptions.xml"
+  if [ -n "$DEBPATH" ]; then
+    if [ -f "$DEBF" ] && grep -q 'ConfigClass=' "$DEBF"; then
+      :
+    elif [ -f "$DEBF" ] && grep -q '<Backends Version="1"/>' "$DEBF"; then
+      sed -i "s|<Backends Version=\"1\"/>|<Backends Version=\"1\"><Config ConfigName=\"$DEBNAME\" ConfigClass=\"$DEBCLASS\" DebuggerFilename=\"$DEBPATH\" Active=\"True\"/></Backends>|" "$DEBF"
+    elif [ -f "$DEBF" ] && grep -q '<Backends Version="1">' "$DEBF"; then
+      sed -i "s|</Backends>|<Config ConfigName=\"$DEBNAME\" ConfigClass=\"$DEBCLASS\" DebuggerFilename=\"$DEBPATH\" Active=\"True\"/></Backends>|" "$DEBF"
+    else
+      printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<CONFIG>' \
+        '  <Debugger Version="1">' '    <Backends Version="1">' \
+        "      <Config ConfigName=\"$DEBNAME\" ConfigClass=\"$DEBCLASS\" DebuggerFilename=\"$DEBPATH\" Active=\"True\"/>" \
+        '    </Backends>' '  </Debugger>' '</CONFIG>' > "$DEBF"
+    fi
+  fi
+  up=0
+  asked=0
+  # A cold profile scans the FPC and Lazarus sources before it comes up; in a
+  # container that is minutes (measured: no service after 120 s there). The
+  # loop leaves as soon as the port answers, so a high limit costs nothing here.
+  for _ in $(seq 1 "${LM_IDE_WAIT_ROUNDS:-150}"); do
+    if ss -ltn 2>/dev/null | grep -q ":$PORT "; then up=1; break; fi
+    # An IDE that asks something produces no service: its windows name it via
+    # the title. A copied store always asks once, "Upgrade configuration"
+    # (lazarus ide/main.pp:1345). That question has a default button, so a tool
+    # that can press keys answers it; without such a tool, waiting for nothing
+    # has no sense and the check stops here.
+    if command -v wmctrl >/dev/null 2>&1 || python3 -c 'import Xlib' >/dev/null 2>&1; then
+      # What the IDE asks shows in the window title. The question names come
+      # from the IDE sources: ide/lazarusidestrconsts.pas:1057
+      # lisUpgradeConfiguration 'Upgrade configuration', :6050 the warning about
+      # another installation, :5871 'Welcome to Lazarus IDE %s'. wmctrl and
+      # xdotool are both optional here: without them python3 answers alone.
+      asked_names=$(python3 - "${DISPLAY:-:0}" <<'PY'
+import re, sys
+try:
+    from Xlib import display
+except Exception:
+    sys.exit(0)
+d = display.Display(sys.argv[1])
+pat = re.compile(r'configure|konfiguration|wizard|assistent|willkommen|welcome'
+                 r'|initial setup|environment|fpc source|directory', re.I)
+out = []
+def walk(w):
+    for c in w.query_tree().children:
+        try:
+            n = c.get_wm_name() or c.get_wm_class() or ''
+        except Exception:
+            n = ''
+        if pat.search(n):
+            out.append(c.id)
+        walk(c)
+walk(d.screen().root)
+print(' '.join(str(i) for i in out))
+PY
+    )
+      if [ -n "${asked_names// /}" ]; then
+        if command -v xdotool >/dev/null 2>&1 && [ "$asked" -lt 3 ]; then
+          for w in $asked_names; do
+            echo "the helper IDE asks (window $w) - pressing Return"
+            DISPLAY="${DISPLAY:-:0}" xdotool key --window "$w" Return 2>/dev/null
+            asked=$((asked + 1))
+          done
+        else
+          echo "the helper IDE asks something - the window titles:"
+          DISPLAY="${DISPLAY:-:0}" wmctrl -l 2>/dev/null | head -4
+          echo "its store is not complete; the seeding above should have avoided"
+          echo "the question (LM_SCRATCH_PCP=$PCPBASE)"
+          exit 2
+        fi
+      fi
     fi
     sleep 2
   done
-  if [ "$hoch" != 1 ]; then
-    echo "die Hilfs-IDE bringt keinen MCP-Dienst auf Hafen $PORT hervor"
-    echo "letzte Zeilen aus $LOGDIR/ide.log:"
+  if [ "$up" != 1 ]; then
+    echo "the helper IDE brings no MCP service on port $PORT"
+    echo "last lines from $LOGDIR/ide.log:"
     tail -12 "$LOGDIR/ide.log" 2>/dev/null
     exit 2
   fi
-  echo "Hilfs-IDE antwortet nach $(( $(date +%s) - START ))s auf Hafen $PORT"
+  echo "helper IDE answers on port $PORT after $(( $(date +%s) - START ))s"
   LM_URL="http://127.0.0.1:$PORT/mcp"
   export LM_URL
 fi
 
 if [ -z "${LM_URL:-}" ] && ! pgrep -x lazarus >/dev/null; then
-  echo "es laeuft keine Lazarus-IDE auf diesem Rechner."
-  echo "starten: DISPLAY=:0 ~/.lazarus/bin/lazarus --pcp=/home/$USER/.lazarus"
-  echo "oder selbst auflassen: LM_SCRATCH_IDE=1 ./run_live_check.sh"
+  echo "no Lazarus IDE is running on this machine."
+  echo "start: DISPLAY=:0 ~/.lazarus/bin/lazarus --pcp=/home/$USER/.lazarus"
+  echo "or leave it alone: LM_SCRATCH_IDE=1 ./run_live_check.sh"
   exit 2
 fi
-# Laeuft die IDE wirklich mit dem Quelltext von hier? Die IDE nennt ihre eigene
-# Version in der Antwort auf initialize; weicht sie ab, ist das Binaer aelter als
-# der Quelltext und die Pruefung misst etwas anderes als das Lager.
+# Does the IDE really run the source from here? The IDE names its own version
+# in the initialize answer; if it differs, the binary is older than the source
+# and the check measures something other than the repository.
 SRCVER=$(sed -n "s/.*MCP_SERVER_VERSION = '\([^']*\)'.*/\1/p" \
   src/ide/lm.controller.pas | head -1)
 PROBE_URL="${LM_URL:-http://127.0.0.1:${LM_PORT:-4571}/mcp}"
 RUNVER=$(curl -s -m 10 -X POST -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"pruefung","version":"1"}}}' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"live-check","version":"1"}}}' \
   "$PROBE_URL" 2>/dev/null | tr -d '\n ' | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
 if [ -n "$SRCVER" ] && [ -n "$RUNVER" ] && [ "$SRCVER" != "$RUNVER" ]; then
-  echo "ACHTUNG: die laufende IDE meldet Version $RUNVER, das Lager hat $SRCVER -" \
-       "das IDE-Binaer ist aelter als der Quelltext (install_ide.sh uebernimmt es" \
-       "ins Profil). Neu installieren oder mit LM_STRICT_VERSION=1 abbrechen." >&2
+  echo "WARNING: the running IDE reports version $RUNVER, the repository has $SRCVER -" \
+       "the IDE binary is older than the source (install_ide.sh adopts it" \
+       "into the profile). Reinstall or abort with LM_STRICT_VERSION=1." >&2
   if [ "${LM_STRICT_VERSION:-0}" = "1" ]; then exit 3; fi
 fi
 LIMIT="${LM_LIVE_TIMEOUT:-900}"
-echo "Lauf der IDE-Pruefung mit Frist ${LIMIT}s (sonst bleibt nichts stehen)"
+echo "running IDE check with deadline ${LIMIT}s (otherwise nothing remains)"
 timeout "$LIMIT" python3 -u tests/live_ide_check.py
 rc=$?
 if [ $rc -eq 124 ]; then
-  echo "ABGEBROCHEN: die IDE-Pruefung hat ${LIMIT}s ueberschritten - die IDE "
-       "antwortet nicht mehr (Hilfsprojekt schliessen, IDE neu starten)." >&2
+  echo "ABORTED: the IDE check exceeded ${LIMIT}s - the IDE no longer" \
+       "answers (close the helper project, restart the IDE)." >&2
   exit 124
 fi
 stop_scratch_ide

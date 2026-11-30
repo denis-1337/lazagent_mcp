@@ -1,9 +1,10 @@
-{ lazagent_mcp — End-zu-End-Sonde fuer HTTP-Rahmen und Protokoll, OHNE IDE.
-  Startet denselben Server (lm.mcp.server + lm.mcp.protocol) mit den
-  Platten-Werkzeugen, horcht auf Port 4599 und bleibt laufen, bis /tmp/e2e_stop
-  auftaucht (oder 40 s um sind). Die curl-Kette in run_e2e.sh prueft damit:
-  Session, Notifications, Herkunft/Zugang, Werkzeuge zaehlen und aufrufen.
-  Die IDE-Werkzeuge fehlen hier absichtlich — ohne IDE ist `LazarusIDE` nil. }
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp — end-to-end probe for the HTTP envelope and protocol, WITHOUT IDE.
+  Starts the same server (lm.mcp.server + lm.mcp.protocol) with the disk tools,
+  listens on port 4599 and stays running until /tmp/e2e_stop appears (or 40 s
+  pass). The curl chain in run_e2e.sh checks session, notifications,
+  origin/access, tool counts and calls. IDE tools are deliberately missing here:
+  without the IDE, LazarusIDE is nil.}
 program e2e_server;
 {$mode objfpc}{$H+}
 uses

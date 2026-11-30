@@ -1,25 +1,26 @@
+{ SPDX-License-Identifier: Apache-2.0 }
 unit lm.dbg;
 
-{ Ebene 3: Daten- und Steuerseite des IDE-Debuggers fuer die MCP-Werkzeuge.
+{Level 3: Data and control side of the IDE debugger for the MCP tools.
 
-  Die IDE haengt ihren Debugger-Manager beim Start ein (ide/main.pp:1645
-  `DebugBossManager:=DebugBoss;`). Der globale Zeiger `DebugBossManager` kommt aus
-  der Komponenten-Einheit DbgIntfDebuggerBase (Paket DebuggerIntf), der Manager
-  ist ein Nachfahre von TBaseDebugManager (Paket idedebugger, Einheit
-  BaseDebugManager, Klassenname dort:111). Ueber den Manager laeuft, was ein
-  Agent braucht: Zustand, die im aktuellen Zustand erlaubten Befehle, Haltepunkte,
+  The IDE captures its debugger manager at launch (ide/main.pp:1645)
+  `DebugBossManager:=DebugBoss;`. The global pointer `DebugBossManager` comes from
+  the component unit DbgIntfDebuggerBase (debuggerIntf package),
+  is a descendant of TBaseDebugManager (package idedebugger, unit)
+  BaseDebugManager, class name there:111). about the manager, what
+  Agent needs: state, the commands allowed in the current state, breakpoints,
   Aufrufstapel.
 
-  Absichtlich NICHT benutzt: TDebuggerIntf direkt. Dessen Zugang ist quellseitig
-  mit IFDEF DBG_WITH_DEBUGGER_DEBUG geschuetzt
+  Intentionally NOT used: TDebuggerIntf directly. Its access is source-side
+  protected with IFDEF DBG WITH DEBUGGER DEBUG
   (ide/packages/idedebugger/basedebugmanager.pas:134, ide/debugmanager.pas:212),
-  ein Paket kommt nicht daran vorbei - und die Manager-Methoden tun dasselbe,
-  aber inkl. der IDE-eigenen Nacharbeit (Quellmarkierungen, Fenster, Menues).
+  a package does not get past it - and the manager methods do the same,
+  but including the IDE own rework (source markings, windows, menu).
 
-  Absichtlich NICHT benutzt: RunDebugger. Die Deklaration sagt
-  "waits till program ends" (ide/debugmanager.pas:267); im Hauptthread der IDE
-  ware das ein Haengen, das niemand abbrechen kann. Anfahrt ueber debug_run bzw.
-  ide_command, hier nur Zustand, Haltepunkte und Stapel. }
+  Intentionally NOT used: RunDebugger. The Declaration says
+  "waits till program ends" (ide/debugmanager.pas:267); in the main thread of the IDE
+  It would be an act that no one can break off. Approaching debug run or
+  ide command, here only state, breakpoints and stacks.}
 
 {$mode objfpc}{$H+}
 
@@ -29,27 +30,27 @@ uses
   Classes, SysUtils, fpjson, CompOptsIntf, ProjectIntf;
 
 function DbgManagerFound: Boolean;
-{ Fuellt in aOut `state`, `allowed_commands`, `debugger_backend` und `note`
-  (und wenn das Programm stillsteht die Execution-Point-Felder). False, wenn in
-  dieser IDE kein Manager erreichbar ist. }
+{Fuellt in aOut `state`, `allowed commands`, `debugger backend` and `note`
+  (and when the program is stationary, the execution point fields). False if in
+  This IDE is not a manager accessible.}
 function DbgStateFields(aOut: TJSONObject): Boolean;
-{ Alle Haltepunkte, so wie die IDE sie traegt - nicht die gespeicherte .lps. }
+{All breakpoints, as the IDE wears them - not the stored .lps.}
 function DbgBreakpointArray: TJSONArray;
-{ Der Aufrufstapel des angehaltenen Programms. aErr gesetzt, wenn es keinen gibt. }
+{The call stack of the stopped program. aErr, if there is none.}
 function DbgFrameArray(out aErr: string): TJSONArray;
 function DbgAddBreakpoint(const aFile: string; aLine: Integer;
   const aCondition: string; out aErr: string): Boolean;
-{ Eine Frage, die der Debugger-Start in ein Fenster legen wuerde, die aber kein
-  Agent beantworten kann: die Antwort ist dann '' (nichts im Weg) oder der Text
-  der Frage mit dem Befehl, der sie ueberfluessig macht. }
+{A question that would put the debugger start in a window, but which
+  Agent can answer: the answer is then '' (nothing in the way) or the text
+  Ask them about the order that makes them obsolete.}
 function DbgBlockingQuestion: string;
-{ Die Formatnamen, wie project_options sie versteht. }
+{The format names as project options understands it.}
 function DbgInfoTypeName(aType: TCompilerDbgSymbolType): string;
 function DbgInfoTypeFromName(const aName: string; out aType: TCompilerDbgSymbolType): Boolean;
 
-{ Holt die letzten Zeilen aus dem Protokollfenster des Debugger: die IDE haelt
-  es in einer Datei unter ihrer Konfiguration. aNote traegt die ehrliche Erklaerung,
-  wenn nichts zu holen war (kein Datei, gesperrt, leer). }
+{Get the last lines from the log window of the debugger: the IDE holds
+  it in a file under its configuration. aNote wears the honest statement,
+  If there was nothing to fetch (no file, locked, empty).}
 function DbgOutputTail(aMaxLines, aMaxChars: Integer; out aPath, aNote: string): TStrings;
 
 function DbgRemoveBreakpoint(const aFile: string; aLine: Integer;
@@ -57,34 +58,53 @@ function DbgRemoveBreakpoint(const aFile: string; aLine: Integer;
 function DbgSetBreakpointFlag(const aFile: string; aLine: Integer;
   const aFlag, aValue: string; out aErr: string): Boolean;
 
-{ Die Daten des angehaltenen Programms: lokale Variablen, Register, Threads,
-  Registerwerte und die Konsole. Alles davon redet mit dem Debugger, den die IDE
-  selbst trägt - nicht mit einem eigenen. }
+{The stopped program data: local variables, registers, threads,
+  Register values and the console. All of this talks to the debugger that the IDE
+  Wearing yourself – not with your own.}
 function DbgLocalsArray(aThread, aFrame: Integer; out aErr: string): TJSONArray;
 function DbgRegistersArray(aThreadId, aFrame: Integer;
   const aFormat: string; out aErr: string): TJSONArray;
 function DbgThreadsArray(out aErr: string): TJSONArray;
-{ Ein Ausdruck wird angefragt und kommt spaeter zurück: DbgEvaluateStart sagt,
-  dass die Frage gestellt ist, DbgEvalValuesArray holt die Antworten ab. }
+{An expression is requested and comes back later: DbgEvaluateStart says,
+  that the question is asked, DbgEvalValuesArray picks up the answers.}
 function DbgEvaluateStart(const aExpr: string; out aErr: string): string;
 function DbgEvalValuesArray(out aNote: string; out aRun: Integer;
   out aSkipped: Integer): TJSONArray;
-{ Mehrere Ausdroecke, aber einer nach dem anderen: der eingebaute Debugger
-  beantwortet immer nur eine Auswertung auf einmal. } 
+{Several outlets, but one after the other: the built-in debugger
+  Only ever answers an evaluation at once.}
 function DbgEvaluateSpread(aExprs: TStrings; out aErr: string): string;
 function DbgModifyValue(const aExpr, aValue: string; out aErr: string): string;
-{ Die Zustandswechsel, die der Debugger meldete, und die Konsole des Programms. }
-{ Haelt die Meldungen des Debuggers fest: dieser Aufruf meldet ihn an, ab dort
-  zaehlt der Ring der Zustandswechsel mit. Die Werkzeuge tun das schon bei der
-  Registrierung, damit ein Agent den Wechsel nicht versaet. }
+{The state changes reported by the debugger and the program’s console.}
+{If the debugger reports: this call logs it, from there
+  the ring also counts the change of state. The tools already do this at the
+  Registration so that an agent does not change.}
 procedure DbgWatchNow;
 function DbgEventArray: TJSONArray;
 function DbgConsoleText(aMaxChars: Integer; out aNote: string): string;
+{Before the start: have your own pseudo-terminal to the fpdebug-ConsoleTty.
+  This is the only way to get a channel without IDE source text; the
+  Debugger reads the slave, the package the master.}
+function DbgConsolePrepare(out aErr: string): string;
 
-{ Die restenden Knopfe: bis zur Cursorzeile laufen oder schritteln, den
-  angesprochenen Rahmen des Stapels wechseln, ein laufendes Programm in die Hand
-  nehmen oder loslassen, die Programme nennen, die der Debugger sieht, und dem
-  Programm etwas in seine Konsole tippen. }
+{Exception stopping points: the three switches used by the fpdebug when loading
+  program from the debugger properties reads. The property is protected;
+  a descendant is allowed to read/write it, and Assign copies the value without
+  IDE source patch.}
+function DbgExceptionBreakpoints(const aAction, aNames: string;
+  out aErr: string): TJSONArray;
+
+{Breakpoint actions: the automatic actions that the IDE takes when hitting
+  performed. The output comes via the EventLogHandler, which the package is sent to the
+  Debugger hangs; It will be heard and passed on to the IDE.}
+function DbgSetBreakpointActions(const aFile: string; aLine: Integer;
+  const aActions, aLogMessage, aEvalExpr: string; aLogStack, aAutoContinueMs: Integer;
+  out aErr: string): string;
+function DbgBreakpointLog(out aNote: string): TJSONArray;
+
+{The remaining buttons: run up to the cursor line or step, the
+  change frame of the stack, a running program in the hand
+  take or release, name the programs that the debugger sees, and
+  Type something into your console.}
 function DbgRunToCursor(const aFile: string; aLine: Integer;
   out aErr: string): string;
 function DbgStepToCursor(const aFile: string; aLine: Integer;
@@ -92,24 +112,31 @@ function DbgStepToCursor(const aFile: string; aLine: Integer;
 function DbgSelectFrame(aIndex: Integer; out aErr: string): string;
 function DbgDetach(out aErr: string): string;
 function DbgAttach(const aPid: string; out aErr: string): string;
+{Stop without the detour via ecStopProgram: the public DoStopProject
+  Also stops a session that is stopped without command.}
+function DbgForceStop(out aErr: string): string;
 function DbgProcessArray(out aErr, aNote: string): TJSONArray;
 function DbgConsoleSend(const aText: string; out aErr: string): string;
 
 implementation
 
 
+
+
 uses
   {$IFDEF LM_HAS_IDEPROJECT}
-  LazConf, IDEIntf, LazIDEIntf, LazDebuggerIntfBaseTypes, LazDebuggerIntf,
+  System.UITypes, LCLType, LazConf, IDEIntf, LazIDEIntf, LazDebuggerIntfBaseTypes, LazDebuggerIntf,
   DbgIntfDebuggerBase,
   DbgIntfMiscClasses, DbgIntfPseudoTerminal, BaseDebugManager,
-  Debugger, IDEDebuggerBase, IdeDebuggerWatchResult,
+  Debugger, IDEDebuggerBase, IdeDebuggerWatchResult, IDEDebuggerWatchValueIntf,
+  IdeDebuggerOpts, ProjectDebugLink,
+  FpDebugDebugger, FpDebugDebuggerUtils,
   {$ENDIF}
   lm.ideapi, lm.maintread, lm.log;
 
 {$IFDEF LM_HAS_IDEPROJECT}
 
-{ Die Anzeigformate, die ein Registerwert anbietet - als Namen fuer die Antwort. }
+{The display formats that a register value offers - as a name for the answer.}
 function DbgSupportedFormats(rv: TRegisterValue): string;
 const
   Names: array[TRegisterDisplayFormat] of string =
@@ -126,13 +153,13 @@ begin
     end;
 end;
 
-{ Eine Zahl aus dem Text, den der Debugger fuers Register nennt. }
+{A number from the text that the debugger calls the register.}
 function DbgNumberFromText(const s: string; out aNum: Int64): Boolean;
 var
   t: string;
-  neg: Boolean;
+  neg, hex: Boolean;
   i: Integer;
-  c: Char;
+  d: Int64;
 begin
   Result := False;
   aNum := 0;
@@ -144,29 +171,39 @@ begin
     neg := True;
     Delete(t, 1, 1);
   end;
-  if (Length(t) > 2) and (t[1] = '0') and (UpCase(t[2]) = 'X') then
-    Delete(t, 1, 2)
-  else if (Length(t) > 1) and (t[1] = '$') then
+  hex := False;
+  if (Length(t) >= 2) and (t[1] = '0') and ((t[2] = 'x') or (t[2] = 'X')) then
+  begin
+    hex := True;
+    Delete(t, 1, 2);
+  end
+  else if (Length(t) >= 1) and (t[1] = '$') then
+  begin
+    hex := True;
     Delete(t, 1, 1);
+  end
+  else if Pos('A', UpperCase(t)) > 0 then
+    hex := True;
   if t = '' then Exit;
   for i := 1 to Length(t) do
+    if not (t[i] in ['0'..'9', 'A'..'F', 'a'..'f']) then Exit;
+  d := 0;
+  if hex then
   begin
-    c := t[i];
-    if CharInSet(c, ['0' .. '9']) then
-      aNum := aNum * 10 + (Ord(c) - Ord('0'))
-    else if CharInSet(c, ['a' .. 'f']) then
-      aNum := aNum * 16 + (Ord(c) - Ord('a') + 10)
-    else if CharInSet(c, ['A' .. 'F']) then
-      aNum := aNum * 16 + (Ord(c) - Ord('A') + 10)
-    else
-      Exit;
-  end;
-  if neg then aNum := -aNum;
+    for i := 1 to Length(t) do
+      if t[i] in ['0'..'9'] then
+        d := d * 16 + (Ord(t[i]) - Ord('0'))
+      else
+        d := d * 16 + (Ord(UpperCase(t)[i]) - Ord('A') + 10);
+  end
+  else
+    for i := 1 to Length(t) do
+      d := d * 10 + (Ord(t[i]) - Ord('0'));
+  if neg then d := -d;
+  aNum := d;
   Result := True;
 end;
 
-{ Zahlenarten, die das Paket aus der Zahl des Debuggers macht - der Debugger
-  selbst bietet dafuer meist nur sein Standardtextbild. }
 function DbgToBin(aNum: QWord): string;
 var
   v: QWord;
@@ -181,8 +218,8 @@ begin
   end;
 end;
 
-{ Zahlenarten, die das Paket aus der Zahl des Debuggers macht - der Debugger
-  selbst bietet dafuer meist nur sein Standardtextbild. }
+{Number types that makes the package from the number of the debugger - the debugger
+  itself usually only offers its standard text image.}
 function DbgDerivedForms(rv: TRegisterValue): string;
 var
   n: Int64;
@@ -192,7 +229,140 @@ begin
   Result := 'hex $' + IntToHex(n, 8) + ', bin ' + DbgToBin(QWord(n));
 end;
 
-{ Kurzer Text aus einer Datei, Nullbyte als Leerzeichen. }
+{Short text from a file, null bytes as spaces.}
+function RegisterSizeBytes(const aName: string): Integer;
+var
+  n: string;
+begin
+  Result := 0;
+  n := LowerCase(aName);
+  if (n = 'rax') or (n = 'rbx') or (n = 'rcx') or (n = 'rdx') or
+     (n = 'rsi') or (n = 'rdi') or (n = 'rbp') or (n = 'rsp') or
+     (n = 'rip') or (n = 'r8') or (n = 'r9') or (n = 'r10') or
+     (n = 'r11') or (n = 'r12') or (n = 'r13') or (n = 'r14') or
+     (n = 'r15') or (n = 'rflags') then
+    Result := 8
+  else if (n = 'eax') or (n = 'ebx') or (n = 'ecx') or (n = 'edx') or
+          (n = 'esi') or (n = 'edi') or (n = 'ebp') or (n = 'esp') or
+          (n = 'eip') or (n = 'eflags') then
+    Result := 4
+  else if (n = 'ax') or (n = 'bx') or (n = 'cx') or (n = 'dx') or
+          (n = 'si') or (n = 'di') or (n = 'bp') or (n = 'sp') or
+          (n = 'cs') or (n = 'ds') or (n = 'es') or (n = 'fs') or
+          (n = 'gs') or (n = 'ip') or (n = 'flags') then
+    Result := 2
+  else if (n = 'al') or (n = 'ah') or (n = 'bl') or (n = 'bh') or
+          (n = 'cl') or (n = 'ch') or (n = 'dl') or (n = 'dh') or
+          (n = 'sil') or (n = 'sih') or (n = 'dil') or (n = 'dih') or
+          (n = 'bpl') or (n = 'bph') or (n = 'spl') or (n = 'sph') or
+          (n = 'r8b') or (n = 'r9b') or (n = 'r10b') or (n = 'r11b') or
+          (n = 'r12b') or (n = 'r13b') or (n = 'r14b') or (n = 'r15b') then
+    Result := 1;
+end;
+
+function RawBytesHex(aNum: QWord; aSize: Integer): string;
+var
+  i: Integer;
+begin
+  Result := '';
+  for i := 0 to aSize - 1 do
+  begin
+    if Result <> '' then Result := Result + ' ';
+    Result := Result + IntToHex((aNum shr (i * 8)) and $FF, 2);
+  end;
+end;
+
+{The eflags display of fpdebug is text (CF, ZF, ...). From there, they will
+  Bits rebuilt so that the agent does not display text after the bit position
+  Must ask. IOPL is the only value that is not a single bit.}
+function EFflagsBits(const aText: string; out aFlags: string; out aBits: QWord): Boolean;
+var
+  t, tok: string;
+  p, i, v: Integer;
+  bits: QWord;
+
+  procedure AddFlag(const aFlag: string; aBit: Integer);
+  begin
+    if aFlag <> '' then
+    begin
+      if aFlags <> '' then aFlags := aFlags + ' ';
+      aFlags := aFlags + aFlag;
+      bits := bits or (QWord(1) shl aBit);
+    end;
+  end;
+
+begin
+  Result := False;
+  aFlags := '';
+  aBits := 0;
+  bits := 0;
+  t := Trim(aText);
+  if t = '' then Exit;
+  p := 1;
+  while p <= Length(t) do
+  begin
+    while (p <= Length(t)) and (t[p] in [' ', ',', ';']) do Inc(p);
+    if p > Length(t) then Break;
+    i := p;
+    while (i <= Length(t)) and not (t[i] in [' ', ',', ';']) do Inc(i);
+    tok := UpperCase(Copy(t, p, i - p));
+    if tok = 'CF' then AddFlag('CF', 0)
+    else if tok = 'PF' then AddFlag('PF', 2)
+    else if tok = 'AF' then AddFlag('AF', 4)
+    else if tok = 'ZF' then AddFlag('ZF', 6)
+    else if tok = 'SF' then AddFlag('SF', 7)
+    else if tok = 'TF' then AddFlag('TF', 8)
+    else if tok = 'IF' then AddFlag('IF', 9)
+    else if tok = 'DF' then AddFlag('DF', 10)
+    else if tok = 'OF' then AddFlag('OF', 11)
+    else if tok = 'NT' then AddFlag('NT', 14)
+    else if tok = 'RF' then AddFlag('RF', 16)
+    else if tok = 'VM' then AddFlag('VM', 17)
+    else if tok = 'AC' then AddFlag('AC', 18)
+    else if tok = 'VIF' then AddFlag('VIF', 19)
+    else if tok = 'VIP' then AddFlag('VIP', 20)
+    else if tok = 'ID' then AddFlag('ID', 21)
+    else if (Length(tok) > 5) and (Copy(tok, 1, 5) = 'IOPL=') then
+    begin
+      v := StrToIntDef(Copy(tok, 6, MaxInt), 0);
+      bits := bits or ((QWord(v) and 3) shl 12);
+      if aFlags <> '' then aFlags := aFlags + ' ';
+      aFlags := aFlags + 'IOPL=' + IntToStr(v and 3);
+    end;
+    p := i;
+  end;
+  aBits := bits;
+  Result := aFlags <> '';
+end;
+
+procedure AddRegisterRawInfo(aOut: TJSONObject; rv: TRegisterValue);
+var
+  num: Int64;
+  sz: Integer;
+  bits: QWord;
+  fl, n: string;
+begin
+  sz := RegisterSizeBytes(rv.Name);
+  n := LowerCase(rv.Name);
+  if (n = 'eflags') or (n = 'rflags') or (n = 'flags') then
+  begin
+    if EFflagsBits(rv.Value, fl, bits) then
+    begin
+      aOut.Add('flags', fl);
+      aOut.Add('bits', IntToHex(bits, 8));
+      aOut.Add('size_bytes', sz);
+      Exit;
+    end;
+  end;
+  if (sz = 0) or not DbgNumberFromText(rv.Value, num) then
+  begin
+    aOut.Add('raw_note', 'raw bytes need an integer register value; this one is text only');
+    Exit;
+  end;
+  aOut.Add('raw_bytes', RawBytesHex(QWord(num), sz));
+  aOut.Add('size_bytes', sz);
+end;
+
 function ReadShortFile(const aName: string; aMax: Integer): string;
 var
   fs: TFileStream;
@@ -221,8 +391,8 @@ begin
   end;
 end;
 
-{ Programme, die der Betriebssystem-Kern kennt, wenn der Debugger selbst keine
-  nennt. Die Antwort sagt das deutlich dazu: das ist nicht der Debugger. }
+{Programs that the operating system core knows if the debugger itself does not
+  called. The answer clearly says this: this is not the debugger.}
 function ProcOsList(aItems: TJSONArray): Integer;
 var
   rec: TSearchRec;
@@ -331,12 +501,12 @@ begin
   Result := DbgMgr <> nil;
 end;
 
-{ Wo steht das Programm? Die Fuehrungsliteratur dafuer ist der Aufrufstapel:
-  TCallStackList (components/debuggerintf/dbgintfdebuggerbase.pp:929) ist eine
-  Liste pro Thread, jeder Eintrag ein TCallStackBase mit Count, CurrentIndex und
-  Entries[i]: TCallStackEntry (dort:830 mit FunctionName/Source/Line/Argument*).
-  TIDELineInfo kann dagegen nur Adressen nachschlagen, es gibt dort kein
-  "aktuelle Datei"-Feld. }
+{Where is the programme? The guidance literature for this is the call stack:
+  TCallStackList (components/debuggerintf/dbgintfdebuggerbase.pp:929) is a
+  List per thread, each entry a TCallStackBase with Count, CurrentIndex and
+  Entries[i]: TCallStackEntry (there: 830 with FunctionName/Source/Line/Argument*).
+  TIDELineInfo, on the other hand, can only look up addresses; there is no
+  "current file" field.}
 function FirstStack(aList: TCallStackList): TCallStackBase;
 begin
   Result := nil;
@@ -365,6 +535,57 @@ begin
   if e.FunctionName <> '' then aOut.Add('execution_point_function', e.FunctionName);
 end;
 
+type
+  TAttachStatus = (asNone, asPending, asAccepted, asFailed);
+
+var
+  FAttachStatus: TAttachStatus = asNone;
+  FAttachPid: string = '';
+  FAttachSince: TDateTime = 0;
+
+function AttachStatusName(aStatus: TAttachStatus): string;
+begin
+  case aStatus of
+    asPending: Result := 'pending';
+    asAccepted: Result := 'accepted';
+    asFailed: Result := 'failed';
+  else
+    Result := 'none';
+  end;
+end;
+
+{The attach back message as a field: not a new tool, but what the
+  He knows about the last takeover. After two seconds without stopping or
+  Error is the acceptance no longer honest "pending"; She is “failed”.}
+procedure AddAttachField(aOut: TJSONObject; m: TBaseDebugManager);
+var
+  o: TJSONObject;
+  elapsed: Double;
+begin
+  if FAttachStatus = asNone then Exit;
+  if (FAttachStatus = asPending) and (m <> nil) then
+  begin
+    if m.State in [dsPause, dsInternalPause] then
+      FAttachStatus := asAccepted
+    else if m.State in [dsError, dsStop, dsNone] then
+      FAttachStatus := asFailed;
+  end;
+  if FAttachStatus = asPending then
+  begin
+    elapsed := (Now - FAttachSince) * 86400;
+    if elapsed > 2 then FAttachStatus := asFailed;
+  end;
+  o := TJSONObject.Create;
+  o.Add('pid', FAttachPid);
+  o.Add('status', AttachStatusName(FAttachStatus));
+  o.Add('since', FormatDateTime('hh:nn:ss', FAttachSince));
+  if FAttachStatus = asFailed then
+    o.Add('note', 'the debugger did not report a stop or an error within two '
+      + 'seconds; the process may have stayed untouched (no debug symbols) or '
+      + 'the attach was refused.');
+  aOut.Add('attach', o);
+end;
+
 function DbgStateFields(aOut: TJSONObject): Boolean;
 var
   m: TBaseDebugManager;
@@ -375,6 +596,7 @@ begin
   if m = nil then Exit;
   aOut.Add('state', StateName(m.State));
   aOut.Add('allowed_commands', CommandNames(m.Commands));
+  AddAttachField(aOut, m);
   note := IdeApi.DeferredNote;
   if note <> '' then aOut.Add('last_action_note', note);
   if m.DebuggerClass <> nil then
@@ -398,6 +620,174 @@ begin
   Result := True;
 end;
 
+var
+  FBreakpointLogLines: TStringList = nil;
+
+function FindBp(m: TBaseDebugManager; const aFile: string;
+  aLine: Integer): TIDEBreakPoint; forward;
+
+function BpActionName(aAction: TIDEBreakPointAction): string;
+begin
+  case aAction of
+    bpaStop: Result := 'stop';
+    bpaEnableGroup: Result := 'enable_group';
+    bpaDisableGroup: Result := 'disable_group';
+    bpaLogMessage: Result := 'log_message';
+    bpaEValExpression: Result := 'evaluate_expression';
+    bpaLogCallStack: Result := 'log_call_stack';
+    bpaTakeSnapshot: Result := 'take_snapshot';
+  else Result := 'unknown';
+  end;
+end;
+
+function BpActionsText(aSet: TIDEBreakPointActions): string;
+var
+  a: TIDEBreakPointAction;
+begin
+  Result := '';
+  for a := Low(TIDEBreakPointAction) to High(TIDEBreakPointAction) do
+    if a in aSet then
+    begin
+      if Result <> '' then Result := Result + ',';
+      Result := Result + BpActionName(a);
+    end;
+end;
+
+function BpActionSetFromNames(const aNames: string; out aSet: TIDEBreakPointActions;
+  out aUnknown: string): Boolean;
+var
+  p, i: Integer;
+  tok: string;
+begin
+  Result := False;
+  aSet := [];
+  aUnknown := '';
+  p := 1;
+  while p <= Length(aNames) do
+  begin
+    while (p <= Length(aNames)) and (aNames[p] in [' ', ',', ';']) do Inc(p);
+    if p > Length(aNames) then Break;
+    i := p;
+    while (i <= Length(aNames)) and not (aNames[i] in [' ', ',', ';']) do Inc(i);
+    tok := LowerCase(Copy(aNames, p, i - p));
+    if tok = 'stop' then aSet := aSet + [bpaStop]
+    else if tok = 'enable_group' then aSet := aSet + [bpaEnableGroup]
+    else if tok = 'disable_group' then aSet := aSet + [bpaDisableGroup]
+    else if tok = 'log_message' then aSet := aSet + [bpaLogMessage]
+    else if (tok = 'evaluate_expression') or (tok = 'eval_expression') then
+      aSet := aSet + [bpaEValExpression]
+    else if tok = 'log_call_stack' then aSet := aSet + [bpaLogCallStack]
+    else if tok = 'take_snapshot' then aSet := aSet + [bpaTakeSnapshot]
+    else
+    begin
+      if aUnknown <> '' then aUnknown := aUnknown + ', ';
+      aUnknown := aUnknown + tok;
+    end;
+    p := i;
+  end;
+  if aUnknown <> '' then
+  begin
+    aUnknown := 'unknown breakpoint action(s): ' + aUnknown
+      + ' (stop, enable_group, disable_group, log_message, evaluate_expression, log_call_stack, take_snapshot)';
+    Exit;
+  end;
+  Result := True;
+end;
+
+function DbgSetBreakpointActions(const aFile: string; aLine: Integer;
+  const aActions, aLogMessage, aEvalExpr: string; aLogStack, aAutoContinueMs: Integer;
+  out aErr: string): string;
+var
+  m: TBaseDebugManager;
+  b, sl: TIDEBreakPoint;
+  mb: TDBGBreakPoint;
+  acts: TIDEBreakPointActions;
+  unk: string;
+  j: Integer;
+begin
+  Result := '';
+  aErr := '';
+  m := DbgMgr;
+  if (m = nil) or m.Destroying or (m.BreakPoints = nil) then
+  begin
+    aErr := 'this IDE carries no debugger manager (or it is shutting down)';
+    Exit;
+  end;
+  if (aFile = '') or (aLine < 1) then
+  begin
+    aErr := 'actions need filename and line of an existing breakpoint';
+    Exit;
+  end;
+  b := FindBp(m, aFile, aLine);
+  if b = nil then
+  begin
+    aErr := 'no breakpoint at ' + aFile + ':' + IntToStr(aLine)
+      + ' - set it first with debug_breakpoint action=set';
+    Exit;
+  end;
+  if not BpActionSetFromNames(aActions, acts, unk) then
+  begin
+    aErr := unk;
+    Exit;
+  end;
+  {The IDE list item stores the settings, but the breakpoint that the debugger
+    actually hits is linked in the debugger-side master list. Apply the settings
+    to the IDE-side object and to every linked slave with the same source line.}
+  try
+    b.Actions := acts;
+    if aLogMessage <> '' then b.LogMessage := aLogMessage;
+    if aLogStack > 0 then b.LogCallStackLimit := aLogStack;
+    if aEvalExpr <> '' then b.LogEvalExpression := aEvalExpr;
+    if aAutoContinueMs > 0 then b.AutoContinueTime := Cardinal(aAutoContinueMs);
+    if (m.BreakPoints.Master <> nil) then
+      for j := 0 to m.BreakPoints.Master.Count - 1 do
+      begin
+        mb := TDBGBreakPoint(m.BreakPoints.Master.Items[j]);
+        if (mb = nil) or (mb.Slave = nil) then Continue;
+        if not (mb.Slave is TIDEBreakPoint) then Continue;
+        sl := TIDEBreakPoint(mb.Slave);
+        if (CompareText(mb.Source, b.Source) = 0) and
+           (IntToStr(mb.Line) = IntToStr(b.Line)) then
+        begin
+          sl.Actions := acts;
+          if aLogMessage <> '' then sl.LogMessage := aLogMessage;
+          if aLogStack > 0 then sl.LogCallStackLimit := aLogStack;
+          if aEvalExpr <> '' then sl.LogEvalExpression := aEvalExpr;
+          if aAutoContinueMs > 0 then
+            sl.AutoContinueTime := Cardinal(aAutoContinueMs);
+        end;
+      end;
+    Result := 'breakpoint actions now: ' + aActions;
+
+  except
+    on E: Exception do
+      aErr := 'the debugger refused the breakpoint actions: ' + E.Message;
+  end;
+end;
+
+function DbgBreakpointLog(out aNote: string): TJSONArray;
+var
+  i: Integer;
+  o: TJSONObject;
+begin
+  Result := TJSONArray.Create;
+  aNote := '';
+  if FBreakpointLogLines = nil then
+  begin
+    aNote := 'no breakpoint-log lines are captured yet: the first state change '
+      + 'of the debugger installs the listener; set a breakpoint and run';
+    Exit;
+  end;
+  for i := 0 to FBreakpointLogLines.Count - 1 do
+  begin
+    o := TJSONObject.Create;
+    o.Add('line', FBreakpointLogLines[i]);
+    Result.Add(o);
+  end;
+  if Result.Count = 0 then
+    aNote := 'the listener is installed but no breakpoint message arrived yet';
+end;
+
 function DbgBreakpointArray: TJSONArray;
 var
   m: TBaseDebugManager;
@@ -407,19 +797,29 @@ var
 begin
   Result := TJSONArray.Create;
   m := DbgMgr;
-  if (m = nil) or (m.BreakPoints = nil) then Exit;
-  for i := 0 to m.BreakPoints.Count - 1 do
-  begin
-    b := m.BreakPoints.Items[i];
-    if b = nil then Continue;
+  if (m = nil) or m.Destroying or (m.BreakPoints = nil) then Exit;
+  {After a project closure or when closing the IDE, the list can still
+    They are showing up, but their objects have already gone down. The
+    Tools are then not allowed to respond with an AccessViolation.}
+  try
+    for i := 0 to m.BreakPoints.Count - 1 do
+    begin
+      b := m.BreakPoints.Items[i];
+      if b = nil then Continue;
     o := TJSONObject.Create;
     o.Add('file', b.Source);
     o.Add('line', b.Line);
     o.Add('enabled', b.Enabled);
     o.Add('kind', KindName(b.Kind));
     if b.Expression <> '' then o.Add('condition', b.Expression);
+    if b.Actions <> [] then o.Add('actions', BpActionsText(b.Actions));
+    if b.LogMessage <> '' then o.Add('log_message', b.LogMessage);
     if b.HitCount <> 0 then o.Add('hit_count', b.HitCount);
-    Result.Add(o);
+      Result.Add(o);
+    end;
+  except
+    on E: Exception do
+      Result.Clear;
   end;
 end;
 
@@ -456,10 +856,10 @@ begin
     if st = nil then Continue;
     if st.Count <= 0 then
     begin
-      { Die IDE fuellt den Stapel nur fuer ihre eigenen Fenster. Wer ihn direkt
-        liest, muss ihn beim Debugger anfordern - derselbe Weg, den die IDE
-        selbst geht (components/lazdebuggers/lazdebuggerfp/fpdebugdebugger.pas
-        :813 'UpdateCallstack_DecRef; // This trigger PrepareRange'). }
+      {The IDE fills the stack only for its own windows. Whoever directs him
+        reads, must request it from the debugger - the same way that the IDE
+        itself does (components/lazdebuggers/lazdebuggerfp/fpdebugdebugger.pas
+        :813 'UpdateCallstack_DecRef; // This trigger PrepareRange').}
       try
         st.PrepareRange(0, 24);
         requested := True;
@@ -510,8 +910,13 @@ function FindBp(m: TBaseDebugManager; const aFile: string;
   aLine: Integer): TIDEBreakPoint;
 begin
   Result := nil;
-  if (m = nil) or (m.BreakPoints = nil) then Exit;
-  Result := m.BreakPoints.Find(aFile, aLine);
+  if (m = nil) or m.Destroying then Exit;
+  try
+    if m.BreakPoints <> nil then
+      Result := m.BreakPoints.Find(aFile, aLine);
+  except
+    on E: Exception do Result := nil;
+  end;
 end;
 
 function DbgAddBreakpoint(const aFile: string; aLine: Integer;
@@ -523,24 +928,37 @@ begin
   Result := False;
   aErr := '';
   m := DbgMgr;
-  if (m = nil) or (m.BreakPoints = nil) then
+  if (m = nil) or m.Destroying or (m.BreakPoints = nil) then
   begin
-    aErr := 'this IDE carries no debugger manager';
+    aErr := 'this IDE carries no debugger manager (or it is shutting down)';
     Exit;
   end;
   if aFile = '' then begin aErr := 'missing filename'; Exit; end;
   if aLine < 1 then begin aErr := 'line must be 1 or greater'; Exit; end;
   b := FindBp(m, aFile, aLine);
   if b = nil then
+  try
     b := m.BreakPoints.Add(aFile, aLine);
+  except
+    on E: Exception do
+    begin
+      aErr := 'the debugger refused the breakpoint request: ' + E.Message;
+      Exit;
+    end;
+  end;
   if b = nil then
   begin
     aErr := 'the IDE refused the breakpoint at ' + aFile + ':' + IntToStr(aLine)
       + ' - the file has to belong to the open project or at least exist';
     Exit;
   end;
-  if aCondition <> '' then b.Expression := aCondition;
-  Result := True;
+  try
+    if aCondition <> '' then b.Expression := aCondition;
+    Result := True;
+  except
+    on E: Exception do
+      aErr := 'the debugger refused the breakpoint setting: ' + E.Message;
+  end;
 end;
 
 function DbgInfoTypeName(aType: TCompilerDbgSymbolType): string;
@@ -581,12 +999,12 @@ var
   req: TDebugCompilerRequirements;
   want: string;
 begin
-  { Die IDE prueft vor dem Start mit Debugger, ob das Projekt die richtigen
-    Debug-Informationen schreibt, und fragt sonst in einem Fenster nach (siehe
-    DoInitProjectRun in ide/main.pp mit dcrDwarfOnly / dcrNoExternalDbgInfo /
-    dcrExternalDbgInfoOnly und TTaskDialog). Bleibt die Frage unbeantwortet,
-    bricht der Start still ab: der Agent sieht nur ein Programm, das nie laeuft.
-    Desshalb steht die Frage hier vor dem Start, mit dem Befehl der sie eruebrigt. }
+  {The IDE checks before the start with debugger whether the project is the right
+    Debug information writes, and otherwise asks in a window (see
+    DoInitProjectRun in ide/main.pp with dcrDwarfOnly / dcrNoExternalDbgInfo /
+    dcrExternalDbgInfoOnly and TTaskDialog. If the question remains unanswered,
+    the start stops silently: the agent only sees a program that never runs.
+    Therefore, the question is here before the start, with the order that it excites.}
   Result := '';
   m := DbgMgr;
   if m = nil then Exit;
@@ -631,8 +1049,8 @@ end;
 
 function DebugOutputLogName: string;
 begin
-  { Die IDE merkt sich den Pfad ihres Debugger-Protokolls in ihrer eigenen
-    Konfiguration; der Standartwert dort heisst genau so. }
+  {The IDE remembers the path of its debugger protocol in its own
+    configuration; The standard value there is called the same.}
   Result := IncludeTrailingPathDelimiter(GetPrimaryConfigPath)
     + 'debugoutputlineinfo.log';
 end;
@@ -649,7 +1067,7 @@ var
   function Finish: TStrings;
   begin
     Result := lines;
-    lines := nil;          { gehoert jetzt dem Aufrufer }
+    lines := nil;          {Now belongs to the caller}
   end;
 
 begin
@@ -669,8 +1087,8 @@ begin
         + 'writing one only with a debug session';
       Exit;
     end;
-    { Kein Sperr-Pruefen vorher: die Datei wird mit fmShareDenyNone gelesen, und
-    wenn die IDE sie doch exclusiv haelt, sagt die Ausnahme unten Bescheid. }
+    {No lock checks before: the file is read with fmShareDenyNone, and
+    If the IDE holds them exclusively, the exception below says.}
     f := TFileStream.Create(aPath, fmOpenRead or fmShareDenyNone);
     size := f.Size;
     if size = 0 then
@@ -721,6 +1139,11 @@ begin
   Result := False;
   aErr := '';
   m := DbgMgr;
+  if (m = nil) or m.Destroying then
+  begin
+    aErr := 'this IDE carries no debugger manager (or it is shutting down)';
+    Exit;
+  end;
   b := FindBp(m, aFile, aLine);
   if b = nil then
   begin
@@ -728,11 +1151,16 @@ begin
       + ' - debug_breakpoint with action=list shows what stands where';
     Exit;
   end;
-  { Zerstoeren ist der Weg, den die IDE selbst geht: ein TIDEBreakPoint ruft beim
-    Untergang NotifyRemove auf (Kommentar bei NotifyRemove in
-    ide/packages/idedebugger/debugger.pp: "called by breakpoint when destructed"). }
-  b.Free;
-  Result := True;
+  {Destroying is the way the IDE itself goes: a TIDEBreakPoint calls at
+    Doom NotifyRemove on (Comment on NotifyRemove in)
+    ide/packages/idedebugger/debugger.pp: "called by breakpoint when destructed").}
+  try
+    b.Free;
+    Result := True;
+  except
+    on E: Exception do
+      aErr := 'the debugger refused to remove the breakpoint: ' + E.Message;
+  end;
 end;
 
 function DbgSetBreakpointFlag(const aFile: string; aLine: Integer;
@@ -743,32 +1171,45 @@ var
 begin
   Result := False;
   aErr := '';
+  if (DbgMgr = nil) or DbgMgr.Destroying then
+  begin
+    aErr := 'this IDE carries no debugger manager (or it is shutting down)';
+    Exit;
+  end;
   b := FindBp(DbgMgr, aFile, aLine);
   if b = nil then
   begin
     aErr := 'no breakpoint at ' + aFile + ':' + IntToStr(aLine);
     Exit;
   end;
-  if aFlag = 'enabled' then
-  begin
-    onoff := (aValue = 'true') or (aValue = '1') or (aValue = 'yes');
-    b.Enabled := onoff;
-    Result := True;
-    Exit;
-  end;
-  if aFlag = 'condition' then
-  begin
-    b.Expression := aValue;
-    Result := True;
-    Exit;
+  try
+    if aFlag = 'enabled' then
+    begin
+      onoff := (aValue = 'true') or (aValue = '1') or (aValue = 'yes');
+      b.Enabled := onoff;
+      Result := True;
+      Exit;
+    end;
+    if aFlag = 'condition' then
+    begin
+      b.Expression := aValue;
+      Result := True;
+      Exit;
+    end;
+  except
+    on E: Exception do
+    begin
+      aErr := 'the debugger refused to change the breakpoint: ' + E.Message;
+      Exit;
+    end;
   end;
   aErr := 'unknown flag "' + aFlag + '" - use enabled or condition';
 end;
 
-{ ------------------------- neue Debugger-Oberflaeche -------------------------
-   Alles davon spricht mit dem Manager, den die IDE traegt, und nicht mit einem
-   eigenen Debugger: ein Agent soll genau das sehen, was der Mensch im Debugger-
-   Fenster der IDE sieht. }
+{------------------------- new debugger interface -------------------------
+   All of this talks to the manager the IDE is wearing, and not to one
+   your own debugger: an agent should see exactly what the person in the debugger
+   The window of the IDE looks.}
 
 function PauseNeeded(m: TBaseDebugManager; const what: string): string;
 begin
@@ -778,8 +1219,8 @@ begin
     + 'debugger_state says paused.';
 end;
 
-{ Die Argumente eines Rahmens, so wie die IDE sie mit dem Stapel erhalten hat.
-  Der Weg ist derselbe, den debugger_frames geht. }
+{The arguments of a frame, as the IDE received them with the stack.
+  The path is the same as debugger frames.}
 procedure FrameArguments(aOut: TJSONArray; aThread, aFrame: Integer);
 var
   m: TBaseDebugManager;
@@ -814,6 +1255,38 @@ begin
   end;
 end;
 
+function WatchKindName(aKind: TWatchResultDataKind): string;
+begin
+  case aKind of
+    rdkUnknown: Result := 'unknown';
+    rdkError: Result := 'error';
+    rdkPrePrinted: Result := 'preprinted';
+    rdkMemDump: Result := 'memdump';
+    rdkString: Result := 'string';
+    rdkWideString: Result := 'widestring';
+    rdkChar: Result := 'char';
+    rdkSignedNumVal: Result := 'signed_number';
+    rdkUnsignedNumVal: Result := 'unsigned_number';
+    rdkPointerVal: Result := 'pointer';
+    rdkFloatVal: Result := 'float';
+    rdkBool: Result := 'boolean';
+    rdkEnum: Result := 'enum';
+    rdkEnumVal: Result := 'enum_value';
+    rdkSet: Result := 'set';
+    rdkVariant: Result := 'variant';
+    rdkPCharOrString: Result := 'pchar_or_string';
+    rdkArray: Result := 'array';
+    rdkStruct: Result := 'struct';
+    rdkConvertRes: Result := 'converted';
+    rdkFunction: Result := 'function';
+    rdkProcedure: Result := 'procedure';
+    rdkFunctionRef: Result := 'function_ref';
+    rdkProcedureRef: Result := 'procedure_ref';
+  else
+    Result := 'unknown';
+  end;
+end;
+
 function DbgLocalsArray(aThread, aFrame: Integer; out aErr: string): TJSONArray;
 var
   m: TBaseDebugManager;
@@ -837,8 +1310,8 @@ begin
     aErr := PauseNeeded(m, 'local values');
     Exit;
   end;
-  { Die Liste, die die IDE im Auge hat, ist die, die sie beim Anhalten fuellt -
-    die ruhende Liste daneben bleibt oft leer. }
+  {The list the IDE has in mind is the one it fills when it stops -
+    The resting list next to it often remains empty.}
   if m.Locals.CurrentLocalsList <> nil then
     ll := TLocalsList(m.Locals.CurrentLocalsList)
   else
@@ -862,9 +1335,9 @@ begin
   end;
   if not ll.HasEntry[aThread, aFrame] then
   begin
-    { Der Debugger gibt lokale Namen nur heraus, wenn jemand sie haben will - die
-      IDE holt sie sich ueber ihre eigenen Beobachtungsfenster. Was immer da ist:
-      die Argumente des Rahmens, die die IDE mit dem Stapel mitbekommt. }
+    {The debugger only issues local names if someone wants them – the
+      IDE gets them through their own observation windows. Whatever it is:
+      the arguments of the frame that the IDE notices with the stack.}
     FrameArguments(Result, aThread, aFrame);
     o := TJSONObject.Create;
     o.Add('thread_id', aThread);
@@ -898,15 +1371,18 @@ begin
     begin
       if rd.TypeName <> '' then
         o.Add('type', rd.TypeName);
+      o.Add('value_kind', WatchKindName(rd.ValueKind));
       if rd is TWatchResultDataError then
-        o.Add('reported_by_debugger', 'error');
+        o.Add('reported_by_debugger', 'error')
+      else if rd.ValueKind = rdkUnknown then
+        o.Add('reported_by_debugger', 'no value yet');
     end;
     o.Add('value', lv.Value);
     Result.Add(o);
   end;
-  { Ein Rahmen ohne eigene Werte heisst meist: die IDE hat ihn zwar angelegt, aber
-      nichts gefragt. Was bleibt, sind die Argumente, mit denen der Rahmen
-      aufgerufen wurde - die hat der Stapel immer. }
+  {A framework without its own values usually means: the IDE created it, but
+      nothing asked. What remains are the arguments with which the framework
+      called - the stack always has.}
   if Result.Count = 0 then
     FrameArguments(Result, aThread, aFrame);
   o := TJSONObject.Create;
@@ -933,7 +1409,7 @@ end;
 function DbgRegistersArray(aThreadId, aFrame: Integer;
   const aFormat: string; out aErr: string): TJSONArray;
 
-  { Das Anzeigformat, das der Anrufer will; unbekannte Namen sind eine Absage. }
+  {The display format that the caller wants; Unknown names are a rejection.}
   function WantFormat(const aName: string; out aFmt: TRegisterDisplayFormat): Boolean;
   begin
     case LowerCase(aName) of
@@ -952,7 +1428,7 @@ function DbgRegistersArray(aThreadId, aFrame: Integer;
 var
   m: TBaseDebugManager;
   wantfmt: TRegisterDisplayFormat;
-  fs, der: string;
+  fs, rawForms: string;
   rl: TRegistersList;
   regs: TRegisters;
   ent: TDbgEntityValuesList;
@@ -991,9 +1467,9 @@ begin
     aErr := 'the IDE has no register list yet - it fills one when a program stands still';
     Exit;
   end;
-  { Wer einen Rahmen ausdrtulich nennt, bekommt ihn auch: die Liste der IDE
-    holt man nur, wenn kein Rahmen gewaehlt ist, sonst standen dort die Werte
-    des aeussersten Rahmens und der fragte Rahmen waet unberuehrt geblieben. }
+  {Anyone who calls a frame expressively gets it: the list of IDE
+    only if no frame is selected, otherwise there were the values
+    of the outermost frame and the asked frame waet remained unaffected.}
   if aFrame < 0 then
     for i := 0 to rl.Count - 1 do
     begin
@@ -1011,9 +1487,10 @@ begin
         if rv.HasValueFormat[wantfmt] then rv.DisplayFormat := wantfmt;
         fs := DbgSupportedFormats(rv);
         if fs <> '' then o.Add('formats', fs);
-        der := DbgDerivedForms(rv);
-        if der <> '' then o.Add('other_forms', der);
+        rawForms := DbgDerivedForms(rv);
+        if rawForms <> '' then o.Add('other_forms', rawForms);
       end;
+      AddRegisterRawInfo(o, rv);
       o.Add('value', rv.Value);
       o.Add('thread_id', ent.ThreadId);
       o.Add('stack_frame', ent.StackFrame);
@@ -1022,9 +1499,9 @@ begin
   end;
   if Result.Count > 0 then Exit;
 
-  { Die IDE fuellt ihre Registerliste nur fuer ihr eigenes CPU-Fenster. Der
-    Lieferant des laufenden Debuggers kann die Werte aber selbst: eine Frage
-    nach Faden und Rahmen, dann liegen sie in derselben Liste. }
+  {The IDE fills its register list only for its own CPU window. The
+    Supplier of the running debugger can set the values but itself: a question
+    by thread and frame, then they are in the same list.}
   asked := 0;
   if m.Registers.Supplier <> nil then
   begin
@@ -1071,9 +1548,10 @@ begin
           if rv.HasValueFormat[wantfmt] then rv.DisplayFormat := wantfmt;
           fs := DbgSupportedFormats(rv);
           if fs <> '' then o.Add('formats', fs);
-          der := DbgDerivedForms(rv);
-          if der <> '' then o.Add('other_forms', der);
+          rawForms := DbgDerivedForms(rv);
+          if rawForms <> '' then o.Add('other_forms', rawForms);
         end;
+        AddRegisterRawInfo(o, rv);
         o.Add('value', rv.Value);
         o.Add('thread_id', tid);
         o.Add('stack_frame', frm);
@@ -1151,26 +1629,30 @@ begin
 end;
 
 type
-  { Die Antwort auf eine Auswertung kommt spaeter: der Debugger schiebt sie nach,
-    wenn seine eigene Arbeit erledigt ist. Deshalb haelt dieses Objekt die
-    Antworten fest, bis der Agent sie abholt. }
+  {The answer to an evaluation comes later: the debugger pushes it,
+    when his own work is done. Therefore, this object holds the
+    Reply firmly until the agent picks them up.}
   TEvalSink = class
   public
+    FExpr: string;
+    FAnswered: Boolean;
+    constructor Create(const aExpr: string);
     procedure Res(Sender: TObject; ASuccess: Boolean; ResultText: String;
       ResultDBGType: TDBGType);
   end;
 
 var
   FEvalSink: TEvalSink = nil;
+  FEvalSinks: TList = nil;
   FEvalAnswers: TStrings = nil;
-  { Was gefragt wurde, in der Reihenfolge der Fragen: der Debugger schickt seine
-    Antwort ohne die Frage zurueck, also wird sie hier nachgetragen. }
+  {What was asked, in order of questions: the debugger sends his
+    Answer without the question, so it is added here.}
   FEvalAsked: TStrings = nil;
-  { Zaehlt die leeren Nichterfolgsmeldungen, die der Debugger zu jeder Frage
-    mitschickt: sie werden uebergangen und in der Antwort erwaehnt. }
+  {Counts the empty failure messages that the debugger has about every question
+    Send them along: they are passed over and mentioned in the answer.}
   FGhostAnswers: Integer = 0;
-  { Zaehlt die Anfange neuer Programme: die Antworten im Ring gehoeren sonst
-    verschiedenen Sitzungen und sind nicht mehr zuzuordnen. }
+  {Counts the beginnings of new programs: the answers in the ring belong otherwise
+    different meetings and are no longer attributable.}
   FRunTag: Integer = 0;
 
 function EvalAsked: TStrings;
@@ -1179,10 +1661,63 @@ begin
   Result := FEvalAsked;
 end;
 
-function EvalSink: TEvalSink;
+constructor TEvalSink.Create(const aExpr: string);
 begin
-  if FEvalSink = nil then FEvalSink := TEvalSink.Create;
-  Result := FEvalSink;
+  inherited Create;
+  FExpr := aExpr;
+  FAnswered := False;
+end;
+
+function AddEvalSink(const aExpr: string): TEvalSink;
+var
+  i: Integer;
+begin
+  if FEvalSinks = nil then FEvalSinks := TList.Create;
+  Result := TEvalSink.Create(aExpr);
+  {Old answered questions do not hold unlimited; The answer is longest
+    in EvalAnswers and the object no one needs anymore.}
+  if FEvalSinks.Count >= 40 then
+    for i := 0 to FEvalSinks.Count - 1 do
+      if TEvalSink(FEvalSinks[i]).FAnswered then
+      begin
+        TEvalSink(FEvalSinks[i]).Free;
+        FEvalSinks.Delete(i);
+        Break;
+      end;
+  FEvalSinks.Add(Result);
+  if FEvalSink = nil then FEvalSink := Result;
+end;
+
+procedure DropEvalSink(aSink: TEvalSink);
+var
+  i: Integer;
+begin
+  if (FEvalSinks <> nil) and (aSink <> nil) then
+    for i := 0 to FEvalSinks.Count - 1 do
+      if TEvalSink(FEvalSinks[i]) = aSink then
+      begin
+        FEvalSinks.Delete(i);
+        Break;
+      end;
+  if FEvalSink = aSink then FEvalSink := nil;
+  aSink.Free;
+end;
+
+function PendingEvalNames: string;
+var
+  i, n: Integer;
+begin
+  Result := '';
+  if FEvalSinks = nil then Exit;
+  n := 0;
+  for i := 0 to FEvalSinks.Count - 1 do
+    if not TEvalSink(FEvalSinks[i]).FAnswered then
+    begin
+      if Result <> '' then Result := Result + ', ';
+      Result := Result + TEvalSink(FEvalSinks[i]).FExpr;
+      Inc(n);
+      if n >= 5 then Break;
+    end;
 end;
 
 function EvalAnswers: TStrings;
@@ -1196,27 +1731,23 @@ procedure TEvalSink.Res(Sender: TObject; ASuccess: Boolean; ResultText: String;
 var
   s, asked: string;
 begin
-  { Die Antwort kommt ohne die Frage: die aelteste offene Frage ist die Zuordnung,
-    die Auswertungen der IDE laufen der Reihe nach durch. }
+  {The answer comes without the question: the oldest open question is the assignment,
+    The evaluations of the IDE run in sequence.}
   s := FormatDateTime('hh:nn:ss', Now) + '|';
   if ASuccess then s += 'yes' else s += 'no';
   if (not ASuccess) and (ResultText = '') then
   begin
-    { Der eingebaute Debugger meldet zu jeder Frage zunaechst eine leere
-      Nichterfolgsmeldung und danach die echte Antwort: gemessen am 2026-11-16 um
-      18:41 brachte jede der fuenf Fragen so eine leere Zeile und ihre Antwort.
-      Eine leere Zeile ist kein Bescheid, also bleibt sie weg - die offene Frage
-      steht sonst als Absage da, die der Debugger nie gegeben hat. } 
+    {The built-in debugger first reports an empty
+      Failure to report and then the real answer: measured on 2026-11-16
+      18:41 brought each of the five questions such an empty line and their answer.
+      A blank line is not a clue, so it stays away - the open question
+      It is otherwise a rejection that the debugger never gave.}
     Inc(FGhostAnswers);
     LogLn(llInfo, 'lm.dbg: the debugger sent an answer with no text and no '
       + 'success - it is left out of the answers');
     Exit;
   end;
-  if EvalAsked.Count > 0 then
-  begin
-    asked := EvalAsked[0];
-    EvalAsked.Delete(0);
-  end;
+  asked := FExpr;
   s += '|' + asked;
   s += '|' + IntToStr(FRunTag);
   s += '|';
@@ -1224,6 +1755,7 @@ begin
   s += '|';
   s += ResultText;
   EvalAnswers.Add(s);
+  FAnswered := True;
   while EvalAnswers.Count > 40 do
     EvalAnswers.Delete(0);
 end;
@@ -1232,6 +1764,7 @@ function DbgEvaluateStart(const aExpr: string; out aErr: string): string;
 var
   m: TBaseDebugManager;
   ok: Boolean;
+  sink: TEvalSink;
 begin
   Result := '';
   aErr := '';
@@ -1252,17 +1785,13 @@ begin
       + 'does allow right now';
     Exit;
   end;
-  EvalAsked.Add(aExpr);
-  while EvalAsked.Count > 40 do
-    EvalAsked.Delete(0);
-  ok := m.Evaluate(aExpr, @EvalSink.Res);
+  sink := AddEvalSink(aExpr);
+  ok := m.Evaluate(aExpr, @sink.Res);
   if not ok then
   begin
     LogLn(llWarn, 'lm.dbg: the debugger said no to ' + aExpr + ' in state ' +
       StateName(m.State));
-    { Keine Frage, keine Antwort: die eben eingereihte Frage faellt wieder raus. }
-    if (EvalAsked.Count > 0) and (EvalAsked[EvalAsked.Count - 1] = aExpr) then
-      EvalAsked.Delete(EvalAsked.Count - 1);
+    DropEvalSink(sink);
     aErr := 'the debugger refused "' + aExpr + '": it is not a name it knows in '
       + 'the frame where the program stands, or the debugger does not answer '
       + 'this kind of question';
@@ -1289,8 +1818,8 @@ begin
   begin
     parts := TStringList.Create;
     try
-      { Sechs Felder, der Text zuletzt: ein Text mit '|' darf nicht zerhackt
-        werden, deshalb wird hier von Hand aufgeteilt. }
+      {Six fields, the text last: a text with '|' must not be hacked
+        They are, therefore, divided by hand.}
       src := EvalAnswers[i];
       for f := 1 to 5 do
       begin
@@ -1320,17 +1849,19 @@ begin
       parts.Free;
     end;
   end;
-  { Das Merkblatt gehoert nicht zwischen die Antworten: es steht oben an der
-    Antwort selbst, damit `values[]` lauter Antworten enthaelt. }
+  {The leaflet does not belong between the answers: it is at the top of the
+    Answer itself, so that `values[]' contains only answers.}
   note := '';
   if FGhostAnswers > 0 then
     note := ' ' + IntToStr(FGhostAnswers) + ' empty answer(s) the debugger '
       + 'sent were left out: they carry no information and are not a refusal.';
+  if PendingEvalNames <> '' then
+    note := note + ' asked but never answered: ' + PendingEvalNames + '.';
   aNote := 'the rows of one run belong to one program start: ' +
     IntToStr(FRunTag) + ' is the current one, a smaller number came from an '
-    + 'earlier program. `asked` names the expression the debugger answered; it '
-    + 'comes from the order of the questions, because the debugger sends its '
-    + 'answer without the question.' + note +
+    + 'earlier program. `asked` names the expression the debugger answered; '
+    + 'every question owns its own sink, so an answer keeps its expression '
+    + 'even when the debugger answers out of order.' + note +
     ' An expression that is asked but never appears here is still waiting.';
 end;
 
@@ -1360,15 +1891,52 @@ begin
     + '; debugger_values or debugger_locals shows what stands there now';
 end;
 
-{ Was der Debugger meldete: die IDE sagt Bescheid, wenn sich sein Zustand aendert.
-  Ein Agent sieht daran, warum eine Sitzung endete (Programm zu Ende, Fehler,
-  abgebrochen) statt nur, dass nichts mehr laeuft. }
+{What the debugger reported: the IDE says when its state changes.
+  An agent sees why a session ended (program to end, error,
+  Canceled off) instead of just that nothing is running anymore.}
+
+{Prepare the Staemme when stopping on the main thread. The state callback
+  runs in the debugger thread; To call PrepareRange there would be the debugger
+  stop, while he himself should provide the answer. TThread.Queue
+  work in the main thread queue without waiting.}
+procedure PrepareFramesNow;
+var
+  m: TBaseDebugManager;
+  lst: TCallStackList;
+  k: Integer;
+begin
+  m := DbgMgr;
+  if (m = nil) or (m.CallStack = nil) or (m.CallStack.CallStackList = nil) then
+    Exit;
+  lst := m.CallStack.CallStackList;
+  if m.Destroying then Exit;
+  for k := 0 to lst.Count - 1 do
+  begin
+    if lst.Entries[k] = nil then Continue;
+    try
+      lst.Entries[k].PrepareRange(0, 24);
+    except
+    end;
+  end;
+end;
 
 type
+  TFramesPreloader = class
+  public
+    procedure PrepareInMain;
+  end;
   TDbgWatcher = class
   public
     procedure StateChanged(ADebugger: TDebuggerIntf; AnOldState: TDBGState);
   end;
+
+var
+  FFramesPreloader: TFramesPreloader = nil;
+
+procedure TFramesPreloader.PrepareInMain;
+begin
+  PrepareFramesNow;
+end;
 
 var
   FWatcher: TDbgWatcher = nil;
@@ -1387,17 +1955,163 @@ begin
   Result := FEvents;
 end;
 
+type
+  TBreakpointLogSink = class(TInterfacedObject, TDebuggerEventLogInterface)
+  private
+    FForward: TDebuggerEventLogInterface;
+  public
+    property Forward: TDebuggerEventLogInterface read FForward write FForward;
+    procedure LogCustomEvent(const ACategory: TDBGEventCategory;
+      const AEventType: TDBGEventType; const AText: String);
+    procedure LogEventBreakPointHit(const ABreakpoint: TDBGBreakPoint;
+      const ALocation: TDBGLocationRec);
+    procedure LogEventWatchPointTriggered(const ABreakpoint: TDBGBreakPoint;
+      const ALocation: TDBGLocationRec; const AOldWatchedVal, ANewWatchedVal: String);
+    procedure LogEventWatchPointScope(const ABreakpoint: TDBGBreakPoint;
+      const ALocation: TDBGLocationRec);
+  end;
+
+var
+  FDbgIntf: TDebuggerIntf = nil;
+  FBreakpointLogSink: TBreakpointLogSink = nil;
+  FInstalledSink: TDebuggerEventLogInterface = nil;
+
+procedure AddBreakpointLogLine(const aText: string);
+var
+  l: TStringList;
+begin
+  if FBreakpointLogLines = nil then FBreakpointLogLines := TStringList.Create;
+  l := FBreakpointLogLines;
+  while l.Count >= 200 do l.Delete(0);
+  l.Add(FormatDateTime('hh:nn:ss', Now) + ' ' + aText);
+end;
+
+function IdeBreakpointForHit(const aBp: TDBGBreakPoint): TIDEBreakPoint;
+var
+  m: TBaseDebugManager;
+  b: TIDEBreakPoint;
+  i, l: Integer;
+begin
+  Result := nil;
+  m := DbgMgr;
+  if (m = nil) or m.Destroying or (m.BreakPoints = nil) or (aBp = nil) then
+    Exit;
+  l := aBp.Line;
+  if aBp.Slave <> nil then l := aBp.Slave.Line;
+  for i := 0 to m.BreakPoints.Count - 1 do
+  begin
+    b := m.BreakPoints.Items[i];
+    if b = nil then Continue;
+    if CompareText(b.Source, aBp.Source) <> 0 then Continue;
+    if (IntToStr(b.Line) = IntToStr(aBp.Line)) or
+       (IntToStr(b.Line) = IntToStr(l)) then
+    begin
+      if Result = nil then Result := b;
+      if bpaLogMessage in b.Actions then Exit(b);
+    end;
+  end;
+end;
+
+procedure TBreakpointLogSink.LogCustomEvent(const ACategory: TDBGEventCategory;
+  const AEventType: TDBGEventType; const AText: String);
+begin
+  if ACategory = ecBreakpoint then AddBreakpointLogLine(AText);
+  if FForward <> nil then FForward.LogCustomEvent(ACategory, AEventType, AText);
+end;
+
+procedure TBreakpointLogSink.LogEventBreakPointHit(const ABreakpoint: TDBGBreakPoint;
+  const ALocation: TDBGLocationRec);
+var
+  ideBp: TIDEBreakPoint;
+  text: string;
+begin
+  text := 'breakpoint hit';
+  {The IDE keeps the configured actions on the IDE-side breakpoint, while the
+    low-level breakpoint that the debugger hits can be a linked copy whose
+    action fields are empty. Read the message from the IDE-side list so the
+    log reports what the agent configured.}
+  ideBp := IdeBreakpointForHit(ABreakpoint);
+  if (ideBp <> nil) and (bpaLogMessage in ideBp.Actions) then
+    text := text + ': ' + ideBp.LogMessage;
+  AddBreakpointLogLine(text);
+  if FForward <> nil then FForward.LogEventBreakPointHit(ABreakpoint, ALocation);
+end;
+
+procedure TBreakpointLogSink.LogEventWatchPointTriggered(const ABreakpoint: TDBGBreakPoint;
+  const ALocation: TDBGLocationRec; const AOldWatchedVal, ANewWatchedVal: String);
+begin
+  AddBreakpointLogLine('watchpoint triggered');
+  if FForward <> nil then
+    FForward.LogEventWatchPointTriggered(ABreakpoint, ALocation, AOldWatchedVal, ANewWatchedVal);
+end;
+
+procedure TBreakpointLogSink.LogEventWatchPointScope(const ABreakpoint: TDBGBreakPoint;
+  const ALocation: TDBGLocationRec);
+begin
+  AddBreakpointLogLine('watchpoint scope');
+  if FForward <> nil then FForward.LogEventWatchPointScope(ABreakpoint, ALocation);
+end;
+
+procedure InstallBreakpointLogSink(aDbg: TDebuggerIntf);
+var
+  old: TDebuggerEventLogInterface;
+begin
+  if aDbg = nil then Exit;
+  if FBreakpointLogSink = nil then FBreakpointLogSink := TBreakpointLogSink.Create;
+  old := nil;
+  try
+    old := aDbg.EventLogHandler;
+  except
+    old := nil;
+  end;
+  {The IDE resets its own EventLogManager for each InitDebugger.
+    The same debugger instance can also start again after a stop and
+    has then again the IDE handler; Therefore, at each change of state
+    Compare and have your own sink again.}
+  {If the sink is already the trader, do not hang in again: otherwise
+    He would pass himself on as a forward and run recursively.}
+  if (old <> nil) and (old = FInstalledSink) then
+  begin
+    FDbgIntf := aDbg;
+    Exit;
+  end;
+  FBreakpointLogSink.Forward := old;
+  try
+    aDbg.EventLogHandler := FBreakpointLogSink;
+    FInstalledSink := aDbg.EventLogHandler;
+  except
+    FInstalledSink := nil;
+  end;
+  FDbgIntf := aDbg;
+end;
+
 procedure TDbgWatcher.StateChanged(ADebugger: TDebuggerIntf;
   AnOldState: TDBGState);
 var
   s: string;
 begin
+  if ADebugger <> nil then InstallBreakpointLogSink(ADebugger);
   if (ADebugger <> nil) and (ADebugger.State = dsRun) and
      (AnOldState in [dsNone, dsIdle, dsStop, dsError]) then
     Inc(FRunTag);
+  if (FAttachStatus = asPending) and (ADebugger <> nil) then
+  begin
+    if ADebugger.State in [dsPause, dsInternalPause] then
+      FAttachStatus := asAccepted
+    else if ADebugger.State in [dsError, dsStop, dsNone] then
+      FAttachStatus := asFailed;
+  end;
+  {The stack is prepared at the stop, not only at the first tool call.
+    This is a classification, not a wait: the debugger thread remains free.}
+  if (ADebugger <> nil) and (ADebugger.State in [dsPause, dsInternalPause])
+    and not (AnOldState in [dsPause, dsInternalPause]) then
+  begin
+    if FFramesPreloader = nil then FFramesPreloader := TFramesPreloader.Create;
+    TThread.Queue(nil, @FFramesPreloader.PrepareInMain);
+  end;
   s := FormatDateTime('hh:nn:ss', Now) + ' ' + StateName(AnOldState);
   if ADebugger <> nil then s += ' -> ' + StateName(ADebugger.State)
-  else s += ' -> (kein Debugger mehr)';
+  else s += ' -> (no debugger anymore)';
   EventLines.Add(s);
   while EventLines.Count > 60 do
     EventLines.Delete(0);
@@ -1435,8 +2149,195 @@ begin
   end;
 end;
 
-{ Die Konsole des Programms: die IDE gibt einem Konolenprogramm einen
-  Pseudoterminal, und derselbe Kanal laesst sich hier auslesen. }
+type
+  TExcPropHelper = class(TCommonDebuggerProperties)
+  public
+    procedure SetBreaks(aSet: TInternalExceptionBreakPoints);
+    function GetBreaks: TInternalExceptionBreakPoints;
+  end;
+
+procedure TExcPropHelper.SetBreaks(aSet: TInternalExceptionBreakPoints);
+begin
+  Self.InternalExceptionBreakPoints := aSet;
+end;
+
+function TExcPropHelper.GetBreaks: TInternalExceptionBreakPoints;
+begin
+  Result := Self.InternalExceptionBreakPoints;
+end;
+
+function ExcBreakName(aKind: TInternalExceptionBreakPoint): string;
+begin
+  case aKind of
+    ieRaiseBreakPoint: Result := 'raise';
+    ieRunErrorBreakPoint: Result := 'run_error';
+    ieBreakErrorBreakPoint: Result := 'break_error';
+  else Result := 'unknown';
+  end;
+end;
+
+function ExcBreakSetFromNames(const aNames: string;
+  out aSet: TInternalExceptionBreakPoints; out aUnknown: string): Boolean;
+var
+  p, i: Integer;
+  tok: string;
+begin
+  Result := False;
+  aSet := [];
+  aUnknown := '';
+  p := 1;
+  while p <= Length(aNames) do
+  begin
+    while (p <= Length(aNames)) and (aNames[p] in [' ', ',', ';']) do Inc(p);
+    if p > Length(aNames) then Break;
+    i := p;
+    while (i <= Length(aNames)) and not (aNames[i] in [' ', ',', ';']) do Inc(i);
+    tok := LowerCase(Copy(aNames, p, i - p));
+    if tok = 'raise' then aSet := aSet + [ieRaiseBreakPoint]
+    else if (tok = 'run_error') or (tok = 'runerror') then
+      aSet := aSet + [ieRunErrorBreakPoint]
+    else if (tok = 'break_error') or (tok = 'breakerror') then
+      aSet := aSet + [ieBreakErrorBreakPoint]
+    else
+    begin
+      if aUnknown <> '' then aUnknown := aUnknown + ', ';
+      aUnknown := aUnknown + tok;
+    end;
+    p := i;
+  end;
+  if aUnknown <> '' then
+  begin
+    aUnknown := 'unknown exception break name(s): ' + aUnknown
+      + ' (raise, run_error, break_error)';
+    Exit;
+  end;
+  Result := True;
+end;
+
+function DbgExceptionBreakpoints(const aAction, aNames: string;
+  out aErr: string): TJSONArray;
+var
+  m: TBaseDebugManager;
+  props: TDebuggerProperties;
+  helper: TExcPropHelper;
+  cfg: TDebuggerPropertiesConfig;
+  fset: TInternalExceptionBreakPoints;
+  unk: string;
+  act: string;
+  e: TInternalExceptionBreakPoint;
+  o: TJSONObject;
+  current: TInternalExceptionBreakPoints;
+begin
+  Result := TJSONArray.Create;
+  aErr := '';
+  m := DbgMgr;
+  if m = nil then
+  begin
+    aErr := 'this IDE carries no debugger manager';
+    Exit;
+  end;
+  if m.DebuggerClass = nil then
+  begin
+    aErr := 'this IDE has no debugger class for the open project';
+    Exit;
+  end;
+  act := LowerCase(Trim(aAction));
+  if act = '' then act := 'list';
+  props := m.DebuggerClass.GetProperties;
+  helper := TExcPropHelper.Create;
+  try
+    if act = 'set' then
+    begin
+      if not ExcBreakSetFromNames(aNames, fset, unk) then
+      begin
+        aErr := unk;
+        Exit;
+      end;
+      helper.SetBreaks(fset);
+      props.Assign(helper);
+    end
+    else if act = 'clear' then
+    begin
+      helper.SetBreaks([]);
+      props.Assign(helper);
+    end
+    else if act <> 'list' then
+    begin
+      aErr := 'unknown action "' + aAction + '": list, set or clear';
+      Exit;
+    end;
+    helper.Assign(props);
+    current := helper.GetBreaks;
+    {The debug manager assigns the project debugger properties at the start
+      about FDebugger.GetProperties; This value must also be there, otherwise
+      When loading, fpdebug only reads the old project status.}
+    try
+      cfg := DbgProjectLink.CurrentDebuggerPropertiesConfig;
+      if (cfg <> nil) and (cfg.DebuggerProperties is TCommonDebuggerProperties) then
+        TExcPropHelper(cfg.DebuggerProperties).SetBreaks(current);
+    except
+      on E: Exception do
+        aErr := 'exception-breakpoint config: ' + E.Message;
+    end;
+  finally
+    helper.Free;
+  end;
+  for e := Low(TInternalExceptionBreakPoint) to High(TInternalExceptionBreakPoint) do
+  begin
+    o := TJSONObject.Create;
+    o.Add('name', ExcBreakName(e));
+    o.Add('enabled', e in current);
+    Result.Add(o);
+  end;
+end;
+
+var
+  FConsolePT: TPseudoTerminal = nil;
+
+{The console of the program: the IDE gives a console program
+  Pseudoterminal, and the same channel can be read out here.}
+function DbgConsolePrepare(out aErr: string): string;
+var
+  m: TBaseDebugManager;
+  props: TFpDebugDebuggerProperties;
+  cfg: TDebuggerPropertiesConfig;
+begin
+  Result := '';
+  aErr := '';
+  m := DbgMgr;
+  if m = nil then
+  begin
+    aErr := 'this IDE carries no debugger manager';
+    Exit;
+  end;
+  if (m.DebuggerClass = nil) or (m.DebuggerClass <> TFpDebugDebugger) then
+  begin
+    aErr := 'the debugger behind this IDE is not the fpdebug debugger, so the '
+      + 'own pseudo terminal is not wired; console text still comes from the '
+      + 'debugger if it offers one';
+    Exit;
+  end;
+  if FConsolePT = nil then FConsolePT := TPseudoTerminal.Create;
+  FConsolePT.Close;
+  FConsolePT.Open;
+  if FConsolePT.Devicename = '' then
+  begin
+    aErr := 'the pseudo terminal could not be opened';
+    Exit;
+  end;
+  props := TFpDebugDebuggerProperties(m.DebuggerClass.GetProperties);
+  props.ConsoleTty := FConsolePT.Devicename;
+  {The debug manager assigns the project debugger properties at the start
+    FDebugger.GetProperties. Their ConsoleTty must carry the same path, otherwise
+    starts the program without our PT.}
+  cfg := DbgProjectLink.CurrentDebuggerPropertiesConfig;
+  if (cfg <> nil) and (cfg.DebuggerProperties is TFpDebugDebuggerProperties) then
+    TFpDebugDebuggerProperties(cfg.DebuggerProperties).ConsoleTty :=
+      FConsolePT.Devicename;
+  Result := 'console attached: ' + FConsolePT.Devicename +
+    ' (read with debugger_console, write with debugger_console_input)';
+end;
+
 function DbgConsoleText(aMaxChars: Integer; out aNote: string): string;
 var
   m: TBaseDebugManager;
@@ -1451,7 +2352,8 @@ begin
     aNote := 'this IDE carries no debugger manager';
     Exit;
   end;
-  pt := m.PseudoTerminal;
+  pt := FConsolePT;
+  if pt = nil then pt := m.PseudoTerminal;
   if pt = nil then
   begin
     aNote := 'the debugger behind this IDE sets the program no console to read: '
@@ -1474,11 +2376,11 @@ begin
     aNote := 'nothing arrived on the console since the last look';
 end;
 
-{ ---------------- die restenden Knopfe der Debugging-Leiste ---------------- }
+{------------------------------------------------------------------------------}
 
-{ Der Zielpunkt: die IDE laeuft bis dorthin, wo der Cursor im Quelltexteditor
-  steht. Ein Agent hat keinen Cursor, also wird er zuerst hingesetzt - mit dem
-  selben Weg, den der Editor-Werkzeugkasten nimmt. }
+{The target point: the IDE runs to where the cursor in the source text editor
+  stands. An agent does not have a cursor, so it is put down first - with the
+  The same path that the editor toolbox takes.}
 function PlaceCursor(const aFile: string; aLine: Integer;
   out aErr: string): Boolean;
 var
@@ -1498,9 +2400,9 @@ begin
     aErr := 'the line cannot be shown in an editor: ' + e;
     Exit;
   end;
-  { Die IDE laeuft bis zur Cursorzeile des Editors, den sie gerade anspaecht. Oeffnet
-    die Datei schon offen gewesen sein, hat der Sprung beim Oeffnen nichts getan -
-    gemessen: das Programm hielt an der alten Cursorzeile, nicht an der gewollten. }
+  {The IDE runs up to the cursor line of the editor it is currently targeting. Opening
+    If the file was already open, the jump did not do anything at the opening -
+    measured: the program stopped at the old cursor line, not at the wanted one.}
   e := IdeApi.EditorPlaceCaret(aFile, aLine);
   if e <> '' then
   begin
@@ -1561,8 +2463,8 @@ begin
   Result := 'the program steps to ' + aFile + ':' + IntToStr(aLine);
 end;
 
-{ Ein Rahmen des Stapels wird zum Angesprochenen: ab ihm zeigen locals,
-  Ausdruecke und Register den Stand dieses Rahmens. }
+{A frame of the stack becomes the addressed: from showing it locals,
+  Express and register the status of this framework.}
 function DbgSelectFrame(aIndex: Integer; out aErr: string): string;
 var
   m: TBaseDebugManager;
@@ -1637,8 +2539,8 @@ begin
     + 'watched. debugger_state shows what the IDE believes afterwards.';
 end;
 
-{ Ein laufendes Programm in die Hand nehmen: dasselbe, was die IDE unter
-  Run | Attach to Process im Fenster tut, hier mit der Prozessnummer. }
+{Taking a running program into your hands: the same as the IDE under
+  Run | Attach to Process in the window does, here with the process number.}
 function DbgAttach(const aPid: string; out aErr: string): string;
 var
   m: TBaseDebugManager;
@@ -1657,6 +2559,12 @@ begin
       + 'what the debugger can see';
     Exit;
   end;
+  {The IDE button "Attach to program" only initializes the debugger for
+    the attachment; in the none state, the manager knows the dcAttach command
+    Not yet. Same public InitDebugger([difInitForAttach]) here,
+    Only then the question of whether the IDE accepts the takeover.}
+  if not (dcAttach in m.Commands) then
+    m.InitDebugger([difInitForAttach]);
   if not (dcAttach in m.Commands) then
   begin
     aErr := 'this debugger cannot take over a running program in its current '
@@ -1664,15 +2572,39 @@ begin
     Exit;
   end;
   m.Attach(aPid);
-  { Der Debugger meldet zurueck, ob er das Programm uebernommen hat, nirgends:
-    weder eine Absage noch ein Fehler kommt an. Die Antwort sagt das offen, damit
-    niemand eine UEbernahme annimmt, die nicht stattfand. }
-  Result := 'the debugger was told to take over process ' + aPid + ', and it '
-    + 'answers nothing about whether that worked. Check it yourself: '
-    + 'debugger_state should leave the state it was in ('
-    + StateName(m.State) + ') and debugger_threads should name threads; a '
-    + 'program without debug information is taken over silently and stays '
-    + 'untouched.';
+  FAttachPid := aPid;
+  FAttachSince := Now;
+  FAttachStatus := asPending;
+  {The debugger reports back whether he has taken over the program, nowhere:
+    Neither a rejection nor an error arrives. The answer says so openly and
+    debugger state leads the attach field after a stop or
+    deadline names the real outcome.}
+  Result := 'attach pending: the debugger was told to take over process ' + aPid
+    + '; it answers nothing directly. debugger_state carries attach (pid, '
+    + 'status pending/accepted/failed, since), and debugger_events carries the '
+    + 'state changes. A program without debug information is taken over '
+    + 'silently and stays untouched; the timeout names that honestly.';
+end;
+
+function DbgForceStop(out aErr: string): string;
+var
+  m: TBaseDebugManager;
+begin
+  Result := '';
+  aErr := '';
+  m := DbgMgr;
+  if m = nil then
+  begin
+    aErr := 'this IDE carries no debugger manager';
+    Exit;
+  end;
+  if m.Destroying then
+  begin
+    aErr := 'the debugger manager is already shutting down';
+    Exit;
+  end;
+  if m.DoStopProject <> mrOk then
+    aErr := 'the IDE declined to stop the debugger session';
 end;
 
 function DbgProcessArray(out aErr, aNote: string): TJSONArray;
@@ -1696,9 +2628,9 @@ begin
     aNote := '';
     if not m.FillProcessList(pl) then
     begin
-      { Der Debugger nennt nur Programme, die er selbst ins Auge gefasst hat.
-        Was der Kern kennt, hilft beim Anhaengen - und sagt deutlich, woher es
-        kommt. }
+      {The debugger only names programs that he himself has envisaged.
+        What the core knows helps with hanging - and clearly says where it comes from
+        kommt.}
       if ProcOsList(Result) > 0 then
       begin
         aNote := 'these programs come from the operating system (/proc), not '
@@ -1734,7 +2666,7 @@ begin
   end;
 end;
 
-{ Was dem Programm in seiner Konsole getippt wird. }
+{What the program is typed in its console.}
 function DbgConsoleSend(const aText: string; out aErr: string): string;
 var
   m: TBaseDebugManager;
@@ -1754,17 +2686,22 @@ begin
       + StateName(m.State) + ')';
     Exit;
   end;
-  { Nachgemessen: die IDE meldet den Befehl auch fuer ein Programm ohne eigene
-    Konsole. Ohne eine echte Konsole verpufft jeder Anschlag, also lieber gesagt
-    als getan. }
+  {Reproduced: the IDE also reports the command for a program without its own
+    Console. Without a real console, every attack fizzles out, so rather said
+    as done.}
+  if FConsolePT <> nil then
+  begin
+    FConsolePT.Write(aText + #10);
+    Result := 'typed into the program''s console: ' + aText
+      + '; debugger_console reads back what it answers';
+    Exit;
+  end;
   if (m.PseudoTerminal = nil) or (m.PseudoTerminal.Devicename = '') then
   begin
     aErr := 'nothing was typed: the program has no console the debugger feeds. '
-      + 'The IDE sets such a console only for a debugger that supports it - '
-      + 'ide/debugmanager.pas starts InitPseudoTerminal with "if not '
-      + 'HasConsoleSupport then exit" - and the internal Dwarf debugger does '
-      + 'not. A console program that must be walked through its own input runs '
-      + 'outside the debugger with run_program.';
+      + 'Start the program with debug_run, which opens the package''s own pseudo '
+      + 'terminal for the fpdebug backend. A console program without a debugger '
+      + 'can be run with run_program.';
     Exit;
   end;
   m.DoSendConsoleInput(aText);
@@ -1773,13 +2710,13 @@ begin
 end;
 
 type
-  { Der eingebaute Debugger beantwortet immer nur eine Auswertung auf einmal.
-    Wer mehrere unmittelbar hintereinander fragt, bekommt auf alle ausser der
-    letzten eine leere Absage: gemessen am 2026-11-16 um 18:35 - vier Ausdroecke
-    in einem Abstand unter einer Millisekunde ergeben drei Antworten 'no' mit
-    leerem Text und eine richtige; dieselben Ausdrocke mit 1,3 s Abstand ergeben
-    vier richtige Antworten. Dieser Thread fragt deshalb einzeln im Hauptthread
-    und laesst der IDE dazwischen ihren Umlauf. } 
+  {The built-in debugger answers only one evaluation at a time.
+    Whoever asks them about it, they ask them about it.
+    last one empty rejection: measured on 2026-11-16 at 18:35 - four outlets
+    at a distance of less than one millisecond yields three answers 'no' with
+    empty text and a correct one; results in the same extrusion at a distance of 1.3 seconds
+    Four correct answers. This thread therefore asks individually in the main thread
+    And then the IDE circulates between them.}
   TEvalSpreadThread = class(TThread)
   private
     FExprs: TStringList;
@@ -1810,15 +2747,15 @@ procedure TEvalSpreadThread.AskOne;
 var
   refused, answer: string;
 begin
-  { Erst zuordnen, dann pruefen: ein direkter Vergleich des Ergebnisses dieses
-    Aufrufs mit '' in der Bedingung hat im IDE-Binaer schon einmal in den
-    Absage-Zweig gefuehrt, obwohl die Funktion 'asked; …' zurueckgab (gemessen
-    2026-11-16 19:00:53 gegen 19:11:55). }
+  {First assign, then check: a direct comparison of the result of this
+    Call with '' in the condition has already been in the IDE-Binaer
+    Cancellation branch led, although the function 'asked; ...' returned (measured)
+    2026-11-16 19:00:53 versus 19:11:55).}
   answer := DbgEvaluateStart(FCurrent, refused);
   if answer <> '' then
     Exit;
-  { Eine Absage gehort in die Antworten, damit der Agent sie mit dem Ausdruck
-    lesen kann und nicht nur im Zustand. }
+  {A rejection belongs in the answers so that the agent can use them with the expression
+    can read and not only in condition.}
   LogLn(llWarn, 'lm.dbg: the spread question ' + FCurrent + ' was refused with '
     + 'this reason: ' + refused);
   EvalAnswers.Add(FormatDateTime('hh:nn:ss', Now) + '|no|' + FCurrent + '|' +
@@ -1880,9 +2817,26 @@ end;
 
 {$ELSE}
 
-{ Ohne die IDE-eigenen Debugger-Einheiten ist nichts zu sehen: ein Kopflos-Bau
-  (die Testskripte) kennt den Debugger-Manager nicht. Die Antwort sagt das, statt
-  so zu tun, als liefe nichts. }
+function DbgSetBreakpointActions(const aFile: string; aLine: Integer;
+  const aActions, aLogMessage, aEvalExpr: string; aLogStack, aAutoContinueMs: Integer;
+  out aErr: string): string;
+begin
+  aErr := 'this lazagent_mcp was built without the IDE''s own units '
+    + '(LM_HAS_IDEPROJECT is off), so breakpoint actions cannot be set';
+  Result := '';
+end;
+
+function DbgBreakpointLog(out aNote: string): TJSONArray;
+begin
+  aNote := 'this lazagent_mcp was built without the IDE''s own units '
+    + '(LM_HAS_IDEPROJECT is off), so no breakpoint log can be read';
+  Result := TJSONArray.Create;
+end;
+
+
+{Without the IDE’s own debugger units, nothing can be seen: a headless construction
+  (the test scripts) does not know the debugger manager. The answer says so, instead of
+  To pretend that nothing is working.}
 
 function DbgManagerFound: Boolean;
 begin
@@ -2012,12 +2966,27 @@ end;
 
 procedure DbgWatchNow;
 begin
-  { ohne die Einheiten der IDE gibt es keinen Debugger, dem man zuhoeren koennte }
+  {Without the units of the IDE, there is no debugger to belong to}
 end;
 
 function DbgEventArray: TJSONArray;
 begin
   Result := TJSONArray.Create;
+end;
+
+function DbgExceptionBreakpoints(const aAction, aNames: string;
+  out aErr: string): TJSONArray;
+begin
+  aErr := 'this lazagent_mcp was built without the IDE''s own units '
+    + '(LM_HAS_IDEPROJECT is off), so exception breakpoints cannot be read';
+  Result := TJSONArray.Create;
+end;
+
+function DbgConsolePrepare(out aErr: string): string;
+begin
+  aErr := 'this lazagent_mcp was built without the IDE''s own units '
+    + '(LM_HAS_IDEPROJECT is off), so no console can be attached';
+  Result := '';
 end;
 
 function DbgConsoleText(aMaxChars: Integer; out aNote: string): string;
@@ -2061,6 +3030,13 @@ function DbgAttach(const aPid: string; out aErr: string): string;
 begin
   aErr := 'this lazagent_mcp was built without the IDE''s own units '
     + '(LM_HAS_IDEPROJECT is off), so no program can be taken over';
+  Result := '';
+end;
+
+function DbgForceStop(out aErr: string): string;
+begin
+  aErr := 'this lazagent_mcp was built without the IDE''s own units '
+    + '(LM_HAS_IDEPROJECT is off), so the debugger cannot be stopped';
   Result := '';
 end;
 

@@ -1,14 +1,15 @@
-{ lm.register – die Anmeldung des Pakets bei der IDE.
+{ SPDX-License-Identifier: Apache-2.0 }
+{lm.register – the registration of the package with the IDE.
 
-  Was passiert: der Laufapparat (Registry + Server) wird aufgebaut, die eine
-  Optionen-Seite wird unter "Umgebung" angemeldet, und der Auto-Start sitzt als
-  Idle-Handler am Apparat des Pakets (die IDE ist beim Paket-Laden noch nicht
-  fertig, deshalb nicht hier).
+  What happens: the running apparatus (registry + server) is set up, which has a
+  Options page is logged in under "Environment" and the Auto-Start is seated as
+  Idle handler on the device of the package (the IDE is not yet at the parcel store)
+  Finished, so not here.
 
-  Entladung (Befund RG-02 aus lazagent): die Marke fuer die Handoffs und die
-  Marke am Singleton VOR jede Freigabe. Sonst baut die IDE beim Abmelden der
-  Pakete (Layout speichern, Paket-Entladung) den Apparat neu auf, und der
-  Annahme-Thread des Servers ueberlebt die Unit. }
+  Discharge (finding RG-02 from lazagent): the brand for the handoffs and the
+  Mark on Singleton BEFORE any release. Otherwise, the IDE builds when logging out of the
+  packets (store layout, packet discharge) the apparatus, and the
+  Server acceptance thread survives the unit.}
 
 unit lm.register;
 
@@ -33,10 +34,10 @@ var
   c: TLMController;
   e: string;
 begin
-  { Wohin die Datei gehoert, weiss nur die IDE: ihr Profil achtet --pcp. Beim
-  Laden der Unit (`initialization`) ist `LazarusIDE` noch nil, also wird der
-  Ordner erst hier genannt und die Datei erneut gelesen — sonst laegt
-  config.json im Home-Ordner und die server.log fehlt im IDE-Profil. }
+  {Where the file belongs, only the IDE knows: your profile respects --pcp. Introduction
+  Loading the unit (initialization) is `LazarusIDE` still nil, so the
+  Folder first named here and re-read the file – otherwise it will last
+  config.json in the home folder and the server.log is missing in the IDE profile.}
   if (LazarusIDE <> nil) and (LazarusIDE.GetPrimaryConfigPath <> '') then
   begin
     SetConfigBaseDir(LazarusIDE.GetPrimaryConfigPath);
@@ -54,8 +55,8 @@ begin
   RegisterIDEOptionsEditor(GroupEnvironment, TLMOptionsFrame,
     LAZAGENT_MCP_OPTIONS_ID);
 
-  { Der Auto-Start ist schon im Apparat gelaufen; hier kommt nur der Grund
-    unters Protokoll, wenn etwas im Weg war. }
+  {The car start has already run in the apparatus; Here's just the reason
+    Under the protocol if something was in the way.}
   if (c.AutoStartError <> '') then
     LogLn(llError, 'lm.register: the server did not start automatically: ' +
       c.AutoStartError)
@@ -73,9 +74,9 @@ begin
 end;
 
 finalization
-  { Reihenfolge ist Absicht: erst die Handoffs verweigern ( laufende
-    Request-Threads geben ihre wartenden IDE-Aufrufe auf), dann den Server
-    anhalten und freigeben. }
+  {Order is intention: first refuse the handoffs (continuous)
+    Request threads give up their waiting IDE calls, then the server
+    Stop and release.}
   RefuseMainThreadHandoffs;
   ShutdownMCPController;
 

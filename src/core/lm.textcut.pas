@@ -1,7 +1,8 @@
-{ lazagent_mcp – lm.textcut
-  Text-Schnitt-Helfer (Kopf/Schwanz/Kopf+Schwanz), UTF-8-ganz, mit Hinweis.
-  Übernommen aus la.compaction (lazagent) – dort ohne die Token-Schätzung,
-  die den Chat-Kern braucht. Ebene 0 (SysUtils), headless testbar. }
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.textcut
+  Text cut helper (head/tail/head+tail), UTF-8 whole, with note.
+  Taken over from la.compaction (lazagent) – there without the token estimate,
+  They need the chat core. Level 0 (SysUtils), headless testable.}
 unit lm.textcut;
 
 {$mode objfpc}{$H+}
@@ -12,38 +13,38 @@ uses
   Classes, SysUtils;
 
 const
-  { Der Text, den eine Kürzung in ein Werkzeug-Ergebnis schreibt. }
+  {The text that writes an abbreviation into a tool result.}
   LongNoteTail = ' chars omitted (tool result truncated; narrow your query ' +
     'or use offset/limit) ...';
   ShortNoteTail = ' chars omitted ...';
 
-{ Kürzt Text auf aMax Zeichen an Zeilengrenzen und UTF-8-Sicherheitsgrenzen.
-  Kopf und Schwanz bleiben erhalten; Mitte wird mit Hinweis ersetzt. }
+{Shortens text to aMax characters at line boundaries and UTF-8 security limits.
+  the head and tail are retained; The middle is replaced with an indication.}
 function SafeCutText(const aText: string; aMax: Integer): string;
 
-{ Kopf-Schnitt: nur der Anfang bleibt, UTF-8-sicher, mit Hinweis am Ende. }
+{Head cut: only the beginning remains, UTF-8 safe, with note at the end.}
 function CutHeadText(const aText: string; aMax: Integer;
   const aNote: string): string;
 
-{ Kopf ohne Hinweis: nur der Anfang bleibt, UTF-8-ganz. }
+{Head without hint: only the beginning remains, UTF-8-complete.}
 function KeepHeadText(const aText: string; aMax: Integer): string;
 
-{ Schwanz ohne Hinweis: nur das Ende bleibt, UTF-8-ganz. }
+{Tail without hint: only the end remains, UTF-8-complete.}
 function KeepTailText(const aText: string; aMax: Integer): string;
 
-{ Mehrzeiliger Text -> eine Zeile (Zeilenumbrüche -> Leerzeichen). }
+{Multi-line text -> one line (line breaks -> spaces).}
 function OneLineText(const aText: string): string;
 
 implementation
 
 const
-  LongNoteChars = 85;   { '... ' + LongNoteTail }
-  ShortNoteChars = 22;  { '... ' + ShortNoteTail }
-  { Ab hier passt der kurze Hinweis noch zusammen mit je einem Zeichen
-    Kopf und Schwanz. }
+  LongNoteChars = 85;   {'... ' + LongNoteTail}
+  ShortNoteChars = 22;  {'... ' + ShortNoteTail}
+  {From here, the short note still fits together with a sign
+    Head and tail.}
   MinCutRoom = 32;
 
-{ Ein harter Schnitt darf kein halbes Mehrbyte-Zeichen am Ende stehen lassen. }
+{A hard cut must not leave half a multibyte character at the end.}
 procedure DropIncompleteTail(var aText: string);
 var
   i, n, need: Integer;
@@ -52,14 +53,14 @@ begin
   if n = 0 then Exit;
   i := n;
   while (i > 1) and ((Ord(aText[i]) and $C0) = $80) do Dec(i);
-  if Ord(aText[i]) < $80 then Exit;          { einfaches ASCII-Zeichen }
+  if Ord(aText[i]) < $80 then Exit;          {simple ASCII character}
   if (Ord(aText[i]) and $E0) = $C0 then need := 2
   else if (Ord(aText[i]) and $F0) = $E0 then need := 3
   else need := 4;
   if n - i + 1 < need then Delete(aText, i, n - i + 1);
 end;
 
-{ Ein Schnitt am Anfang kann mitten in einer UTF-8-Folge landen. }
+{A cut at the beginning can land in the middle of a UTF-8 sequence.}
 procedure DropIncompleteHead(var aText: string);
 var
   i, n: Integer;
@@ -80,7 +81,7 @@ begin
   keep := aMax - Length(aNote) - 2;
   if keep < 1 then
     begin
-      { Der Hinweis ist länger als der ganze erlaubte Raum. }
+      {The indication is longer than the entire allowed space.}
       Result := Copy(aText, 1, aMax);
       DropIncompleteTail(Result);
       Exit;

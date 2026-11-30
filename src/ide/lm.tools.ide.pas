@@ -1,10 +1,10 @@
-{ lazagent_mcp – lm.tools.ide (Ebene 4)
-  IDE-Werkzeuge fuer den Agenten: Projekt-Info, Editor lesen/schreiben,
-  Build mit Compiler-Meldungen, Debugger. Rufen ausschliesslich lm.ideapi
-  auf (Adapter-Kapselung).
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.tools.ide (level 4)
+  IDE tools for the agent: project info, reading/writing the editor, build with
+  compiler messages, debugger. Calls go only through lm.ideapi (adapter capsule).
 
-  Wichtig: der Agent-Loop laeuft in einem Worker-Thread; alle IDE-Zugriffe
-  werden ueber lm.maintread in den Main-Thread gespiegelt. }
+  Important: the agent loop runs in a worker thread; all IDE accesses are
+  mirrored into the main thread through the main-thread queue.}
 unit lm.tools.ide;
 
 {$mode objfpc}{$H+}
@@ -14,38 +14,40 @@ interface
 uses
   Classes, SysUtils, fpjson, SyncObjs,
   lm.tools, lm.jsonrpc, lm.ideapi, lm.maintread, lm.procutil, lm.tools.fs,
-  lm.roots;
+  lm.tools.fsread, lm.roots;
 
 procedure RegisterIdeTools(aReg: TLMToolRegistry);
 
-{ Zahl der Editor-Uebernahmen von write_file/edit_file insgesamt und davon
-  die im IDE-Hauptthread liefen. }
+{Total number of editor acquisitions of write file/edit file and thereof
+  They were in the main IDE thread.}
 function EditorWriteTotalCount: Integer;
 function EditorWriteMainThreadCount: Integer;
 
-{ Zahl der Puffer-Nachladevorgaenge nach einem Platten-Schreiben des Kerns:
-  insgesamt, davon im IDE-Hauptthread, davon erfolgreich abgeschlossen. }
+{Number of buffer reloads after plate writing of the core:
+  overall, of which in the IDE main thread, of which successfully completed.}
 function BufferRefreshTotalCount: Integer;
 function BufferRefreshMainThreadCount: Integer;
 function BufferRefreshDoneCount: Integer;
 
-{ Der Pufferstand aus dem Augenblick des Schreibens: lag die Datei ueberhaupt
-  im Puffer der IDE, hatte sie eigene ungespeicherte Aenderungen, und war das
-  Nachladen erfolgreich. }
+{The buffer level from the moment of writing: was the file at all
+  in the buffer of the IDE, it had its own unstored changes, and was
+  reload successful.}
 procedure BufferRefreshState(aList: TStrings);
 
 implementation
 
 uses
   lm.log, lm.textscan, lm.projectpaths, lm.projops, lm.dbg,
-  { Forms bringt Screen und Application - die Fenster der IDE sieht nur so. Achtung:
-    LCLType darf hier nicht dazu, es erklaert TCriticalSection als PtrUInt
-    (lcl/lcltype.pp:70) und zerstoert damit die SyncObjs-Klasse weiter unten in
-    dieser Einheit. }
-  Forms, Controls, System.UITypes;
+  FormEditingIntf, ComponentEditors, PropEdits, TypInfo, Variants,
+  StdCtrls, ExtCtrls,
+  {Forms brings screen and application - the windows of the IDE only looks like this. Attention:
+    LCLType must not here explain TCriticalSection as PtrUInt
+    (lcl/lcltype.pp:70) and destroys the SyncObjs class further down in
+    this unit.}
+  Forms, Controls, System.UITypes, IDECommands;
 
 var
-  { Die Editor-Uebernahme zaehlt ihre Laeufe und davon die im Hauptthread. }
+  {The editor takeover counts its runs and of it the main thread.}
   _EditorWriteTotal: Integer = 0;
   _EditorWriteInMain: Integer = 0;
   _RefreshSeen: Boolean = False;
@@ -56,16 +58,16 @@ var
   _BufferRefreshInMain: Integer = 0;
   _BufferRefreshDone: Integer = 0;
 
-{ Ein Pfad-Argument so, wie das Modell es schreibt: '~' und '~/...' am Anfang
-  stehen fuer das Home-Verzeichnis. Ohne Aufloesung sucht die IDE nach einer
-  Datei mit einer Tilde im Namen und findet nichts. }
+{A path argument as the model writes it: '~' and '~/...' at the beginning
+  are for the home directory. Without resolution, the IDE searches for a
+  File with a tilde in the name and finds nothing.}
 function PathArg(aArgs: TJSONObject; const aName: string): string;
 begin
   Result := ExpandUserHome(aArgs.Get(aName, ''));
 end;
 
 type
-  { Basisklasse: fuehrt Body() synchron im Main-Thread aus. }
+  {Base class: executes Body() synchronously in the main thread.}
   TMainTool = class(TLMTool)
   private
     FArgs: TJSONObject;
@@ -83,9 +85,9 @@ begin
   FArgs := aArgs;
   FRes := '';
   FErr := '';
-  { Befunde ID-01 und MR-01: die Uebergabe kann verworfen sein (die IDE
-    schliesst). Ein leeres Ergebnis als Erfolg melden ware ein halber Schritt
-    in der Sitzungsdatei - also eine klare Absage an den Lauf. } 
+  {Findings ID-01 and MR-01: the transfer can be discarded (the IDE)
+    closes). Reporting an empty result as success would be half a step
+    in the session file - so a clear rejection to the run.}
   if not RunOnMainThreadTimeout(@RunBody, ToolHandoffBudgetMs) then
   begin
     aErr := HandoffRefusalNote;
@@ -100,7 +102,7 @@ begin
   FRes := Body(FArgs, FErr);
 end;
 
-{ --- project_info --- }
+{--- project_info ---}
 
 type
   TProjectInfoTool = class(TMainTool)
@@ -117,7 +119,7 @@ begin
     + 'folders this project really searches here (a path written as a Lazarus '
     + 'macro, for instance $(ProjOutDir), is resolved; an entry with no folder '
     + 'here is named in search_path_problems), and IDE version.');
-  Writing := False;  { liest nur - der Read-only-Schalter der Einstellungen laesst es immer zu }
+  Writing := False;  {only reads - the read-only switch of the settings always allows}
   Spec := [];
 end;
 
@@ -150,13 +152,12 @@ begin
     o.Add('name', api.ActiveProjectName);
     o.Add('project_file', api.ActiveProjectFile);
     units := TJSONArray.Create;
-    { Ein nie gespeichertes Projekt hat keine Projektdatei und damit keinen
-      eigenen Ordner; seine Eintraege sind relative Tragenamen ('unit1.pas'),
-      und das Arbeitsverzeichnis der IDE ist selten der Ort, an dem die Dateien
-      liegen. Dasselbe Aufloesen, das find_usages und hover_info benutzen, gilt
-      auch hier: ohne es ist 'exists' bei so einem Eintrag immer False, und das
-      Modell laeuft einer Spur nach, deren Datei langst da ist - nur nicht auf
-      der Platte. }
+    {A never-saved project has no project file and therefore no own directory;
+      its entries are relative carrier names ('unit1.pas'), and the IDE's
+      working directory is rarely where the files actually are. The same
+      resolution used by find_usages and hover_info applies here too: without
+      it, 'exists' for such an entry is always false, and the model follows a
+      trail whose file is long gone - just not on disk.}
     files := TStringList.Create;
     bufOnly := TStringList.Create;
     unres := TStringList.Create;
@@ -183,10 +184,10 @@ begin
           uo.Add('exists', FileExists(unitPath));
         if bufOnly.IndexOf(unitPath) >= 0 then
           uo.Add('in_ide_buffer_only', True);
-        { Nicht jede eingetragene Datei liegt auf diesem Rechner: ein Projekt,
-          das auf einer anderen Maschine angelegt wurde, behaelt Eintraege wie
-          C:/lazarus/fpc/... und haengt sie an den Projektordner an. Ohne dieses
-          Flag jagt das Modell einer Spur nach, die hier nicht existiert. }
+        {Not every registered file is on this computer: a project,
+          which was created on another machine, holds entries as
+          C:/lazarus/fpc/... and attach it to the project folder. Without this
+          Flag chases the model of a trail that does not exist here.}
         units.Add(uo);
       end;
       o.Add('units', units);
@@ -202,16 +203,16 @@ begin
     end;
     paths := TJSONArray.Create;
     probs := TJSONArray.Create;
-    { Die Suchpfade des Projekts als die Ordner, die diese IDE wirklich
-      absucht: die IDE loest ihre eigenen Makros auf ($(ProjOutDir),
-      $(ProjectDir), $(LazarusDir)) — genau wie beim Bauen — und setzt
-      relative Eintraege gegen den Projektordner. Was hier keinen Ordner
-      nennt, steht in search_path_problems wieder (die Projektdatei kennt
-      jeden Eintrag in ihrer eigenen Schreibweise, und die steht in der
-      Meldung). Vorher stand hier die rohe Liste der Projektdatei, und
-      exists war die Frage, ob ein Ordner mit genau diesem Text im
-      Arbeitsverzeichnis der IDE liegt: ein $(ProjOutDir) war damit immer
-      falsch, ein relativer Eintrag hing vom Startverzeichnis ab. }
+    {The search paths of the project as the folders that really make this IDE
+      searches: the IDE locates its own macros ($(ProjOutDir),
+      $(ProjectDir), $(LazarusDir)) — just as when building — and resolves
+      relative entries against the project directory. Anything that does not
+      resolve here becomes a search-path problem again (the project file
+      knows it). Each entry is written in its own way. Previously the raw list
+      from the project file was used, and the question was whether a directory
+      with exactly this text existed in the IDE's working directory: a
+      $(ProjOutDir) was therefore always wrong, and a relative entry depended
+      on the start directory.}
     plist := TStringList.Create;
     skip := TStringList.Create;
     try
@@ -247,7 +248,7 @@ begin
   end;
 end;
 
-{ --- editor_list --- }
+{--- editor_list ---}
 
 type
   TEditorListTool = class(TMainTool)
@@ -260,7 +261,7 @@ constructor TEditorListTool.Create;
 begin
   inherited Create('editor_list',
     'Lists all open editor tabs in the IDE with index, filename and modified flag.');
-  Writing := False;  { liest nur - der Read-only-Schalter der Einstellungen laesst es immer zu }
+  Writing := False;  {only reads - the read-only switch of the settings always allows}
   Spec := [];
 end;
 
@@ -289,7 +290,7 @@ begin
   end;
 end;
 
-{ --- editor_read --- }
+{--- editor_read ---}
 
 type
   TEditorReadTool = class(TMainTool)
@@ -302,7 +303,7 @@ constructor TEditorReadTool.Create;
 begin
   inherited Create('editor_read',
     'Reads the current in-editor text (including unsaved changes) of an open file. Use filename or 0-based index.');
-  Writing := False;  { liest nur - der Read-only-Schalter der Einstellungen laesst es immer zu }
+  Writing := False;  {only reads - the read-only switch of the settings always allows}
   SetLength(Spec, 2);
   Spec[0].Name := 'filename'; Spec[0].Typ := ptPath; Spec[0].Required := False;
   Spec[0].Description := 'file path of the open editor tab';
@@ -329,7 +330,7 @@ begin
   Result := api.EditorText(idx);
 end;
 
-{ --- editor_write --- }
+{--- editor_write ---}
 
 type
   TEditorWriteTool = class(TMainTool)
@@ -373,7 +374,7 @@ begin
   neu := aArgs.Get('text', '');
   e := api.EditorSetText(idx, neu);
   if e <> '' then Exit(e);
-  { Was die Oberflaeche daraus zeigt (Diff und Zaehler), sieht das Modell nicht. }
+  {What the surface of it shows (diff and numerator), the model does not see.}
   NoteEdit(fn, vorher, neu);
   if aArgs.Get('save', False) then
   begin
@@ -429,7 +430,7 @@ begin
     Result := 'edit applied (unsaved): ' + fn;
 end;
 
-{ --- open_file --- }
+{--- open_file ---}
 
 type
   TOpenFileTool = class(TMainTool)
@@ -442,7 +443,7 @@ constructor TOpenFileTool.Create;
 begin
   inherited Create('open_file',
     'Opens a file in the IDE editor (adds to project if needed) and optionally jumps to a line.');
-  Writing := False;  { liest nur - der Read-only-Schalter der Einstellungen laesst es immer zu }
+  Writing := False;  {only reads - the read-only switch of the settings always allows}
   SetLength(Spec, 2);
   Spec[0].Name := 'filename'; Spec[0].Typ := ptPath; Spec[0].Required := True;
   Spec[0].Description := 'file path';
@@ -452,14 +453,18 @@ end;
 
 function TOpenFileTool.Body(aArgs: TJSONObject; out aErr: string): string;
 var
-  e, fn, shown, nm: string;
+  e, fn, shown, nm, regErr: string;
   idx, i, before: Integer;
 begin
   aErr := '';
   fn := PathArg(aArgs, 'filename');
-  { Nachgemessen, nicht aus den Schaltern gefolgert: die IDE trage sich beim
-    Oeffnen einer Pascal-Datei gern selbst als Projekteinheit ein, und das steht
-    dann danach im Projekt - auch wenn wir ofAddToProject weggelassen haben. }
+  {A FIFO/Device can block the opening of the IDE; regular files and
+    non-existent paths (editor buffers) continue.}
+  if FileExists(fn) and not DiskFileIsRegular(fn, regErr) then
+    Exit('open_file refused: ' + regErr);
+  {Re-measured, not from the switches inferred: the IDE carries on the
+    Open a Pascal file yourself as a project unit, and that is
+    then in the project - even if we have omitted ofAddToProject.}
   before := -1;
   for i := 0 to IdeApi.ActiveProjectUnitCount - 1 do
   begin
@@ -472,8 +477,8 @@ begin
   end;
   e := IdeApi.OpenFile(fn, aArgs.Get('line', 0));
   if e <> '' then Exit(e);
-  { Nachmessen, nicht glauben: die IDE nennt einen wiederhergestellten Editor
-    manchmal nur mit dem Tragenamen, und damit arbeitet alles Weitere. }
+  {Remeasure, do not believe: the IDE calls a restored editor
+    Sometimes only with thetragamen, and with that everything else works.}
   idx := IdeApi.EditorIndexOfFile(fn);
   if idx < 0 then
     Exit('the IDE reports the file as open but lists no editor for ' + fn +
@@ -482,8 +487,8 @@ begin
   Result := 'opened: ' + shown;
   if not SameText(shown, fn) then
     Result := Result + ' (asked as: ' + fn + ')';
-  { Was die IDE beim Oeffnen am Projekt geaendert hat, muss in der Antwort
-    stehen: ein gelesenes File ist nicht einfach nur gelesen worden. }
+  {What the IDE changed when opening on the project must be included in the answer
+    A read file has not simply been read.}
   if (before < 0) and (IdeApi.ActiveProjectUnitCount > 0) then
   begin
     for i := 0 to IdeApi.ActiveProjectUnitCount - 1 do
@@ -504,7 +509,7 @@ begin
       + 'project_remove_file if that was not wanted.)';
 end;
 
-{ --- find_definition --- }
+{--- find_definition ---}
 
 type
   TFindDefinitionTool = class(TMainTool)
@@ -519,7 +524,7 @@ begin
     'Resolves the DECLARATION of an identifier using the IDE CodeTools parser ' +
     '(semantic, understands units/uses/inheritance - better than text search). ' +
     'Point line/column AT the identifier usage in the given file.');
-  Writing := False;  { liest nur - der Read-only-Schalter der Einstellungen laesst es immer zu }
+  Writing := False;  {only reads - the read-only switch of the settings always allows}
   SetLength(Spec, 4);
   Spec[0].Name := 'filename'; Spec[0].Typ := ptPath; Spec[0].Required := True;
   Spec[0].Description := 'file containing the usage (must be open or on disk)';
@@ -540,17 +545,17 @@ var
 begin
   aErr := '';
   fn := PathArg(aArgs, 'filename');
-  e := IdeApi.OpenFile(fn, 0);  { sicherstellen, dass Datei geoeffnet/geladen ist }
-  { OpenFile-Fehler ist okay: CodeTools kann die Datei auch vom Disk laden. }
+  e := IdeApi.OpenFile(fn, 0);  {Ensure that file is geo-opened/loaded}
+  {OpenFile error is okay: CodeTools can also load the file from the disk.}
   if IdeApi.FindDefinition(fn, aArgs.Get('line', 0), aArgs.Get('column', 0),
       aArgs.Get('identifier', ''), e, fileOut, ln, col) then
     Exit('defined at ' + fileOut + ':' + IntToStr(ln) + ':' + IntToStr(col));
-  { Faellt auf die Deklarationszeilen im Projekt zurueck, wenn CodeTools die
-    Einheiten nicht aufloest. In dieser Installation passiert das regelmaessig:
-    das installierte fpc-src 3.2.2 hat rtl/objpas nur als Ordner, deshalb
-    endet die Suche mit 'Unit nicht gefunden: ObjPas'. Ohne diesen Nachschlag
-    antwortet das Werkzeug mit einem halben Fehler und der Agent sieht die
-    Deklaration nirgends — gemessen am 2026-11-14 mit Twice in ucall.pas. }
+  {Fails back to the declaration lines in the project when CodeTools
+    Units not dissolved. In this installation, this happens regularly:
+    the installed fpc-src 3.2.2 has rtl/objpas only as a folder, therefore
+    The search ends with 'Unit not found: ObjPas'. Without this lookup
+    the tool answers with half an error and the agent sees the
+    Declaration nowhere — measured on 2026-11-14 with Twice in ucall.pas.}
   if not DeclarationSearchFailed(e) then Exit(e);
   ident := Trim(aArgs.Get('identifier', ''));
   if ident = '' then
@@ -571,22 +576,22 @@ begin
   end;
 end;
 
-{ --- build_project / build_status: der Bau im Hintergrund -------------
-  Der IDE-Bau (LazarusIDE.DoBuildProject, ide/main.pp:6909) blockiert den
-  IDE-Hauptthread, bis der Compiler-Prozess fertig ist - bei einem grossen
-  Projekt Minuten. Ein MCP-Client wartet pro Anfrage aber nur 60 s
+{--- build project / build status: the construction in the background --------------
+  The IDE (LazarusIDE.DoBuildProject, ide/main.pp:6909) blocks the
+  IDE main thread until the compiler process is ready - at a large
+  Project minutes. An MCP client waits per request but only 60 s
   (ref/pi/packages/coding-agent/src/extensions/mcp/runtime.ts:
-  DEFAULT_TIMEOUT_SECONDS = 60). Ein blockender build_project waere nach einem
-  langen Bau ein Client-Fehler ohne Aussage, und das IDE-Fenster waere waehrend
-  der Wartezeit nicht bedienbar.
-  Darum laeuft der Bau in einem eigenen Worker-Thread, der die IDE-Aktion wie
-  jedes andere IDE-Werkzeug per RunOnMainThread uebergibt. build_project wartet
-  nur `wait_ms` (Default 20 s) und meldet dann `status: running`; der Worker
-  bleibt bis zum Bau-Ende am Leben und traegt das Ergebnis in seinem Job-Objekt.
-  Waehrend des Baus pumpt die IDE Nachrichten
+  DEFAULT TIMEOUT SECONDS = 60. A blocking build project was after a
+  long build a client error without statement, and the IDE window was while
+  the waiting time cannot be operated.
+  That is why the construction runs in its own worker thread, which the IDE action like
+  every other IDE tool is handed over via RunOnMainThread. build_project waits
+  only `wait ms` (Default 20 s) and then reports `status: running`; the worker
+  stays alive until the construction end and carries the result in his job object.
+  During construction, the IDE pumps messages
   (components/buildintf/ideexterntoolintf.pas:949 TExternalToolGroup.WaitForExit
-  -> ide/exttoolside.pas:108 Application.ProcessMessages), deshalb kommen
-  build_status und build_messages auch mitten im Bau durch. }
+  -> ide/exttoolside.pas:108 Application.ProcessMessages, therefore come
+  build status and build messages also in the middle of construction.}
 
 type
   TBuildJob = class
@@ -594,17 +599,17 @@ type
     Id: Integer;
     BuildAll: Boolean;
     StartMs: QWord;
-    { Alle folgenden Felder nur unter _BuildLck lesen und schreiben. }
+    {Read and write all the following fields only under  BuildLck.}
     Running: Boolean;
     Done: Boolean;
     Success: Boolean;
     ErrCount: Integer;
     WarnCount: Integer;
-    Status: string;     { Fehler von BuildProject selbst }
-    Error: string;      { Handoff wurde verweigert o.a. }
+    Status: string;     {Error of BuildProject itself}
+    Error: string;      {Handoff was denied o.a.}
   end;
 
-  { Der Bau-Ablaeufer: uebergibt die IDE-Aktion in den Hauptthread und wartet. }
+  {The build runner: transfers the IDE action to the main thread and waits.}
   TBuildWorker = class(TThread)
   private
     FJob: TBuildJob;
@@ -617,16 +622,16 @@ type
 var
   _BuildLck: TCriticalSection = nil;
   _BuildSeq: Integer = 0;
-  _CurBuild: TBuildJob = nil;   { der laufende oder der letzte abgeschlossene }
+  _CurBuild: TBuildJob = nil;   {the current or last completed}
 
 procedure EnsureBuildLock;
 begin
   if _BuildLck = nil then _BuildLck := TCriticalSection.Create;
 end;
 
-{ Startet einen Bau, falls nicht gerade einer laeuft. Gibt den Job zurueck,
-  der fuer den Aufruferzaehlt: den neuen, oder den schon laufenden (dann ist
-  aStarted False und das Werkzeug meldet nur den laufenden Stand). }
+{Start a construction, if not one is running. Give the job back,
+  The new one, the new one, or the new one.
+  aStarted False and the tool only reports the current status.}
 function StartBuildJob(aBuildAll: Boolean; out aStarted: Boolean): TBuildJob;
 var
   w: TBuildWorker;
@@ -649,12 +654,12 @@ begin
   end;
   w := TBuildWorker.Create(_CurBuild);
   w.FreeOnTerminate := True;
-  { Der Ablaeufer wird suspendiert erzeugt (`inherited Create(True)`, eine
-    Zeile tiefer) — ohne `Start` lief er nie an. Befund in der laufenden IDE
-    (2026-11-14): build_project meldete "running" ueber 95 Sekunden, die IDE
-    kompilierte nichts (build_messages: 0 Zeilen, kein Zielprogramm), und in
-    der server.log stand keine der drei Spuren aus RunInMain. lm.tools.run
-    macht es richtig (reader.Start in Zeile 330). }
+  {The result of this process is created in a suspended form (‘inherited Create(True)’).
+    Line lower) — without `Start` he never started. Findings in the ongoing IDE
+    (2026-11-14): build project reported "running" over 95 seconds, the IDE
+    compiled nothing (build messages: 0 lines, no target program), and
+    The server.log was not one of the three tracks from RunInMain. lm.tools.run
+    does it correctly (reader.Start at line 330).}
   w.Start;
   aStarted := True;
 end;
@@ -671,16 +676,16 @@ var
   st: string;
   ec, wc: Integer;
 begin
-  { Die drei Logzeilen sind die Spur fuer den Befund "Bau laeuft nie aus":
-    sie zeigen, ob der Handoff in der IDE ankam und ob DoBuildProject
-    zurueckkam. }
+  {The three log lines are the trail for the finding "build never finishes":
+    they show whether the handoff arrived in the IDE and whether DoBuildProject
+    returned.}
   LogLn(llInfo, 'build job ' + IntToStr(FJob.Id) + ': DoBuildProject starts '
     + '(build_all=' + BoolToStr(FJob.BuildAll, True) + ')');
   st := IdeApi.BuildProject(FJob.BuildAll, msgs, ec, wc);
   LogLn(llInfo, 'build job ' + IntToStr(FJob.Id) + ': DoBuildProject returned '
     + '(errors=' + IntToStr(ec) + ', warnings=' + IntToStr(wc)
     + ', status=' + st + ', running_now=' + BoolToStr(IdeApi.IsBuildRunning, True) + ')');
-  if msgs <> nil then msgs.Free;   { die Messages-View bleibt in der IDE stehen }
+  if msgs <> nil then msgs.Free;   {The messages view remains in the IDE}
   _BuildLck.Enter;
   try
     FJob.Status := st;
@@ -712,8 +717,8 @@ begin
   end;
 end;
 
-{ Stand des Jobs als JSON - unter der Sperre gelesen, damit kein halber Stand
-  in der Antwort steht. }
+{Status of Job as JSON - read under the lock so that no half stand
+  in the reply.}
 function BuildJobJSON(aJob: TBuildJob): TJSONObject;
 var
   el: QWord;
@@ -731,10 +736,10 @@ begin
       Result.Add('success', aJob.Success);
       Result.Add('error_count', aJob.ErrCount);
       Result.Add('warning_count', aJob.WarnCount);
-      { 'build_result' ist nicht 'status': 'status' sagt, ob der Bau laeuft oder
-        fertig ist, 'build_result' was der Bau ergeben hat ('ok', 'build
-        failed'). Beide in einem Schluessel haetten ein doppeltes Mitglied
-        ergeben (fpjson: 'Duplicate object member: "status"'). }
+      {'build result' is not 'status': 'status' says whether construction is ongoing or not.
+        is finished, 'build result' what the construction yielded ('ok', 'build', 'build')
+        Failed'. They both had a double member.
+        occur (fpjson: 'Duplicate object member: "status"').}
       if aJob.Status <> '' then Result.Add('build_result', aJob.Status);
     end;
     if aJob.Error <> '' then Result.Add('error', aJob.Error);
@@ -744,9 +749,9 @@ begin
 end;
 
 type
-  { Nicht von TMainTool abgeleitet: das Warten auf `wait_ms` darf NICHT im
-    IDE-Hauptthread passieren, sonst arbeitet genau der Thread nicht weiter,
-    der den Bau ausfuehren soll. }
+  {Not derived from TMainTool: waiting for `wait ms` must NOT be
+    pass IDE main thread, otherwise the thread will not work,
+    who shall carry out the construction.}
   TBuildProjectTool = class(TLMTool)
   public
     constructor Create;
@@ -769,8 +774,8 @@ begin
 end;
 
 type
-  { Liest den Titel eines offenen modalen Dialogfelds im Hauptthread, damit
-    eine wartende IDE-Aktion erklaert ist statt als Haengen dazustehen. } 
+  {Read the title of an open modal dialog box in the main thread so that
+    A waiting IDE action is declared instead of as Haengen.}
   TModalProbe = class
   public
     Cap: string;
@@ -789,7 +794,9 @@ begin
   p := TModalProbe.Create;
   try
     p.Cap := '';
-    if not RunOnMainThread(@p.Run) then Exit('');
+    {The status response must not hang in the blocked main thread; after
+      5 s the field remains empty and the caller just says 'no answer'.}
+    if not RunOnMainThreadTimeout(@p.Run, 5000) then Exit('');
     Result := p.Cap;
   finally
     p.Free;
@@ -799,7 +806,7 @@ end;
 function TBuildProjectTool.Execute(aArgs: TJSONObject; out aErr: string): string;
 const
   WAIT_DEFAULT_MS = 20000;
-  WAIT_MAX_MS = 55000;      { unter der 60-s-Grenze des MCP-Clients }
+  WAIT_MAX_MS = 55000;      {below the 60-s limit of the MCP client}
 var
   job: TBuildJob;
   started: Boolean;
@@ -875,14 +882,14 @@ begin
     'Tells whether a build is running in the IDE right now and how the last ' +
     'build launched through build_project ended (job_id, success, error and ' +
     'warning counts). Use it to poll a build that answered "running".');
-  Writing := False;  { liest nur - der Read-only-Schalter der Einstellungen laesst es immer zu }
+  Writing := False;  {only reads - the read-only switch of the settings always allows}
   SetLength(Spec, 0);
 end;
 
-{ Liest den IDE-eigenen Baustatus (ExternalToolList) und ein offenes modales
-  Dialogfeld im Hauptthread. Beides braucht den Hauptthread; das modale Feld
-  selbst laesst Handoffs durch (gemessen 2026-11-14: save_all antwortete waehrend
-  des Felds), die Antwort kommt also auch im blockierten Zustand. } 
+{Read the IDE's own building status (ExternalToolList) and an open modal
+  dialog box in the main thread. Both need the main thread; the modal field
+  even lets Handoffs through (measured 2026-11-14: save all answered while)
+  of the field), so the answer also comes in the blocked state.}
 procedure TBuildStatusTool.FetchRunning;
 begin
   FRunningNow := IdeApi.IsBuildRunning;
@@ -908,11 +915,11 @@ begin
     finally
       _BuildLck.Leave;
     end;
-    { IsBuildRunning sieht auch einen Bau, den der Nutzer in der IDE gestartet
-      hat. Die Uebergabe kann waehrend eines Baus haengen: dann bleibt der Wert
-      unknown, die Antwort ist trotzdem brauchbar. }
+    {IsBuildRunning also sees a build that the user started in the IDE
+      has. The handover can hang during a building: then the value remains
+      unknown, the answer is still useful.}
     runningNow := False;
-    got := RunOnMainThread(@FetchRunning);
+    got := RunOnMainThreadTimeout(@FetchRunning, 5000);
     if got then o.Add('ide_building', runningNow) else
     begin
       o.Add('ide_building', TJSONNull.Create);
@@ -931,7 +938,7 @@ begin
   end;
 end;
 
-{ --- build_messages --- }
+{--- build_messages ---}
 
 type
   TBuildMessagesTool = class(TMainTool)
@@ -944,7 +951,7 @@ constructor TBuildMessagesTool.Create;
 begin
   inherited Create('build_messages',
     'Reads the current IDE Messages window (compiler output of the last build) without rebuilding. action=clear empties it. By default only warnings/errors are returned; all=true includes info/hint lines too.');
-  Writing := False;  { liest nur - der Read-only-Schalter der Einstellungen laesst es immer zu }
+  Writing := False;  {only reads - the read-only switch of the settings always allows}
   SetLength(Spec, 2);
   Spec[0].Name := 'action'; Spec[0].Typ := ptString; Spec[0].Required := False;
   Spec[0].Description := 'read (default) or clear';
@@ -988,7 +995,7 @@ begin
   end;
 end;
 
-{ --- debug_* --- }
+{--- debug_* ---}
 
 type
   TDebugTool = class(TMainTool)
@@ -1002,17 +1009,28 @@ type
 constructor TDebugTool.Create(const aAction, aDesc: string);
 begin
   inherited Create('debug_' + aAction, aDesc);
-  { Nur der Zustand wird abgefragt; laufen, anhalten, schrittweise und
-    Haltepunkte setzen aendern die Ablaufsteuerung der IDE. }
+  {Only the state is queried; running, stopping, gradual and
+    Stop points change the sequence control of the IDE.}
   Writing := aAction <> 'state';
   FAction := aAction;
   Spec := [];
+  if aAction = 'run' then
+  begin
+    SetLength(Spec, 1);
+    Spec[0].Name := 'build_if_needed';
+    Spec[0].Typ := ptBoolean;
+    Spec[0].Required := False;
+    Spec[0].Description := 'build the active project before starting the debugger';
+  end;
 end;
 
 function TDebugTool.Body(aArgs: TJSONObject; out aErr: string): string;
 var
   api: TLMIdeApi;
   e, q: string;
+  consoleNote, cErr: string;
+  errs: TJSONArray;
+  ec, wc: Integer;
 begin
   aErr := '';
   api := IdeApi;
@@ -1020,27 +1038,51 @@ begin
     Exit('debugger state: ' + api.DbgStateName);
   if FAction = 'run' then
   begin
-    { Vor dem Start steht die Frage, die die IDE sonst in ein Fenster legt: 
-      passt das Debug-Info-Format nicht zum Debugger, bricht der Start sonst 
-      still ab und der Agent sieht nur ein Programm, das nie laeuft. } 
+    {Before the start, there is the question that the IDE otherwise puts in a window:
+      the debug info format does not match the debugger, otherwise the start will break
+      silently and the agent only sees a program that never runs.}
     q := DbgBlockingQuestion;
     if q <> '' then Exit(q);
-    { Nicht synchron uebergeben: die IDE-Aktion wartet auf das Hochkommen des
-      Programms, und dieser Schritt ist erst nach ihrer Rueckkehr an der Reihe.
-      Darum wird sie eingereiht und diese Antwort kommt sofort. }
+    if aArgs.Get('build_if_needed', False) then
+    begin
+      errs := nil;
+      ec := 0; wc := 0;
+      e := api.BuildProject(False, errs, ec, wc);
+      if e <> '' then
+      begin
+        if errs <> nil then errs.Free;
+        Exit('build before debug_run failed: ' + e + ' (' + IntToStr(ec) +
+          ' error(s), ' + IntToStr(wc) + ' warning(s))');
+      end;
+      if errs <> nil then errs.Free;
+    end;
+    {Open your own pseudo-terminal and hang on to fpdebug before starting
+      Without this, debugger console remains empty. An error blocks the
+      Do not start, but is in the sentence afterwards.}
+    cErr := '';
+    consoleNote := DbgConsolePrepare(cErr);
+    if cErr <> '' then consoleNote := 'console not attached: ' + cErr;
+    {Not to synchronize: the IDE action is waiting for the emergence of
+      program, and this step is only after their return.
+      That is why it is included and this answer comes immediately.}
     e := api.DebugStartDeferred;
     if e <> '' then Exit(e);
     Exit('started: the IDE now brings the program up under its own debugger. '
       + 'This call did not wait for it. Ask debugger_state: it says running, '
       + 'and paused when a breakpoint stops the program; debugger_frames then '
       + 'carries the stack. debug_stop ends the session, and a refused or '
-      + 'failed start shows up in debugger_state as last_action_note.');
+      + 'failed start shows up in debugger_state as last_action_note. '
+      + consoleNote);
   end
   else if FAction = 'pause' then e := api.DbgPause
   else if FAction = 'step_over' then e := api.DbgStepOver
   else if FAction = 'step_into' then e := api.DbgStepInto
   else if FAction = 'step_out' then e := api.DbgStepOut
-  else if FAction = 'stop' then e := api.DbgStop
+  else if FAction = 'stop' then
+  begin
+    e := api.DbgStop;
+    if e <> '' then e := DbgForceStop(aErr);
+  end
   else e := 'unknown action';
   if e <> '' then Exit(e);
   Result := 'ok, state: ' + api.DbgStateName;
@@ -1057,14 +1099,14 @@ type
 constructor TBreakpointTool.Create;
 begin
   inherited Create('debug_breakpoint',
-    'Haltepunkte des offenen Projekts, direkt in der IDE gesetzt. action=set '
-    + 'ueberschreibt nichts und schaltet nicht um: er sorgt dafuer, dass der '
-    + 'Punkt steht (existiert er schon, bleibt er). action=remove nimmt ihn, '
-    + 'action=enable/disable schaltet ihn aus oder ein, action=condition gibt '
-    + 'einen Ausdruck an (leerer Ausdruck = keiner). action=list zeigt alle, so '
-    + 'wie die IDE sie traegt - inklusive der gerade gesetzten und ohne dass '
-    + 'die Projekt-Session gespeichert sein muss.');
-  SetLength(Spec, 5);
+    'Breakpoints of the open project, set directly in the IDE. action=set '
+    + 'does not overwrite and does not toggle: it makes sure the breakpoint '
+    + 'stands (if it already exists, it stays). action=remove removes it, '
+    + 'action=enable/disable turns it off or on, action=condition sets an '
+    + 'expression (empty expression = none). action=list shows all of them as '
+    + 'the IDE carries them - including the ones just set and without the '
+    + 'project session having to be saved.');
+  SetLength(Spec, 10);
   Spec[0].Name := 'action'; Spec[0].Typ := ptString; Spec[0].Required := True;
   Spec[0].Description := 'set, list, remove, enable, disable or condition';
   Spec[1].Name := 'filename'; Spec[1].Typ := ptPath; Spec[1].Required := False;
@@ -1075,6 +1117,17 @@ begin
   Spec[3].Description := 'expression for action=condition ("" removes it)';
   Spec[4].Name := 'state'; Spec[4].Typ := ptString; Spec[4].Required := False;
   Spec[4].Description := 'true or false, for action=enable/disable';
+  Spec[5].Name := 'actions'; Spec[5].Typ := ptString; Spec[5].Required := False;
+  Spec[5].Description := 'for action=actions: stop, enable_group, disable_group, '
+    + 'log_message, evaluate_expression, log_call_stack, take_snapshot';
+  Spec[6].Name := 'log_message'; Spec[6].Typ := ptString; Spec[6].Required := False;
+  Spec[6].Description := 'message text for log_message action';
+  Spec[7].Name := 'eval_expression'; Spec[7].Typ := ptString; Spec[7].Required := False;
+  Spec[7].Description := 'expression for evaluate_expression action';
+  Spec[8].Name := 'log_call_stack'; Spec[8].Typ := ptInteger; Spec[8].Required := False;
+  Spec[8].Description := 'stack frame count for log_call_stack action';
+  Spec[9].Name := 'auto_continue_ms'; Spec[9].Typ := ptInteger; Spec[9].Required := False;
+  Spec[9].Description := 'milliseconds before the debugger continues automatically';
 end;
 
 function TBreakpointTool.WritesFor(aArgs: TJSONObject): Boolean;
@@ -1082,9 +1135,22 @@ begin
   Result := aArgs.Get('action', '') <> 'list';
 end;
 
-{ Hilft aus, wenn diese build-Version die IDE-eigenen Debugger-Einheiten nicht
-  hat: dann bleibt es beim alten Weg ueber den IDE-Befehl und die gespeicherte
-  Projekt-Session, und die Antwort sagt das. } 
+{Check the line before setting: a stopping point on an empty line,
+  A comment or declaration can never fire. The source becomes so
+  Read how the IDE sees it (editor buffer before plate).}
+function BreakpointSourceWarning(const aFile: string; aLine: Integer): string;
+var
+  txt, origin: string;
+begin
+  Result := '';
+  if (aFile = '') or (aLine < 1) then Exit;
+  if SourceTextForScan(aFile, txt, origin) then
+    Result := BreakpointLineWarning(txt, aLine);
+end;
+
+{Helps if this build version does not have the IDE-owned debugger units
+  has: then it remains the old way over the IDE command and the stored
+  Project session, and the answer says so.}
 function TBreakpointTool.Body(aArgs: TJSONObject; out aErr: string): string;
 var
   api: TLMIdeApi;
@@ -1109,11 +1175,11 @@ begin
   end;
   if act = 'list' then
   begin
-    { Zwei Wege, und die Antwort sagt, welcher es war: mit den IDE-eigenen
-      Debugger-Einheiten wird die lebende Liste der IDE gelesen (alles drin, was
-      gerade steht, auch ohne gesicherte Projekt-Session). Ohne sie bleibt nur
-      die gespeicherte Projekt-Session (.lps) - da fehlt der gerade gesetzte
-      Punkt, und das steht dann auch in der Antwort. }
+    {Two ways, and the answer says which it was: with the IDE's own
+      Debugger units will read the living list of the IDE (everything in it that
+      even without a secured project session. Without it, only
+      the saved project session (.lps) - the currently set
+      Point, and that is also in the answer.}
     o := TJSONObject.Create;
     try
       if DbgManagerFound then
@@ -1145,6 +1211,8 @@ begin
   ln := aArgs.Get('line', 0);
   if act = 'set' then
   begin
+    note := BreakpointSourceWarning(fn, ln);
+    if note <> '' then Exit('breakpoint not set: ' + note);
     if not DbgAddBreakpoint(fn, ln, aArgs.Get('condition', ''), e) then Exit(e);
     note := IdeApi.BreakpointFileNote(fn);
     if note = '' then
@@ -1175,35 +1243,57 @@ begin
       Exit('breakpoint at ' + fn + ':' + IntToStr(ln) + ' now stops only when '
         + val);
   end;
+  if act = 'actions' then
+  begin
+    e := DbgSetBreakpointActions(fn, ln, aArgs.Get('actions', ''),
+      aArgs.Get('log_message', ''), aArgs.Get('eval_expression', ''),
+      aArgs.Get('log_call_stack', 0), aArgs.Get('auto_continue_ms', 0), aErr);
+    if e = '' then Exit;
+    Exit(e);
+  end;
   Result := 'unknown action "' + act + '" - use set, list, remove, enable, '
     + 'disable or condition';
 end;
 
-{ --- debugger_state und debugger_frames --- }
+{--- debugger state and debugger frames ---}
 
 type
+  TExceptionBreakpointsTool = class(TMainTool)
+  public
+    constructor Create;
+    function WritesFor(aArgs: TJSONObject): Boolean; override;
+    function Body(aArgs: TJSONObject; out aErr: string): string; override;
+  end;
+
+  TDebugBreakpointLogTool = class(TMainTool)
+  public
+    constructor Create;
+    function WritesFor(aArgs: TJSONObject): Boolean; override;
+    function Body(aArgs: TJSONObject; out aErr: string): string; override;
+  end;
+
   TDebugStateTool = class(TMainTool)
   public
     constructor Create;
     function Body(aArgs: TJSONObject; out aErr: string): string; override;
   end;
 
-  { Alles, was ein stehendes Programm ueber sich weiss: lokale Variablen,
-    Register, Threads, die Antworten auf eigene Ausduescke, die Meldungen des
-    Debuggers und seine Konsole. Ein Werkzeug fuer jedes davon, damit ein Agent
-    nach dem Namen greift und nicht raten muss. }
-  { Ein Blick auf die Fenster, die die IDE gerade auf dem Schirm hat. Eine Frage,
-    die niemand beantwortet, haelt die IDE fest: ein Agent sieht daran, warum
-    nichts mehr laeuft, und kann sie mit ide_close_window wegnehmen. }
+  {Everything a standing program knows about itself: local variables,
+    Register, threads, the responses to your own exterior, the messages of the
+    Debuggers and its console. A tool for each of them so that an agent
+    He has the name and does not have to guess.}
+  {A look at the windows that the IDE has on the screen right now. One question,
+    which no one answers, holds the IDE: an agent sees why
+    nothing is running anymore, and can take it away with ide close window.}
   TIDEWindowsTool = class(TMainTool)
   public
     constructor Create;
     function Body(aArgs: TJSONObject; out aErr: string): string; override;
   end;
 
-  { Nimmt ein Fenster von der Platte, das im Weg steht: eine ungeantwortete
-    Frage, das Panel eines beendeten Programms, ein uebrig gebliebenes Dialog-
-    fenster. }
+  {Takes a window off the plate that stands in the way: an unanswered
+    Question, the panel of a completed program, a dialogue that remains
+    window.}
   TIDEWindowCloseTool = class(TMainTool)
   public
     constructor Create;
@@ -1224,10 +1314,95 @@ type
     function Body(aArgs: TJSONObject; out aErr: string): string; override;
   end;
 
+
+constructor TExceptionBreakpointsTool.Create;
+begin
+  inherited Create('debug_exception_breakpoints',
+    'The three exception breakpoints of the debugger: raise, run_error and '
+    + 'break_error. action=list (default) shows which are set; action=set turns '
+    + 'on exactly the names in names; action=clear turns all off. The setting '
+    + 'takes effect at the next debug_run because fpdebug reads it when loading '
+    + 'the program.');
+  SetLength(Spec, 2);
+  Spec[0].Name := 'action'; Spec[0].Typ := ptString; Spec[0].Required := False;
+  Spec[0].Description := 'list (default), set or clear';
+  Spec[1].Name := 'names'; Spec[1].Typ := ptString; Spec[1].Required := False;
+  Spec[1].Description := 'comma separated: raise, run_error, break_error';
+end;
+
+function TExceptionBreakpointsTool.WritesFor(aArgs: TJSONObject): Boolean;
+begin
+  Result := LowerCase(aArgs.Get('action', 'list')) <> 'list';
+end;
+
+function TExceptionBreakpointsTool.Body(aArgs: TJSONObject; out aErr: string): string;
+var
+  arr: TJSONArray;
+  o: TJSONObject;
+  act: string;
+begin
+  aErr := '';
+  act := aArgs.Get('action', 'list');
+  arr := DbgExceptionBreakpoints(act, aArgs.Get('names', ''), aErr);
+  if aErr <> '' then
+  begin
+    arr.Free;
+    Exit;
+  end;
+  o := TJSONObject.Create;
+  try
+    o.Add('exception_breakpoints', arr);
+    o.Add('action', act);
+    Result := o.FormatJSON;
+  finally
+    o.Free;
+  end;
+end;
+
+constructor TDebugBreakpointLogTool.Create;
+begin
+  inherited Create('debug_breakpoint_log',
+    'The output that breakpoint actions leave behind: log_message, '
+    + 'evaluate_expression and log_call_stack write into the event log of the '
+    + 'debugger. The package listens on the EventLogHandler and passes every '
+    + 'line on to the IDE; this answer reads the ring buffer.');
+  SetLength(Spec, 0);
+end;
+
+function TDebugBreakpointLogTool.WritesFor(aArgs: TJSONObject): Boolean;
+begin
+  Result := False;
+end;
+
+function TDebugBreakpointLogTool.Body(aArgs: TJSONObject; out aErr: string): string;
+var
+  arr: TJSONArray;
+  o: TJSONObject;
+begin
+  aErr := '';
+  arr := nil;
+  o := TJSONObject.Create;
+  try
+    arr := DbgBreakpointLog(aErr);
+    if aErr <> '' then
+    begin
+      o.Add('lines', arr);
+      o.Add('note', aErr);
+      aErr := '';
+      Result := o.FormatJSON;
+      Exit;
+    end;
+    o.Add('lines', arr);
+    Result := o.FormatJSON;
+  finally
+    o.Free;
+  end;
+end;
+
 constructor TDebugStateTool.Create;
 begin
   inherited Create('debugger_state',
-    'Ausfuehrlicher Debugger-Zustand der IDE: der Zustand selbst, welche ' + 'Befehle die IDE in diesem Zustand zulaesst (allowed_commands), welcher ' + 'Debugger laeuft und - wenn das Programm stillsteht - wo es steht ' + '(Datei, Zeile, Funktion). Ein Agent braucht das vor jedem Schritt: ' + 'laufend kann er weder Variables noch den Stapel sehen.');
+    'Detailed debugger state of the IDE: the state itself, which commands the ' + 'IDE allows in this state (allowed_commands), which debugger is running and ' + '- when the program is paused - where it stands (file, line, routine). An ' + 'agent needs this before every step: while running it can see neither ' + 'variables nor the call stack.');
   Writing := False;
   Spec := [];
 end;
@@ -1349,8 +1524,8 @@ begin
   aErr := '';
   if FKind = 'evaluate' then
   begin
-    { Mehrere Ausdroecke in einem Aufruf: der Debugger beantwortet immer nur
-      einen auf einmal, also fragt die Anfrage-Funktion sie einzeln mit Pause. } 
+    {Multiple triangles in one call: the debugger only answers
+      one at a time, so the request function asks them individually with pause.}
     arr := TJSONArray(aArgs.Find('expressions'));
     if (arr <> nil) and (arr.Count > 0) then
     begin
@@ -1519,7 +1694,7 @@ end;
 constructor TDebugFramesTool.Create;
 begin
   inherited Create('debugger_frames',
-    'Der Aufrufstapel des angehaltenen Programms, wie die IDE ihn hat: index, ' + 'Funktion, Datei, Zeile und die argumente jedes Rahmens. Leerer Stapel ist ' + 'kein Fehler an sich, sondern heisst: das Programm steht nicht.');
+    'The call stack of the paused program as the IDE has it: index, routine, ' + 'file, line and the arguments of every frame. An empty stack is not an ' + 'error by itself; it means the program is not paused.');
   Writing := False;
   Spec := [];
 end;
@@ -1559,7 +1734,7 @@ begin
   o.Free;
 end;
 
-{ --- save_all --- }
+{--- save_all ---}
 
 type
   TSaveAllTool = class(TMainTool)
@@ -1568,18 +1743,18 @@ type
     function Body(aArgs: TJSONObject; out aErr: string): string; override;
   end;
 
-  { Speichert eine einzige Datei - die, an der gerade gearbeitet wurde. Ohne
-    dieses Werkzeug bleibt einem Agenten nur save_all, und das wirft gleich
-    jede andere halbfertige Arbeit des Nutzers auf die Platte. }
+  {Saves a single file - the one that was just worked on. Without
+    this tool is left to an agent only save all, and that throws the same
+    any other half-finished work of the user on the record.}
   TSaveFileTool = class(TMainTool)
   public
     constructor Create;
     function Body(aArgs: TJSONObject; out aErr: string): string; override;
   end;
 
-  { Gibt einem nie gespeicherten Projekt einen Ort auf der Platte, ohne einen
-    einzigen Dialog zu oeffnen: die Texte der Einheiten werden geschrieben, die
-    Puffer bekommen echte Pfade, dann schreibt die IDE ihre Projektdatei. }
+  {Gives a never-saved project a place on the record without a
+    open only dialogue: the texts of the units are written which
+    Buffers get real paths, then the IDE writes their project file.}
   TSaveProjectAsTool = class(TMainTool)
   public
     constructor Create;
@@ -1650,8 +1825,8 @@ function TSaveAllTool.Body(aArgs: TJSONObject; out aErr: string): string;
 begin
   aErr := '';
   Result := IdeApi.SaveAll;
-  { Die API meldet '' = alles gespeichert. Eine leere Antwort ist fuer einen
-    Agenten nicht lesbar, also ein klares Wort daraus machen. }
+  {The API reports '' = everything saved. An empty answer is for a
+    Agents not readable, so make a clear word out of it.}
   if Result = '' then Result := 'ok';
 end;
 
@@ -1805,9 +1980,9 @@ begin
   pa := PathArg(aArgs, 'path');
   e := IdeApi.AddSearchPath(pa, written);
   if e <> '' then Exit(e);
-  { Die Meldung nennt die Form, die in der Projektdatei steht — sonst steht da
-    ein Pfad, den die Datei so nie tragen wird. 'relativ' ist ein Stueck ohne
-    Wurzel: kein fuehrender Trenner und kein Laufwerkbuchstabe vor dem ':' }
+  {The message indicates the form that is in the project file – otherwise it says
+    A path that the file will never carry. 'relative' is a piece without
+    Root: no leading disconnector and no drive letter before the ':'}
   rel := (written <> '') and (written[1] <> '/') and
          not ((Length(written) >= 2) and (written[2] = ':'));
   if written = '' then written := pa;
@@ -1856,9 +2031,12 @@ function TOpenProjectTool.Body(aArgs: TJSONObject; out aErr: string): string;
 var
   e: string;
   fn: string;
+  regErr: string;
 begin
   aErr := '';
   fn := PathArg(aArgs, 'filename');
+  if FileExists(fn) and not DiskFileIsRegular(fn, regErr) then
+    Exit('open_project refused: ' + regErr);
   e := IdeApi.OpenProject(fn, aArgs.Get('discard_unsaved', False));
   if e <> '' then
   begin
@@ -2062,10 +2240,491 @@ begin
   Result := o.FormatJSON;
   o.Free;
 end;
+{--- Form designer: the public IDE interface --------------------------------------------------}
+
+type
+  TDesignerShowFormTool = class(TMainTool)
+  public
+    constructor Create;
+    function Body(aArgs: TJSONObject; out aErr: string): string; override;
+  end;
+
+  TDesignerControlTool = class(TMainTool)
+    FWrite: Boolean;
+  public
+    constructor Create(const aName, aDescription: string; aWrite: Boolean);
+    function WritesFor(aArgs: TJSONObject): Boolean; override;
+    function Body(aArgs: TJSONObject; out aErr: string): string; override;
+  end;
+
+constructor TDesignerShowFormTool.Create;
+begin
+  inherited Create('ide_show_form',
+    'Switches the IDE to the form designer of the current unit. Use it after '
+    + 'open_file on a form unit when designer_list_controls says no form is '
+    + 'current.');
+  Writing := False;
+  SetLength(Spec, 0);
+end;
+
+function TDesignerShowFormTool.Body(aArgs: TJSONObject; out aErr: string): string;
+var
+  e: string;
+  d: TIDesigner;
+begin
+  aErr := '';
+  if FormEditingHook <> nil then
+  begin
+    d := FormEditingHook.GetCurrentDesigner;
+    if d <> nil then
+      Exit('the form designer is already current');
+  end;
+  e := IdeApi.RunIdeCommand(ecToggleFormUnit, 'switch to the form designer');
+  if e <> '' then Exit(e);
+  Result := 'asked the IDE to switch to the form designer; designer_list_controls '
+    + 'now names the form it carries';
+end;
+
+function DesignerReady(out aDesigner: TComponentEditorDesigner; out aErr: string): Boolean;
+var
+  d: TIDesigner;
+  i: Integer;
+  cand: TComponentEditorDesigner;
+begin
+  Result := False;
+  aErr := '';
+  aDesigner := nil;
+  if FormEditingHook = nil then
+  begin
+    aErr := 'this IDE has no form-editing hook: open a form or a data module in '
+      + 'the designer first';
+    Exit;
+  end;
+  {The IDE takes the designer out of the current window. After an access
+    the current window may again be the source code; The designer remains
+    but loaded and is still readable via designer[i].}
+  d := FormEditingHook.GetCurrentDesigner;
+  if (d is TComponentEditorDesigner)
+    and (TComponentEditorDesigner(d).LookupRoot <> nil)
+    and (TComponentEditorDesigner(d).Form <> nil) then
+  begin
+    aDesigner := TComponentEditorDesigner(d);
+    Result := True;
+    Exit;
+  end;
+  if d = nil then
+  begin
+    if IdeApi.RunIdeCommand(ecToggleFormUnit, 'switch to the form designer') = '' then
+      d := FormEditingHook.GetCurrentDesigner;
+  end;
+  if (d is TComponentEditorDesigner)
+    and (TComponentEditorDesigner(d).LookupRoot <> nil)
+    and (TComponentEditorDesigner(d).Form <> nil) then
+  begin
+    aDesigner := TComponentEditorDesigner(d);
+    Result := True;
+    Exit;
+  end;
+  for i := 0 to FormEditingHook.DesignerCount - 1 do
+  begin
+    if not (FormEditingHook.Designer[i] is TComponentEditorDesigner) then Continue;
+    cand := TComponentEditorDesigner(FormEditingHook.Designer[i]);
+    if (cand.LookupRoot <> nil) and (cand.Form <> nil) then
+    begin
+      aDesigner := cand;
+      Result := True;
+      Exit;
+    end;
+  end;
+  aErr := 'no form is current in the designer';
+end;
+
+function FindDesignerComponent(aRoot: TComponent; const aName: string): TComponent;
+var
+  i: Integer;
+  c: TComponent;
+begin
+  Result := nil;
+  if (aRoot = nil) or (aName = '') then Exit;
+  if CompareText(aRoot.Name, aName) = 0 then Exit(aRoot);
+  for i := 0 to aRoot.ComponentCount - 1 do
+  begin
+    c := aRoot.Components[i];
+    if c <> nil then
+    begin
+      Result := FindDesignerComponent(c, aName);
+      if Result <> nil then Exit;
+    end;
+  end;
+end;
+
+procedure AddDesignerComponent(aRoot: TComponent; aList: TJSONArray);
+var
+  i: Integer;
+  c: TComponent;
+  o: TJSONObject;
+begin
+  for i := 0 to aRoot.ComponentCount - 1 do
+  begin
+    c := aRoot.Components[i];
+    if c = nil then Continue;
+    o := TJSONObject.Create;
+    o.Add('name', c.Name);
+    o.Add('class', c.ClassName);
+    if c is TControl then
+    begin
+      o.Add('kind', 'control');
+      o.Add('left', TControl(c).Left);
+      o.Add('top', TControl(c).Top);
+      o.Add('width', TControl(c).Width);
+      o.Add('height', TControl(c).Height);
+      if TControl(c).Parent <> nil then o.Add('parent', TControl(c).Parent.Name);
+    end
+    else
+      o.Add('kind', 'component');
+    if c.Owner <> nil then o.Add('owner', c.Owner.Name);
+    aList.Add(o);
+    AddDesignerComponent(c, aList);
+  end;
+end;
+
+function DesignerClassNameToClass(const aName: string): TComponentClass;
+var
+  c: TClass;
+begin
+  Result := nil;
+  if CompareText(aName, 'TButton') = 0 then Result := TComponentClass(TButton)
+  else if CompareText(aName, 'TLabel') = 0 then Result := TComponentClass(TLabel)
+  else if CompareText(aName, 'TEdit') = 0 then Result := TComponentClass(TEdit)
+  else if CompareText(aName, 'TMemo') = 0 then Result := TComponentClass(TMemo)
+  else if CompareText(aName, 'TCheckBox') = 0 then Result := TComponentClass(TCheckBox)
+  else if CompareText(aName, 'TRadioButton') = 0 then Result := TComponentClass(TRadioButton)
+  else if CompareText(aName, 'TListBox') = 0 then Result := TComponentClass(TListBox)
+  else if CompareText(aName, 'TComboBox') = 0 then Result := TComponentClass(TComboBox)
+  else if CompareText(aName, 'TScrollBar') = 0 then Result := TComponentClass(TScrollBar)
+  else if CompareText(aName, 'TGroupBox') = 0 then Result := TComponentClass(TGroupBox)
+  else if CompareText(aName, 'TPanel') = 0 then Result := TComponentClass(TPanel)
+  else if CompareText(aName, 'TImage') = 0 then Result := TComponentClass(TImage)
+  else
+  begin
+    c := GetClass(aName);
+    if (c <> nil) and c.InheritsFrom(TComponent) then
+      Result := TComponentClass(c);
+  end;
+end;
+
+constructor TDesignerControlTool.Create(const aName, aDescription: string; aWrite: Boolean);
+begin
+  inherited Create(aName, aDescription);
+  FWrite := aWrite;
+  Writing := aWrite;
+  if aName = 'designer_add_control' then
+  begin
+    SetLength(Spec, 7);
+    Spec[0].Name := 'class'; Spec[0].Typ := ptString; Spec[0].Required := True;
+    Spec[0].Description := 'TButton, TLabel, TEdit, TMemo, TCheckBox, TRadioButton, TListBox, TComboBox, TScrollBar, TGroupBox, TPanel, TImage, or a registered TComponent class';
+    Spec[1].Name := 'name'; Spec[1].Typ := ptString; Spec[1].Required := False;
+    Spec[1].Description := 'optional component name';
+    Spec[2].Name := 'parent'; Spec[2].Typ := ptString; Spec[2].Required := False;
+    Spec[2].Description := 'parent control name (default: root form)';
+    Spec[3].Name := 'left'; Spec[3].Typ := ptInteger; Spec[3].Required := False;
+    Spec[3].Description := 'left position (default 10)';
+    Spec[4].Name := 'top'; Spec[4].Typ := ptInteger; Spec[4].Required := False;
+    Spec[4].Description := 'top position (default 10)';
+    Spec[5].Name := 'width'; Spec[5].Typ := ptInteger; Spec[5].Required := False;
+    Spec[5].Description := 'width (default 0 = class default)';
+    Spec[6].Name := 'height'; Spec[6].Typ := ptInteger; Spec[6].Required := False;
+    Spec[6].Description := 'height (default 0 = class default)';
+  end
+  else if (aName = 'designer_delete_control') or (aName = 'designer_select_control') then
+  begin
+    SetLength(Spec, 1);
+    Spec[0].Name := 'name'; Spec[0].Typ := ptString; Spec[0].Required := True;
+    Spec[0].Description := 'component name shown by designer_list_controls';
+  end
+  else if aName = 'designer_get_property' then
+  begin
+    SetLength(Spec, 2);
+    Spec[0].Name := 'component'; Spec[0].Typ := ptString; Spec[0].Required := True;
+    Spec[0].Description := 'component name shown by designer_list_controls';
+    Spec[1].Name := 'property'; Spec[1].Typ := ptString; Spec[1].Required := True;
+    Spec[1].Description := 'published property name, e.g. Caption, Left, Visible';
+  end
+  else if (aName = 'designer_undo') or (aName = 'designer_redo') then
+    SetLength(Spec, 0)
+  else if aName = 'designer_set_property' then
+  begin
+    SetLength(Spec, 3);
+    Spec[0].Name := 'component'; Spec[0].Typ := ptString; Spec[0].Required := True;
+    Spec[0].Description := 'component name shown by designer_list_controls';
+    Spec[1].Name := 'property'; Spec[1].Typ := ptString; Spec[1].Required := True;
+    Spec[1].Description := 'published property name, e.g. Caption, Left, Visible';
+    Spec[2].Name := 'value'; Spec[2].Typ := ptString; Spec[2].Required := True;
+    Spec[2].Description := 'value as text; booleans true/false and numbers are parsed';
+  end
+  else
+    SetLength(Spec, 0);
+end;
+
+function TDesignerControlTool.WritesFor(aArgs: TJSONObject): Boolean;
+begin
+  Result := FWrite;
+end;
+
+function TDesignerControlTool.Body(aArgs: TJSONObject; out aErr: string): string;
+var
+  d: TComponentEditorDesigner;
+  root: TComponent;
+  c: TComponent;
+  cls: TComponentClass;
+  compName, parentName, prop, value: string;
+  x, y, w, h: Integer;
+  arr: TJSONArray;
+  o: TJSONObject;
+  pi: PPropInfo;
+  v, oldV: Variant;
+  b: Boolean;
+  i64: Int64;
+  f: Double;
+begin
+  aErr := '';
+  if not DesignerReady(d, aErr) then Exit('');
+  root := d.LookupRoot;
+  case Name of
+    'designer_list_controls':
+      begin
+        o := TJSONObject.Create;
+        arr := TJSONArray.Create;
+        try
+          o.Add('root', root.Name);
+          o.Add('root_class', root.ClassName);
+          AddDesignerComponent(root, arr);
+          o.Add('controls', arr);
+          o.Add('count', arr.Count);
+          Result := o.FormatJSON;
+        finally
+          o.Free;
+        end;
+      end;
+    'designer_add_control':
+      begin
+        compName := aArgs.Get('class', '');
+        cls := DesignerClassNameToClass(compName);
+        if cls = nil then
+        begin
+          aErr := 'unknown component class: ' + compName
+            + ' (known: TButton, TLabel, TEdit, TMemo, TCheckBox, TRadioButton, '
+            + 'TListBox, TComboBox, TScrollBar, TGroupBox, TPanel, TImage)';
+          Exit;
+        end;
+        parentName := aArgs.Get('parent', '');
+        if parentName = '' then
+          parentName := root.Name;
+        c := FindDesignerComponent(root, parentName);
+        if (c = nil) or not (c is TWinControl) then
+        begin
+          aErr := 'parent control not found: ' + parentName;
+          Exit;
+        end;
+        if not FormEditingHook.ParentAcceptsChildClass(c, cls, root) then
+        begin
+          aErr := 'the form designer refuses this child: ' + compName + ' in ' + parentName;
+          Exit;
+        end;
+        x := aArgs.Get('left', 10);
+        y := aArgs.Get('top', 10);
+        w := aArgs.Get('width', 0);
+        h := aArgs.Get('height', 0);
+        c := FormEditingHook.CreateComponent(c, cls, '', x, y, w, h, False);
+        if c = nil then
+        begin
+          aErr := 'the form designer refused to create ' + compName;
+          Exit;
+        end;
+        if aArgs.Get('name', '') <> '' then
+        try
+          c.Name := aArgs.Get('name', '');
+        except
+          on E: Exception do
+            aErr := 'created as ' + c.Name + '; the requested name was refused: ' + E.Message;
+        end;
+        {Without selection: the IDE updates its
+          intermediate storage commands; On the GTK display, this leads to a
+          Removed button to an AV. The component itself is already
+          in the form and in the source text.}
+        GlobalDesignHook.PersistentAdded(c, False);
+        o := TJSONObject.Create;
+        try
+          o.Add('name', c.Name);
+          o.Add('class', c.ClassName);
+          o.Add('parent', parentName);
+          o.Add('added', True);
+          if aErr <> '' then o.Add('note', aErr);
+          Result := o.FormatJSON;
+        finally
+          o.Free;
+        end;
+      end;
+    'designer_delete_control':
+      begin
+        compName := aArgs.Get('name', '');
+        c := FindDesignerComponent(root, compName);
+        if c = nil then
+        begin
+          aErr := 'no component named ' + compName;
+          Exit;
+        end;
+        if c = root then
+        begin
+          aErr := 'the root form itself cannot be deleted';
+          Exit;
+        end;
+        try
+          d.SelectOnlyThisComponent(c);
+          if not d.DeleteSelection then
+          begin
+            aErr := 'the designer refused to delete ' + compName;
+            Exit;
+          end;
+          Result := 'deleted control: ' + compName;
+        except
+          on E: Exception do
+            aErr := 'the designer failed to delete ' + compName + ': ' + E.Message;
+        end;
+      end;
+    'designer_select_control':
+      begin
+        compName := aArgs.Get('name', '');
+        c := FindDesignerComponent(root, compName);
+        if c = nil then
+        begin
+          aErr := 'no component named ' + compName;
+          Exit;
+        end;
+        try
+          d.SelectOnlyThisComponent(c);
+          d.PropertyEditorHook.SelectOnlyThis(c);
+          Result := 'selected: ' + compName;
+        except
+          on E: Exception do
+            aErr := 'the designer refused to select ' + compName + ': ' + E.Message;
+        end;
+      end;
+    'designer_get_property':
+      begin
+        compName := aArgs.Get('component', '');
+        prop := aArgs.Get('property', '');
+        c := FindDesignerComponent(root, compName);
+        if c = nil then
+        begin
+          aErr := 'no component named ' + compName;
+          Exit;
+        end;
+        pi := GetPropInfo(c, prop);
+        if pi = nil then
+        begin
+          aErr := 'no published property ' + prop + ' on ' + c.ClassName;
+          Exit;
+        end;
+        try
+          o := TJSONObject.Create;
+          o.Add('component', compName);
+          o.Add('property', prop);
+          o.Add('value', VarToStr(Variants.GetPropValue(c, pi, False)));
+          Result := o.FormatJSON;
+        finally
+          o.Free;
+        end;
+      end;
+    'designer_undo':
+      begin
+        if not d.CanUndo then
+        begin
+            aErr := 'the designer has nothing to undo';
+          Exit;
+        end;
+        if d.Undo then Result := 'undo done' else aErr := 'the designer refused undo';
+      end;
+    'designer_redo':
+      begin
+        if not d.CanRedo then
+        begin
+          aErr := 'the designer has nothing to redo';
+          Exit;
+        end;
+        if d.Redo then Result := 'redo done' else aErr := 'the designer refused redo';
+      end;
+    'designer_set_property':
+      begin
+        compName := aArgs.Get('component', '');
+        prop := aArgs.Get('property', '');
+        value := aArgs.Get('value', '');
+        c := FindDesignerComponent(root, compName);
+        if c = nil then
+        begin
+          aErr := 'no component named ' + compName;
+          Exit;
+        end;
+        pi := GetPropInfo(c, prop);
+        if pi = nil then
+        begin
+          aErr := 'no published property ' + prop + ' on ' + c.ClassName;
+          Exit;
+        end;
+        case pi^.PropType^.Kind of
+          tkInteger, tkInt64, tkQword:
+            begin
+              if not TryStrToInt64(value, i64) then
+              begin
+                aErr := 'not an integer: ' + value;
+                Exit;
+              end;
+              v := i64;
+            end;
+          tkBool:
+            begin
+              if not TryStrToBool(value, b) then
+              begin
+                aErr := 'not a boolean: ' + value;
+                Exit;
+              end;
+              v := b;
+            end;
+          tkFloat:
+            begin
+              if not TryStrToFloat(value, f) then
+              begin
+                aErr := 'not a number: ' + value;
+                Exit;
+              end;
+              v := f;
+            end;
+          else
+            v := value;
+        end;
+        try
+          {The property must be as its own designer step in the
+            standing back aisle list; without AddUndoAction marks Modified only
+            the form as modified, and CanUndo remains false.}
+          oldV := Variants.GetPropValue(c, pi, False);
+          SetPropValue(c, pi, v);
+          d.AddUndoAction(c, uopChange, True, prop, oldV, v);
+          d.PropertyEditorHook.Modified(c, prop);
+          Result := 'set ' + compName + '.' + prop + ' = ' + value;
+        except
+          on E: Exception do
+            aErr := 'could not set ' + compName + '.' + prop + ': ' + E.Message;
+        end;
+      end;
+    else
+      aErr := 'unknown designer action';
+  end;
+end;
+
 procedure RegisterIdeTools(aReg: TLMToolRegistry);
 begin
-  { Die Meldungen des Debuggers von Anfang an mitzaehlen: ein Agent, der spaeter
-    fragt, soll auch den Wechsel sehen, der vor seinem ersten Anruf passierte. }
+  {The messages of the debugger from the beginning: an agent who later
+    asks, should also see the change that happened before his first call.}
   DbgWatchNow;
   aReg.Add(TProjectInfoTool.Create);
   aReg.Add(TEditorListTool.Create);
@@ -2087,6 +2746,31 @@ begin
   aReg.Add(TDebugTool.Create('step_out', 'Steps out of the current function.'));
   aReg.Add(TDebugTool.Create('stop', 'Stops the debugged program.'));
   aReg.Add(TBreakpointTool.Create);
+  aReg.Add(TExceptionBreakpointsTool.Create);
+  aReg.Add(TDebugBreakpointLogTool.Create);
+  aReg.Add(TDesignerShowFormTool.Create);
+  aReg.Add(TDesignerControlTool.Create('designer_list_controls',
+    'Lists the components of the current form designer: names, classes, '
+    + 'positions and parents. Reads only.', False));
+  aReg.Add(TDesignerControlTool.Create('designer_add_control',
+    'Adds a control to the open form designer, in Pascal source and in the '
+    + 'live designer. The class is the LCL class, e.g. TButton.', True));
+  aReg.Add(TDesignerControlTool.Create('designer_delete_control',
+    'Deletes a component from the open form designer and from the Pascal source.',
+    True));
+  aReg.Add(TDesignerControlTool.Create('designer_select_control',
+    'Selects a component in the open form designer (shows its properties).',
+    False));
+  aReg.Add(TDesignerControlTool.Create('designer_set_property',
+    'Sets a published property of a designer component (via RTTI, marks the '
+    + 'designer modified, keeps undo).', True));
+  aReg.Add(TDesignerControlTool.Create('designer_get_property',
+    'Returns one published property of a component in the current designer.',
+    False));
+  aReg.Add(TDesignerControlTool.Create('designer_undo',
+    'Undoes the last designer step (component or property change).', True));
+  aReg.Add(TDesignerControlTool.Create('designer_redo',
+    'Redoes the last undone designer step.', True));
   aReg.Add(TDebugStateTool.Create);
   aReg.Add(TDebugFramesTool.Create);
   aReg.Add(TDbgInfoTool.Create('debugger_locals',
@@ -2095,13 +2779,18 @@ begin
     + 'the value. A variable the program has not written yet shows whatever '
     + 'memory holds, and the line of the frame says whether the assignment ran; '
     + '`reported_by_debugger: error` marks a row the debugger itself refuses. '
+    + 'The answer carries the rows in `locals[]`; a row the debugger cannot '
+    + 'format yet has `value_kind` and `reported_by_debugger: no value yet`. '
     + 'Needs a stopped program (debug_breakpoint, debug_run); debugger_threads '
     + 'and debugger_frames say which thread and frame to ask for.', 'locals'));
   aReg.Add(TDbgInfoTool.Create('debugger_registers',
     'The CPU registers of the stopped program - name and value per register, '
     + 'with the thread and frame they belong to. The values come from the '
     + 'debugger the IDE runs, asked for the thread and frame you name (see '
-    + 'debugger_threads, debugger_frames); a program that stands still answers.',
+    + 'debugger_threads, debugger_frames); a program that stands still answers. '
+    + 'Every row also carries `flags`/`bits` for eflags and, where the value is '
+    + 'a known integer register, `raw_bytes` and `size_bytes`; a register whose '
+    + 'bytes cannot be derived carries `raw_note` instead of invented bytes.',
     'registers'));
   aReg.Add(TDbgInfoTool.Create('debugger_threads',
     'The threads of the program as its debugger reports them: id, OS id, number, '
@@ -2122,7 +2811,9 @@ begin
     + 'worked, the expression the answer belongs to (`asked`), which program '
     + 'start it came from (`run`), the type it found and the text. The answers '
     + 'stay in a ring, so nothing is lost between calls; rows of an earlier '
-    + 'program start stay visible and carry a smaller run number.', 'values'));
+    + 'program start stay visible and carry a smaller run number. The rows are '
+    + 'returned in `values[]`; `asked` names the expression, so answers can '
+    + 'arrive out of order.', 'values'));
   aReg.Add(TDbgInfoTool.Create('debugger_set',
     'Writes a variable of the stopped program through the debugger: the name and '
     + 'the new value as text. Use it to walk a program past a state that would '
@@ -2176,14 +2867,14 @@ begin
   aReg.Add(TCloseProjectTool.Create);
 end;
 
-{ Schreib-Uebernahme fuer write_file und edit_file: liegt die Datei in einem
-  offenen Editor, schreibt die IDE sie durch ihren eigenen Puffer und speichert
-  sie selbst. Die IDE sieht die Aenderung dann nicht als fremd auf der Platte
-  und fragt nicht modal, ob neu geladen werden soll; der Agent editiert
-  unmittelbar ueber die IDE. Ohne offenen Editor schreibt der Kern byte-genau.
-  Der Kern ruft diese Uebernahme aus seinem Worker-Thread: der Editor-Zugriff
-  muss in den IDE-Hauptthread hinueber, sonst redet der Worker-Thread direkt
-  mit der Oberflaeche (GTK bricht daran ab). }
+{Write transfer for write file and edit file: the file is in a
+  open editor, the IDE writes it through its own buffer and stores
+  themselves. The IDE does not see the change as foreign on the plate
+  and does not ask modally whether to reload; The agent edits
+  Immediately via the IDE. Without an open editor, the core writes byte-accurately.
+  The core calls this takeover from its worker thread: the editor access
+  has to go into the IDE main thread, otherwise the worker thread speaks directly
+  with the surface (GTK breaks off).}
 type
   TEditorWriteJob = class
   public
@@ -2209,10 +2900,10 @@ begin
   try
     job.FileName := aFileName;
     job.NewText := aNewText;
-    { Verweigerte Uebergabe = False: der Kern schreibt dann selbst byte-genau
-      auf die Platte (der Pfad, der ohne offenen Editor ohnehin gilt) - eine
-      schliessende IDE bekommt keinen Oberflaechenzugriff. } 
-    if RunOnMainThread(@job.Run) then
+    {Denied delivery = False: the core then writes itself byte-accurately
+      on the disk (the path that applies without an open editor anyway) - a
+      a closing IDE gets no UI access.}
+    if RunOnMainThreadTimeout(@job.Run, ToolHandoffBudgetMs) then
       Result := job.Done
     else
       Result := False;
@@ -2221,18 +2912,18 @@ begin
   end;
 end;
 
-{ Nach einem Platten-Schreiben des Kerns holt die IDE ihren Code-Puffer auf den
-  Stand der Platte. Sonst sieht sie die Datei als fremd geaendert und fragt vor
-  dem naechsten Bauen modal nach "Dateien auf dem Datentraeger wurden geaendert";
-  der Agent-Lauf steht dann bis zu einem Klick. Der Puffer-Zugriff gehoert in den
-  IDE-Hauptthread (siehe Editor-Uebernahme oben). }
+{After writing the core, the IDE brings its code buffer to the
+  Stand of the plate. Otherwise, she sees the file as foreign and asks
+  the next building modal according to "files on the data carrier were changed";
+  The agent run is then up to one click. The buffer access belongs to the
+  IDE main thread (see editor takeover above).}
 type
   TBufferRefreshJob = class
   public
     FileName: string;
     Done: Boolean;
-    { der Stand des Puffers in dem Augenblick, in dem der Kern fertig geschrieben
-      hat - nur daraus ist die Praxislage von der Nachschau her belegbar }
+    {the state of the buffer at the moment when the core is finished
+      has - only from this the practical situation can be proven from the point of view}
     HadBuffer: Boolean;
     WasModified: Boolean;
     procedure Run;
@@ -2260,18 +2951,18 @@ begin
   job := TBufferRefreshJob.Create;
   try
     job.FileName := aFileName;
-    { Verweigerte Uebergabe: die IDE schliesst, ihr Puffer interessiert dann
-      niemanden mehr. Der Zaehler bleibt unbewegt, die Praxislage wird nicht
-      vorgetaeuscht. }
-    if not RunOnMainThread(@job.Run) then
+    {Denied delivery: the IDE closes, its buffer then interests
+      No one anymore. The numerator remains unmoved, the practical situation is not
+      simulated.}
+    if not RunOnMainThreadTimeout(@job.Run, ToolHandoffBudgetMs) then
       LogLn(llWarn, 'lm.tools.ide: the code buffer for "' + aFileName +
         '" was not refreshed: the IDE did not answer the call in time')
     else if not job.Done then
     begin
-      { Ohne diese Nachricht ist der Grund spaeter nicht zu rekonstruieren, und
-        die Folge ist in der laufenden IDE gezeigt: die IDE haelt die Datei für
-        "auf dem Datenträger geaendert" und fragt vor dem naechsten Bauen modal
-        nach — ein Bau sieht dann aus wie ein Haengen (82 s am 2026-11-14). }
+      {Without this message, the reason is later not to reconstruct, and
+        the sequence is shown in the running IDE: the IDE holds the file for
+        "modified on the data carrier" and asks before the next construction modal
+        a building then looks like a Haengen (82 s on 2026-11-14).}
       if job.HadBuffer and job.WasModified then
         why := 'the IDE editor holds its own unsaved changes for it'
       else if not job.HadBuffer then
@@ -2292,17 +2983,17 @@ begin
   Result := _EditorWriteTotal;
 end;
 
-{ Was die IDE fuer eine Datei traegt, wenn das etwas anderes ist als die Platte:
-  ein Editor mit eigenen ungespeicherten Aenderungen, oder eine Quelle, die es
-  auf der Platte gar nicht gibt (ein nie gespeichertes Projekt, eine nach dem
-  Oeffnen geloeschte Datei). read_file, write_file und edit_file fragen das ab,
-  bevor sie lesen oder schreiben — sonst ueberschreibt ein Agent unwideruflich
-  die Arbeit, die der Nutzer gerade in seinem Editor hat. }
+{What the IDE wears for a file, if that is something other than the disk:
+  an editor with its own unstored changes, or a source that
+  not on the record (a never saved project, one after the
+  Open the file. read file, write file and edit file ask for this,
+  before they read or write - otherwise an agent writes over irrevocably
+  the work that the user currently has in his editor.}
 type
   TBufferStateJob = class
   public
     FileName: string;
-    WantText: Boolean;   { True = auch die reine Lesefassung des Editors zeigen }
+    WantText: Boolean;   {True = also show the pure reading version of the editor}
     Found: Boolean;
     Why: string;
     BufferText: string;
@@ -2316,16 +3007,16 @@ var
   onDisk: Boolean;
 begin
   onDisk := FileExists(FileName);
-  { Nach dem exakten Namen fragen reicht hier nicht: ein nie gespeichertes
-    Projekt fuehrt seine Editoren unter nackten Namen, und der Anrufer kommt
-    meist mit dem vollen Pfad. Dieselbe Nachschlagerei wie im Schreiber. }
+  {Asking for the exact name is not enough here: a never stored
+    Project runs its editors under naked names, and the caller arrives
+    Usually with the full path. Same reference as in the writer.}
   idx := IdeApi.EditorIndexOfSameFile(FileName);
   if idx >= 0 then
   begin
-    { Eine Quelle ohne Plattendatei zahlt immer - ihr einziger Traeger ist der
-      Editor, ob sein Text gespeichert ist oder nicht. Ein Editor, der mit der
-      Platte einig ist, zahlt nur, wenn ausdruecklich nach seinem Text gefragt
-      wird. }
+    {A source without a disk file always pays - their only carrier is the
+      Editor, whether his text is saved or not. An editor with the
+      Plate agrees, pays only when expressively asked for his text
+      will.}
     if (not onDisk) or IdeApi.EditorModified(idx) or WantText then
     begin
       Found := True;
@@ -2340,8 +3031,8 @@ begin
     end;
     Exit;
   end;
-  { kein offener Editor, aber ein CodeTools-Puffer: eine geaenderte Pufferfassung
-    zahlt, eine reine Lesefassung des Plattendatei-Stands nur auf Frage. }
+  {not an open editor, but a CodeTools buffer: a modified buffer
+    pays, a pure reading version of the disk file status only on question.}
   if not IdeApi.CodeBufferExistsForFile(FileName) then Exit;
   if (not onDisk) or IdeApi.CodeBufferIsModified(FileName) or WantText then
   begin
@@ -2369,9 +3060,9 @@ begin
   job := TBufferStateJob.Create;
   try
     job.FileName := aFileName;
-    { Verweigerte Uebergabe (die IDE schliesst gerade): dann weiss die IDE nichts,
-      also gibt es keinen Grund, ein Lese- oder Schreibwerkzeug anzuhalten. }
-    if not RunOnMainThread(@job.Run) then Exit;
+    {Denied surrender (the IDE is closing): then the IDE knows nothing,
+      So there's no reason to stop a reading or writing tool.}
+    if not RunOnMainThreadTimeout(@job.Run, ToolHandoffBudgetMs) then Exit;
     Result := job.Found;
     aWhy := job.Why;
     aBufferText := job.BufferText;
@@ -2391,8 +3082,8 @@ begin
   try
     job.FileName := aFileName;
     job.WantText := True;
-    { Verweigerte Uebergabe: die IDE weiss nichts, also auch kein Text. }
-    if not RunOnMainThread(@job.Run) then Exit;
+    {Refused handover: the IDE knows nothing, so no text.}
+    if not RunOnMainThreadTimeout(@job.Run, ToolHandoffBudgetMs) then Exit;
     if not job.Found then Exit;
     aText := job.BufferText;
     Result := True;

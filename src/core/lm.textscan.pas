@@ -1,21 +1,22 @@
-{ lazagent_mcp – lm.textscan (Ebene 1, reine RTL)
-  Ein kleiner Wort-Scan über Quelldateien: Fundstellen eines Bezeichners und
-  deklarativen Zeilen, ohne CodeTools.
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.textscan (Level 1, pure RTL)
+  A small word scan about source files: locations of an identifier and
+  Declarative lines, without CodeTools.
 
-  Warum diese Unit existiert (Befund in der laufenden IDE, 2026-11-14):
-  CodeTools kann in dieser Umgebung Einheiten der RTL nicht auflösen. Das
-  installierte fpc-src 3.2.2 bringt `/usr/share/fpcsrc/3.2.2/rtl/objpas` als
-  Ordner, aber keine `objpas.pas`; die IDE meldet beim Nachschlagen über
-  Einheiten hinweg `unit not found: ObjPas` (gemeldet in
-  components/codetools/finddeclarationtool.pas:8434 über
-  codetoolsstrconsts.pas:125 `ctsUnitNotFound = 'unit not found: %s'`; die
-  deutsche Meldung in der Ausgabe war `Unit nicht gefunden: ObjPas`).
-  Folge: `FindReferencesInFiles` findet Stellen nur innerhalb EINER Datei,
-  `FindSmartHint` schlägt bei einem Verweis aus einer anderen Datei fehl.
-  Ein Werkzeug, das damit einfach fehlschlägt, lässt den Agenten blind. Diese
-  Unit liefert das Muster, nach dem wir selbst suchen, und die Antwort der
-  Werkzeuge unterscheidet sauber zwischen "von CodeTools geprüft" und "nur als
-  Muster gefunden". }
+  Why this unit exists (finding in the ongoing IDE, 2026-11-14):
+  CodeTools cannot resolve units of the RTL in this environment. The
+  installed fpc-src 3.2.2 brings `/usr/share/fpcsrc/3.2.2/rtl/objpas` as
+  folders, but not `objpas.pas`; The IDE reports on the
+  units across `unit not found: ObjPas` (reported in
+  components/codetools/finddeclarationtool.pas:8434 about
+  codetoolsstrconsts.pas:125 `ctsUnitNotFound = 'unit not found: %s'`;
+  German message in the edition was `Unit not found: ObjPas`.
+  `FindReferencesInFiles` finds positions only within ONE file,
+  `FindSmartHint` fails in a reference from another file.
+  A tool that simply fails leaves the agent blind. These
+  Unit provides the pattern we are looking for ourselves and the answer of the
+  Tools distinguishes neatly between "checked by CodeTools" and "only as"
+  pattern found".}
 unit lm.textscan;
 
 {$mode objfpc}{$H+}
@@ -25,79 +26,82 @@ interface
 uses
   Classes, SysUtils;
 
-{ Die Spalten, an denen ein Wort in einer Zeile beginnt. Eine dynamische Liste
-  statt TList: keine Zeiger-Umwandlungen, keine Warnungen, und die Zahl ist
-  genau das, was der Aufrufer braucht. }
+{The columns where a word begins in a row. A Dynamic List
+  instead of TList: no pointer conversions, no warnings, and the number is
+  Just what the caller needs.}
 type
   TWordCols = array of Integer;
 
-{ true, wenn der Buchstabe zu einem Pascal-Bezeichner gehören darf }
+{true if the letter may belong to a Pascal identifier}
 function IsIdentChar(const c: Char): Boolean;
 
-{ Zählt ganze Vorkommen von aWord in aText und schreibt jede Anfangsspalte
-  (1-basiert) in aCols; aCols wird dabei neu gesetzt. Groß/klein ist
-  gleichgültig. Ein Wort gilt als "ganz", wenn links und rechts kein
-  Bezeichner-Zeichen steht — Punkte sind keine Bezeichner-Zeichen, darum trifft
-  'Add' auch in 'TCalc.Add'. }
+{Counts entire occurrences of aWord in aText and writes each initial column
+  (1-based) in aCols; aCols is reset. Large/small is
+  indifferent. A word is considered "whole" if left and right no
+  Identifier character is — Points are not identifier signs, therefore hits
+  'Add' also in 'TCalc.Add'.}
 function WordColsInLine(const aText, aWord: string; out aCols: TWordCols): Integer;
 
-{ Liest aFile zeilenweise in aLines. False und der Grund in aErr, wenn die
-  Datei nicht zu lesen ist (existiert nicht, keine Leseberechtigung). }
+{Read aFile line by line in aLines. False and cause in aErr, if the
+  file cannot be read (does not exist, no reading permission).}
 function ReadTextLines(const aFile: string; aLines: TStringList;
   out aErr: string): Boolean;
 
-{ Der Bezeichner an einer Stelle: aWord = das ganze Wort, das aLine/aCol
-  (1-basiert; die Spalte darf mitten im Wort stehen) enthält. False, wenn die
-  Stelle außerhalb der Datei liegt oder auf keinem Bezeichner sitzt. }
+{The identifier in one place: aWord = the whole word that aLine/aCol
+  (1-based; the column may be in the middle of the word). False if the
+  Location outside the file or sitting on no identifier.}
 function WordAtPosition(const aFile: string; aLine, aCol: Integer;
   out aWord: string): Boolean;
 
-{ Wie WordAtPosition, aber ueber einem Text, den der Aufrufer schon hat — den
-  Puffer eines Editors mit ungespeicherten Aenderungen oder eine Quelle ohne
-  Plattendatei (ein nie gespeichertes Projekt). aFile nennt hier nur den Grund
-  fuer den Aufrufer, es wird nichts gelesen. }
+{Like WordAtPosition, but over a text that the caller already has — the
+  buffer of an editor with unstored changes or a source without
+  Disk file (a never saved project). aFile only gives the reason
+  For the caller, nothing is read.}
 function WordAtTextPosition(const aText: string; aLine, aCol: Integer;
   out aWord: string): Boolean;
 
-{ Hängt jede Zeile von aFile, die aWord als ganzes Wort enthält, an aHits an —
-  im Format 'pfad:zeile:spalte: text' (text rechts ohne Leerzeichen).
-  aSkip (darf nil sein) enthält wegzulassende Stellen als 'pfad:zeile:spalte'.
-  Zählt die neu hingesetzten Zeilen. }
+{Appends each line of aFile containing aWord as a whole word to aHits —
+  in the format 'path:line:column: text' (text to the right without spaces).
+  aSkip (may be nile) contains digits to be omitted as 'path:line:column'.
+  Count the new lines.}
 function ScanFileForWord(const aFile, aWord: string; aSkip, aHits: TStringList): Integer;
 
-{ Wie ScanFileForWord, aber ueber einem Text, den der Aufrufer schon hat: der
-  Editor-Puffer einer ungeänderten, aber ungespeicherten Datei ist auf der
-  Platte nicht zu finden (ReadTextLines gibt still 0), und was der Nutzer im
-  Editor sieht, ist nicht das, was auf der Platte steht. Darum wird hier der
-  Text durchsucht, den die IDE trägt; aFile ist nur das Etikett der Fundstellen. }
+{Like ScanFileForWord, but about a text that the caller already has: the
+  Editor buffer of an unchanged but unstored file is on the
+  plate not to be found (ReadTextLines still gives 0), and what the user in the
+  Editor sees is not what is on the record. This is why the
+  browsing text bearing the IDE; aFile is only the label of the references.}
 function ScanTextForWord(const aFile, aText, aWord: string;
   aSkip, aHits: TStringList): Integer;
 
-{ Der eigentliche Durchsucher: aLines liegt schon fertig da (aus einer Datei
-  oder aus einem Editor-Puffer). Zaehlt die neu hingesetzten Fundstellen. }
+{The actual searcher: aLines is already there (from a file)
+  Or from an editor buffer. Count the newly added references.}
 function ScanLinesForWord(const aFile: string; aLines: TStringList;
   const aWord: string; aSkip, aHits: TStringList): Integer;
 
-{ true, wenn aZeile wie eine Deklaration von aIdent aussieht: der Name steht am
-  Zeilenanfang und ihm folgt ':' oder '=' (Variable, Parameter, Typ), oder ein
-  Deklarations-Schlüsselwort (function, procedure, constructor, destructor,
-  property, operator, class) steht vor dem Namen. Eine Zeile wie '  Twice(1);'
-  ist keine Deklaration. Nur Muster, keine Bedeutungsprüfung. }
+{true, if aline looks like a declaration of aIdent: the name is on
+  start of the line and follows it ':' or '=' (variable, parameter, type), or
+  Function, procedure, constructor, destructor,
+  property, operator, class is before the name. A line like 'Twice(1); '
+  It is not a declaration. Samples only, no meaning check.}
 function DeclLineMatches(const aLine, aIdent: string): Boolean;
 
-{ true, wenn eine CodeTools-Meldung sagt, dass eine Einheit nicht aufzulösen
-  war — englisch und deutsch, denn die IDE übersetzt die Meldung. }
+{True if a CodeTools message says that a unit could not be resolved.}
 function UnitResolutionErrorMsg(const aMsg: string): Boolean;
 
-{ True bei jeder Antwort der Deklarationssuche, bei der ein Suchen in den
-  Projektdateien Sinn ergibt: Einheiten-Fehler, 'nicht gefunden', Datei nicht
-  im CodeTools-Puffer. }
+{True for every declaration-search answer where searching the project files
+  makes sense: unit error, 'not found', file not in the CodeTools buffer.}
 function DeclarationSearchFailed(const aMsg: string): Boolean;
 
-{ Eine grobe Uebersicht ueber einen Quelltext (Mustertext, nicht der Parser der
-  IDE): art|name|zeile|bereich[|detail] pro Fund in aItems. }
+{A rough overview of a source text (pattern text, not the parser of the
+  IDE): kind|name|line|range[|detail] per match in aItems.}
 procedure PascalOutline(const aText: string; aMaxItems: Integer;
   aItems: TStrings; out aTruncated: Boolean);
+
+{Warns if a stop line does not carry a code: empty, comment only
+  Or just a declaration. The review reads the text that the IDE for the
+  See source; '' means "the line can carry code".}
+function BreakpointLineWarning(const aText: string; aLine: Integer): string;
 
 implementation
 
@@ -137,7 +141,7 @@ begin
         end;
       if same then
       begin
-        { Wortgrenzen: links und rechts darf kein Bezeichner-Zeichen stehen. }
+        {Word boundaries: left and right must not be an identifier character.}
         if ((i = 1) or not IsIdentChar(aText[i - 1])) and
            ((i + wl > n) or not IsIdentChar(aText[i + wl])) then
         begin
@@ -175,7 +179,7 @@ begin
     while not Eof(f) do
     begin
       ReadLn(f, line);
-      aLines.Add(line);   { eine Zeile pro Eintrag, keine Zeilensprünge }
+      aLines.Add(line);   {One line per entry, no line jumps}
     end;
     CloseFile(f);
     code := IOResult;
@@ -299,10 +303,10 @@ begin
   if aIdent = '' then Exit;
   s := aLine;
   if Trim(s) = '' then Exit;
-  { Erste Form: der Name steht am Zeilenanfang (nach Leerzeichen) und ihm folgt
-    ':' oder '=' — eine Variable, ein Parameter, ein Typ. Eine Zeile wie
-    'Twice(1);' ist damit keine Deklaration, auch wenn sie mit dem Namen
-    beginnt. }
+  {First form: the name is at the beginning of the line (after space) and follows it
+    ':' or '=' — a variable, a parameter, a type. A line like
+    'Twice(1);' is thus not a declaration, even if it is named
+    beginnt.}
   start := 1;
   while (start <= Length(s)) and (s[start] = ' ') do Inc(start);
   if (start <= Length(s)) and (s[start] = aIdent[1]) then
@@ -316,8 +320,8 @@ begin
       if (nextc = ':') or (nextc = '=') then Exit(True);
     end;
   end;
-  { Zweite Form: ein Schluesselwort steht vor dem Namen — 'function Twice(...)',
-    'class function ...', 'property Foo ...'. }
+  {Second form: a key word precedes the name — 'function Twice(...)',
+    'class function ...', 'property Foo ...'.}
   for k := 0 to High(DECL_KEYWORDS) do
   begin
     tok := DECL_KEYWORDS[k];
@@ -339,10 +343,9 @@ var
   m: string;
   i: Integer;
 const
-  PATS: array[0..7] of string =
-    ('no declaration found', 'keine deklaration', 'keine deklaration gefunden',
-     'not in codetools cache', 'file not in codetools cache',
-     'unable to load', 'unit not found', 'unit nicht gefunden');
+  PATS: array[0..4] of string =
+    ('no declaration found', 'not in codetools cache',
+     'file not in codetools cache', 'unable to load', 'unit not found');
 begin
   Result := False;
   if aMsg = '' then Exit;
@@ -355,26 +358,168 @@ function UnitResolutionErrorMsg(const aMsg: string): Boolean;
 var
   m: string;
   i: Integer;
-  pats: array[0..3] of string;
+  pats: array[0..1] of string;
 begin
   Result := False;
   if aMsg = '' then Exit;
   m := LowerCase(aMsg);
   pats[0] := 'unit not found';
-  pats[1] := 'unit nicht gefunden';
-  pats[2] := 'einheit nicht gefunden';
-  pats[3] := 'unable to load';
+  pats[1] := 'unable to load';
   for i := 0 to High(pats) do
     if Pos(pats[i], m) > 0 then Exit(True);
 end;
 
+{Remove comments and strings of a line; aBlock carries the
+  state across lines (0 = outside, 1 = curly-brace comment, 2 = parenthesis comment). }
+function StripPascalLine(const aLine: string; var aBlock: Integer): string;
+var
+  p: Integer;
+  c: Char;
+  inStr: Boolean;
+begin
+  Result := '';
+  p := 1;
+  inStr := False;
+  while p <= Length(aLine) do
+  begin
+    c := aLine[p];
+    if aBlock = 1 then
+    begin
+      if c = '}' then aBlock := 0;
+      Inc(p);
+      Continue;
+    end;
+    if aBlock = 2 then
+    begin
+      if (c = '*') and (p < Length(aLine)) and (aLine[p + 1] = ')') then
+      begin
+        aBlock := 0;
+        Inc(p, 2);
+      end
+      else
+        Inc(p);
+      Continue;
+    end;
+    if inStr then
+    begin
+      if c = '''' then
+      begin
+        inStr := False;
+        Result := Result + ' ';
+      end;
+      Inc(p);
+      Continue;
+    end;
+    if c = '''' then
+    begin
+      inStr := True;
+      Result := Result + ' ';
+      Inc(p);
+      Continue;
+    end;
+    if (c = '/') and (p < Length(aLine)) and (aLine[p + 1] = '/') then Break;
+    if c = '{' then
+    begin
+      aBlock := 1;
+      Inc(p);
+      Continue;
+    end;
+    if (c = '(') and (p < Length(aLine)) and (aLine[p + 1] = '*') then
+    begin
+      aBlock := 2;
+      Inc(p, 2);
+      Continue;
+    end;
+    Result := Result + c;
+    Inc(p);
+  end;
+end;
 
-{ Eine grobe Uebersicht ueber einen Quelltext: Kopf, Abschnitte, uses-Namen,
-  Typen, Routinen, globale Groessen — mit Zeilennummern. Mustertext, nicht der
-  Parser der IDE: Kommentare und Zeichenketten werden uebersprungen, es wird
-  nichts geloest und nichts bewertet. Fuer eine gesicherte Deklaration ist
-  `find_definition` der Weg.
-  aItems bekommt pro Fund eine Zeile 'art|name|zeile|bereich[|detail]'. }
+function BreakpointLineWarning(const aText: string; aLine: Integer): string;
+const
+  DECL_WORDS: array[0..15] of string =
+    ('unit', 'interface', 'implementation', 'uses', 'type', 'var', 'const',
+     'label', 'private', 'protected', 'public', 'published', 'strict',
+     'property', 'class', 'record');
+  DECL_ROUTINE: array[0..5] of string =
+    ('procedure', 'function', 'constructor', 'destructor', 'operator',
+     'generic');
+var
+  lines: TStringList;
+  i, block, p: Integer;
+  code, s, first: string;
+
+  function FirstWordOf(const aCode: string): string;
+  var q: Integer;
+  begin
+    Result := '';
+    q := 1;
+    while (q <= Length(aCode)) and
+      not CharInSet(aCode[q], ['a'..'z', 'A'..'Z', '_']) do
+      Inc(q);
+    while (q <= Length(aCode)) and
+      CharInSet(aCode[q], ['a'..'z', 'A'..'Z', '0'..'9', '_']) do
+    begin
+      Result := Result + aCode[q];
+      Inc(q);
+    end;
+    Result := LowerCase(Result);
+  end;
+
+begin
+  Result := '';
+  if aLine < 1 then
+  begin
+    Result := 'line must be >= 1';
+    Exit;
+  end;
+  lines := TStringList.Create;
+  try
+    lines.Text := aText;
+    if aLine > lines.Count then
+    begin
+      Result := 'line ' + IntToStr(aLine) + ' is past the end of the source: '
+        + 'the text has ' + IntToStr(lines.Count) + ' lines';
+      Exit;
+    end;
+    block := 0;
+    code := '';
+    for i := 1 to aLine do
+      code := StripPascalLine(lines[i - 1], block);
+    s := Trim(code);
+    if s = '' then
+    begin
+      Result := 'line ' + IntToStr(aLine) + ' holds no code: it is empty, a '
+        + 'comment, or only whitespace';
+      Exit;
+    end;
+    first := FirstWordOf(s);
+    for p := 0 to High(DECL_ROUTINE) do
+      if first = DECL_ROUTINE[p] then
+      begin
+        Result := 'line ' + IntToStr(aLine) + ' holds only a declaration '
+          + '(''' + first + '''): the debugger will not stop there';
+        Exit;
+      end;
+    for p := 0 to High(DECL_WORDS) do
+      if first = DECL_WORDS[p] then
+      begin
+        Result := 'line ' + IntToStr(aLine) + ' holds only a declaration '
+          + '(''' + first + '''): the debugger will not stop there';
+        Exit;
+      end;
+  finally
+    lines.Free;
+  end;
+end;
+
+
+{A rough overview of a source code: headers, sections, uses names,
+  Types, routines, global sizes — with line numbers. Model text, not the
+  Parser of the IDE: comments and strings are jumped over, it is
+  Nothing solved and nothing evaluated. For a secured declaration
+  `find definition' the way.
+  aItems gets one line 'art|name|line|area[|detail]' per fund.}
 procedure PascalOutline(const aText: string; aMaxItems: Integer;
   aItems: TStrings; out aTruncated: Boolean);
 
@@ -393,7 +538,7 @@ procedure PascalOutline(const aText: string; aMaxItems: Integer;
     end;
   end;
 
-  { Der Name am Anfang, aus der Zeile herausgeschnitten. }
+  {The name at the beginning, cut out of the line.}
   function TakeName(var aCode: string): string;
   var p, e: Integer;
   begin
@@ -408,8 +553,8 @@ procedure PascalOutline(const aText: string; aMaxItems: Integer;
     Delete(aCode, 1, e);
   end;
 
-  { Kommentare und Zeichenketten raus. aBlock traegt den Zustand ueber Zeilen
-    hinweg: 0 = ausserhalb, 1 = { … }, 2 = (* … *). }
+  {Comments and strings out. aBlock carries the state over lines:
+    0 = outside, 1 = curly-brace comment, 2 = parenthesis comment. }
   function StripComments(const aLine: string; var aBlock: Integer): string;
   var
     p: Integer;
@@ -427,9 +572,9 @@ procedure PascalOutline(const aText: string; aMaxItems: Integer;
       begin
         if inStr then
         begin
-          { der Inhalt einer Zeichenkette faellt weg: was darin steht, ist kein
-            Code (ein Dateiname in einer uses-Klausel, ein Schluesselwort in
-            einem Text) }
+          {the contents of a string fall away: what is written in it is not
+            Code (a filename in a uses clause, a key word in
+            a text,}
           if c = '''' then
           begin
             inStr := False;
@@ -476,8 +621,8 @@ procedure PascalOutline(const aText: string; aMaxItems: Integer;
     Result := Trim(outS);
   end;
 
-  { Namen vor einem ':' oder '=': Felder und Konstanten, auch "(a, b): Typ".
-     Traegt pro Name eine Zeile 'art|name|zeile|bereich|detail' ein. }
+  {Name before a ':' or '=': fields and constants, also "(a, b): type".
+     Enter one line 'art|name|line|area|detail' per name.}
   function NameListAdd(const aCode, aKind, aOwner, aDetail: string;
     aLine: Integer): Integer;
   var
@@ -488,7 +633,7 @@ procedure PascalOutline(const aText: string; aMaxItems: Integer;
     work := aCode;
     if (work <> '') and (work[1] = '(') then
     begin
-      { "(a, b): Typ" — die Namen stehen in der Klammer }
+      {"(a, b): type" — the names are in brackets}
       last := Pos(')', work);
       if last > 2 then work := Copy(work, 2, last - 2);
     end;
@@ -507,8 +652,8 @@ procedure PascalOutline(const aText: string; aMaxItems: Integer;
       aItems.Add(aKind + '|' + nm + '|' + IntToStr(aLine) + '|' + aOwner +
         '|' + aDetail);
       Inc(Result);
-      { nur den Namen selbst abschneiden: TakeName verschluckt auch das
-        Trennzeichen danach, und das braucht die Liste }
+      {only cut off the name itself: TakeName swallows that too
+        separator after that, and that needs the list}
       Delete(work, 1, e - 1);
       if work = '' then Break;
       if work[1] = ',' then Delete(work, 1, 1)
@@ -516,8 +661,8 @@ procedure PascalOutline(const aText: string; aMaxItems: Integer;
     end;
   end;
 
-  { Klammern ausserhalb von Zeichenketten zaehlen: eine Zeile, die in einer
-    Parameterliste weiterlaeuft, ist kein Feld. }
+  {Count brackets outside strings: a row that appears in a
+    If the parameter list continues, there is no field.}
   function ParenDelta(const s: string): Integer;
   var
     i: Integer;
@@ -544,8 +689,8 @@ var
   code, w, name, scope, detail, orig, head: string;
   inUses, inType, inVar, inRoutine: Boolean;
   varKind: string;
-  owners: array[0..7] of string;   { Klassen, deren members gerade gelesen werden }
-  paren, before: Integer;   { offene Klammern ueber Zeilen hinweg }
+  owners: array[0..7] of string;   {Classes whose members are currently being read}
+  paren, before: Integer;   {open brackets over lines}
   depth: Integer;
   vis, outer: string;
 begin
@@ -563,7 +708,7 @@ begin
   outer := '';
   paren := 0;
   before := 0;
-  { was keine Abschnittsueberschrift hat, erzaehlt von der Datei selbst }
+  {what does not have a section title, tells of the file itself}
   scope := 'file';
   lines := TStringList.Create;
   try
@@ -589,8 +734,8 @@ begin
           q := Pos(';', code);
           if q = 0 then
           begin
-            { die Klausel laeuft ueber die Zeile hinaus: was hier steht, sind
-              Namen, und die naechste Zeile zaehlt weiter }
+            {the clause runs beyond the line: what is written here are
+              Names, and the next line continues}
             while True do
             begin
               name := TakeName(code);
@@ -623,12 +768,12 @@ begin
       if w = '' then Continue;
       if w = 'class' then
       begin
-        { 'class procedure …' zaehlt als Routine derselben Art }
+        {'class procedure ...' counts as a routine of the same kind}
         Delete(code, 1, Length('class'));
         w := LowerCase(FirstWord(code));
         if w = '' then Continue;
       end;
-      { ---- memberschaft einer Klasse ---- }
+      {---- Membership of a class ----}
       if depth > 0 then
       begin
         if w = 'end' then
@@ -680,13 +825,13 @@ begin
         else if (before = 0) and (Pos(':', code) > 1) and
                 (Pos('(', code) = 0) then
         begin
-          { ein Feld: 'Name: Typ;' oder '(a, b): Typ;' — eine Zeile mit
-            Klammern waere etwas anderes }
+          {a field: 'Name: Type;' or '(a, b): Type;' — a line with
+            Braces would be something else}
           NameListAdd(code, 'member', owners[depth - 1], vis + ' field', n);
           Continue;
         end;
-        { 'type' faellt durch: die Verschachtelung arbeitet mit dem Namen der
-          Klasse als Bereich }
+        {'type' goes through: the nesting works with the name of the
+          Class as a division}
       end;
       if (w = 'unit') or (w = 'program') or (w = 'library') then
       begin
@@ -713,7 +858,7 @@ begin
         Delete(code, 1, Length('type'));
         if Trim(code) = '' then
         begin
-          { ein Block: die Namen stehen in den Zeilen danach }
+          {a block: the names are in the lines after}
           inType := True;
           Continue;
         end;
@@ -726,9 +871,9 @@ begin
       end;
       if inType and (Pos('=', code) > 0) then
       begin
-        { ein Name, dem ein '=' folgt, erklaert einen Typ — 'FA = 3;' in einem
-          Klassenkoffer ist keine Typdeklaration, deshalb muss das, was nach dem
-          '=' steht, ein Wort sein }
+        {a name followed by a '=' declares a type — 'FA = 3;' in a
+          Class case is not a type declaration, therefore, what is after the
+          '=' stands to be a word}
         name := FirstWord(code);
         detail := '';
         q := Pos('=', code);
@@ -745,9 +890,9 @@ begin
             detail);
         if (detail = 'class') and (name <> '') and (depth <= High(owners)) then
         begin
-          { eine Vorwaertserklaerung ('TFoo = class;') und ein Metatyptyp
-            ('= class of …') oeffnen nichts; eine Zeile, die mit 'class' endet,
-            oeffnet die Klasse dagegen — ihr Rumpf beginnt in der naechsten }
+          {a 'TFoo = class;' and a metatype type;
+            ('= class of ...') do not open anything; a line ending with 'class',
+            opens the class against it - its hull begins in the next}
           if (Trim(code) = '') or ((Trim(code)[1] <> ';') and
              (LowerCase(FirstWord(code)) <> 'of')) then
           begin
@@ -768,8 +913,8 @@ begin
         name := TakeName(code);
         if name = '' then Continue;
         aItems.Add('routine|' + name + '|' + IntToStr(n) + '|' + scope + '|' + w);
-        { eine Zeile ohne Einrueckung in einem Abschnitt, der Koerper tragt,
-         oeffnet einen Kojper — eine Erklaerung im interface tut es nicht }
+        {a line without reference in a section carrying the body,
+         opens a Kojper — an explanation in the interface does not}
         if (Length(orig) > 0) and (orig[1] <> ' ') and (orig[1] <> #9) and
            (scope <> 'interface') then inRoutine := True;
         Continue;
@@ -784,12 +929,12 @@ begin
       if ((w = 'var') or (w = 'const')) and (Length(orig) > 0) and
          (orig[1] <> ' ') and (orig[1] <> #9) and not inRoutine then
       begin
-        { nur was ohne Einrueckung dasteht und ausserhalb eines Routinenkorpers,
-          gilt als global — lokal waere es Rauschen }
+        {only what stands without correction and outside a routine body,
+          is considered global — locally it was noise}
         Delete(code, 1, Length(w));
         if Trim(code) = '' then
         begin
-          { ein Block: die Namen stehen in den Zeilen danach }
+          {a block: the names are in the lines after}
           inVar := True;
           varKind := w;
           Continue;
@@ -801,8 +946,8 @@ begin
       end;
       if inVar then
       begin
-        { das Ende eines globalen Blocks kkuendigt eine Zeile ohne Einrueckung an,
-          die ein Schluesselwort bringt }
+        {the end of a global block indicates a line without indentation,
+          Which brings forth a word.}
         if (Length(orig) > 0) and (orig[1] <> ' ') and (orig[1] <> #9) and
            ((w = 'begin') or (w = 'end') or (w = 'type') or (w = 'var') or
             (w = 'const') or (w = 'procedure') or (w = 'function') or

@@ -1,13 +1,14 @@
+{ SPDX-License-Identifier: Apache-2.0 }
 {
-  lazagent_mcp - IDE-Adapter (Ebene 3)
+  lazagent_mcp - IDE adapter (level 3)
 
-  Kapselt ALLE Lazarus-IDE-Aufrufe. Keine andere Unit aus Ebene 4/5 darf
-  direkt IDEIntf/BuildIntf-Units verwenden. Erleichtert Anpassungen bei
-  Lazarus-Versionswechsel und ermoeglicht Headless-Tests der Tool-Ebene.
+  Includes ALL Lazarus IDE calls. No other unit from level 4/5 shall:
+  Use IDEIntf/BuildIntf units directly. Facilitate adjustments for:
+  Lazarus version change and allows headless testing of the tool level.
 
-  Nur Main-Thread-Zugriff (IDE ist single-threaded).
+  Main-thread access only (IDE is single-threaded).
 
-  Lizenz: LGPL v2.1+ mit FPC/Lazarus Linking Exception (siehe docs/LICENSE)
+  License: Apache-2.0 (see LICENSE and NOTICE)
 }
 unit lm.ideapi;
 
@@ -26,8 +27,8 @@ uses
 
 
 type
-  { Duenner Adapter ueber die IDE; alle Methoden sind sicher gegen
-    "IDE noch nicht bereit" (LazarusIDE = nil). }
+  {Duenner Adapter about the IDE; All methods are safe against
+    "IDE not yet ready" (LazarusIDE = nil).}
   TLMIdeApi = class
   private
     FOpenAddedToProject: Boolean;
@@ -37,9 +38,9 @@ type
       AMinUrgency: TMessageLineUrgency);
   public
     function Available: Boolean;
-    { Ein Projekt muss nicht gespeichert sein, aber eines muss offen sein,
-      sonst sind Name, Einheiten und Suchpfade leer - und die Antwort darf dann
-      nicht nach einem nie gespeicherten Projekt klingen. }
+    {A project does not have to be stored, but one must be open,
+      otherwise name, units and search paths are empty - and the answer may then
+      Do not sound like a never saved project.}
     function HasActiveProject: Boolean;
     function IdeVersion: string;
     function ActiveProjectName: string;
@@ -47,194 +48,193 @@ type
     function ActiveProjectUnitCount: Integer;
     function ActiveProjectUnitName(AIndex: Integer): string;
     function ActiveProjectUnitIsMain(AIndex: Integer): Boolean;
-    { True, wenn die Datei im Projekt als Teil des Projekts gefuehrt wird. }
+    {True if the file is led in the project as part of the project.}
     function ActiveProjectUnitIsPart(AIndex: Integer): Boolean;
-    { Der Suchpfad-String, wie die Projektdatei ihn haelt (';' getrennt);
-      '' ohne Projekt. Zerlegt wird in lm.projectpaths.SplitProjectPathList. }
-    { Ordner des offenen Projekts (der Ordner der .lpi); '' ohne Projekt. }
+    {The search path string as the project file holds it (';' separate);
+      Without a project. Decomposed into lm.projectpaths.SplitProjectPathList.}
+    {Folder of the open project (the .lpi folder); '' without project.}
     function ActiveProjectFolder: string;
-    { Die im Projekt eingetragenen Suchpfade (-Fu, -Fi, Quelltextpfade),
-      Makro und relativ zum Projektordner aufgeloest. aPaths bekommt nur
-      vorhandene Ordner; aSkipped jeden Eintrag, der nicht existiert, als
-      'roh -> aufgeloest'. Rueckgabe = Anzahl der Ordner in aPaths.
-      Ordner abhaengiger Pakete kommen hier nicht vor: gelesen werden nur
-      die Eintraege des Projekts selbst. }
+    {The search paths entered in the project (-Fu, -Fi, source text paths),
+      Macro and relative to the project folder. aPaths only gets
+      existing folders; aSkipped any entry that does not exist as
+      'raw -> dissolved'. Return = number of folders in aPaths.
+      Folders of dependent packages do not appear here: they are only read
+      the project itself.}
     function ProjectSearchPaths(aPaths: TStrings; aSkipped: TStrings): Integer;
-    { Der Name der Bau-Weise, die die IDE gerade einstellt ('' wenn kein
-      Projekt offen ist oder die IDE keinen Namen nennt). Die IDE haelt die
-      eingestellte Weise privat; ihre Makro-Maschine kennt sie als
-      $(BuildMode) (registriert in ide/buildmanager.pas:463 und :560). }
+    {The name of the construction mode that the IDE is currently discontinuing ('' if no
+      Project is open or the IDE does not name. The IDE holds the
+      privately employed manner; Her macro machine knows her as
+      $(BuildMode) (registered in ide/buildmanager.pas:463 and :560).}
     function ActiveBuildModeName: string;
-    { Der Ordner, den die IDE als ihre HAUPTABLAGE benutzt: er kommt von ihrem
-      --pcp-Schalter, nicht aus der Umgebung. Die Terminal-CLI kann ihn nie
-      kennen; die IDE kann ihn dem Kern vorlegen. leer, wenn die IDE nicht
-      bereit ist. } 
+    {The folder that the IDE uses as its MAIN SLAGE: it comes from its
+      --pcp switch, not from the environment. The terminal CLI can never
+      know; the IDE can submit it to the core. Empty if the IDE is not
+      is ready.}
     function PrimaryConfigDir: string;
-    { Das Arbeitsverzeichnis des IDE-Prozesses. Die letzte Vermutung fuer einen
-      relativen Tragenamen: nachgemessen am 2026-11-14 laeuft die IDE als
-      /home/muckl/.lazarus/bin/lazarus mit cwd /home/muckl, waehrend ein dort
-      nie gespeichertes Projekt seine Quellen relativ zu dem Ordner traegt, in
-      dem es haette gespeichert werden sollen (/home/muckl/tmp). }
+    {The working directory of the IDE process. The Last Assumption for One
+      relative worms: measured on 2026-11-14 the IDE as
+      /home/muckl/.lazarus/bin/lazarus with cwd /home/muckl, while a
+      a never-saved project carries its sources relative to the directory in
+      which should have been stored (/home/muckl/tmp).}
     function WorkingDir: string;
-    { Die offenen Dateien, die sich die IDE gemerkt hat (ihre Sitzungsliste) —
-      immer absolute Pfade, auch wenn das Projekt nie gespeichert war und die
-      Editoren selbst nur relative Namen tragen. Darleihen kann man sich daraus
-      nur den Ordner; geprueft wird wie bei jedem Kandidaten mit FileExists. }
+    {The open files remembered by the IDE (its session list) —
+      always absolute paths, even if the project was never stored and the
+      Editors themselves have only relative names. You can get away from it.
+      Only the folder; It is checked as with any candidate with FileExists.}
     function RecentOpenFileNames(aList: TStrings): Integer;
-    { True, wenn der letzte OpenFile-Aufruf die Datei als Einheit ins aktive
-      Projekt eingetragen hat - die Antwort des Werkzeugs nennt das. }
+    {True, if the last OpenFile call turns the file as a unit into active
+      Project has entered - the answer of the tool calls this.}
     property OpenedFileWasAddedToProject: Boolean read GetOpenAddedToProject;
-    { Editor }
+    {Editor}
     function EditorCount: Integer;
     function EditorFileName(AIndex: Integer): string;
     function EditorCaretLine(AIndex: Integer): Integer;
 
-  { Den Cursor in einer offenen Datei auf eine Zeile setzen und die Datei zum
-    angesprochenen Editor machen: die IDE laeuft bis dorthin, wo ihr eigener
-    Cursor steht, und ein Werkzeuganruf bringt den Fokus nicht von selbst mit. }
-  function EditorPlaceCaret(const AFileName: string; ALine: Integer): string; { -1 }
+  {Set the cursor in an open file on a line and the file to
+    the IDE runs to where its own
+    Cursor stands, and a tool call does not bring the focus by itself.}
+  function EditorPlaceCaret(const AFileName: string; ALine: Integer): string; {-1}
     function EditorText(AIndex: Integer): string;
     function EditorSetText(AIndex: Integer; const AText: string): string;
     function EditorEditText(AIndex: Integer; const AOld, ANew: string;
-      AReplaceAll: Boolean): string; { '' ok }
+      AReplaceAll: Boolean): string; {'' ok}
     function EditorModified(AIndex: Integer): Boolean;
     function EditorSave(AIndex: Integer): string;
-    { Speichert genau diese eine Datei. DoSaveAll wirft immer alle Editoren
-      auf die Platte und ueberrascht damit halbfertige Arbeit des Nutzers. }
+    {Saves exactly this one file. DoSaveAll always throws out all editors
+      on the plate and thus surprises half-finished work of the user.}
     function EditorCloseAt(AIndex: Integer): string;
-    { Schliesst den Editor an dieser Stelle ohne Rueckfrage und ohne zu
-      speichern. Nur fuer den Fall, dass sein Text gerade erst auf der Platte
-      liegt - sonst waere Arbeit weg. }
+    {Close the editor at this point without question and without
+      store. Only in case his text is just on the plate
+      Otherwise, work would be gone.}
     function EditorSaveOne(const AFileName: string): string;
-    { True wenn das aktive Projekt keine Datei auf der Platte hat (nie
-      gespeichert). Dann oeffnet jedes Speichern in der IDE eine Rueckfrage. }
+    {True if the active project does not have a file on the disk (never)
+      stored. Then each save in the IDE opens a back question.}
     function ProjectIsVirtual: Boolean;
-    { Grund, warum ein Werkzeug etwas nicht darf, wenn das offene Projekt keine
-      Plattendatei hat: jede IDE-eigene Speicherstrasse oeffnet dann einen
-      Speichern-unter-Dialog. '' heisst: es geht. }
+    {Reason why a tool may not do something if the open project does not
+      disk file has: each IDE's own memory street then opens a
+      Memory-sub-dialogue. ''That means it can be done.}
     function VirtualProjectWorkNote: string;
-    { Ein Haltepunkt in einer Datei, die das offene Projekt nicht baut, feuert
-      nie - der Debugger der IDE findet den Herkunftscode sonst nicht. Das sieht
-      aus wie ein Defekt des Werkzeugs, ist aber die fragwuerdigste Art, wie ein
-      agentischer Lauf stillscheitern kann. '' heisst: die Datei gehoert zum
-      Projekt; sonst der Hinweis, was die IDE stattdessen kennt. }
+    {A breakpoint in a file that does not build the open project fires
+      never - the debugger of the IDE will not find the origin code otherwise. This sees
+      like a defect of the tool, but is the most questionable kind, like a
+      An agentic run can fail. '' means: the file belongs to the
+      Project; otherwise the hint of what the IDE knows instead.}
     function BreakpointFileNote(const AFileName: string): string;
-    { Dasselbe, aber mit den Editoren, die gerade eigene Arbeit halten. }
+    {Same, but with the editors who are currently doing their own work.}
     function UnsavableWorkNote: string;
-    function EditorIndexOfFile(const AFileName: string): Integer; { -1 }
-    { Index des offenen Editors, der dieselbe Datei haelt wie ein Name, so wie
-      die IDE oder der Nutzer sie nennt: erst der ganze Name, dann - wenn der
-      gesuchte Name keinen Ordner nennt - der Tragename allein. Ein nie
-      gespeichertes Projekt traegt 'unit1.pas' relativ, der Editor derselben
-      Datei heisst genauso; ein absolut getragener Name findet die relativ
-      getragene Editor-Datei damit trotzdem. -1 ohne Treffer. Nur zum Lesen
-      (Suche, Meldung) - zum Schreiben gehoert der exakte EditorIndexOfFile. }
+    function EditorIndexOfFile(const AFileName: string): Integer; {-1}
+    {index of the open editor that holds the same file as a name, such as
+      the IDE or the user calls it: first the whole name, then - if the
+      The name is not called a folder - the womb alone. Never
+      stored project carries 'unit1.pas' relative, the editor of the same
+      file means the same; An absolutely worn name finds the relatively
+      The editor file is worn anyway. -1 without hits. Only for reading
+      (Search, message) - for writing belongs the exact EditorIndexOfFile.}
     function EditorIndexOfSourceName(const AFileName: string): Integer;
-    { Wie viele offene Editoren denselben Tragamen haben, und welche: eine
-      Mehrzahl heisst, dass ein nackter Name keine Entscheidung ist. }
+    {How many open editors have the same tragedy, and which ones:
+      Most means that a naked name is not a decision.}
     function EditorBaseNameCandidates(const AFileName: string;
       aOut: TStrings): Integer;
-    { Der Editor, der dieselbe Datei traegt, auch wenn die IDE sie unter einem
-      nackten Namen fuehrt (nie gespeichertes Projekt). Aufloesung ueber
-      ExistingSourceFiles, zwei Tragenamen in verschiedenen Ordnern treffen
-      sich hier nicht. } 
-    function EditorIndexOfSameFile(const AFileName: string): Integer; { -1 }
-    { Schreibt AText in die Datei, wenn dafuer ein Editor offen ist: der
-      Text kommt in den Editor-Puffer, der CodeTools-Puffer wird aktualisiert
-      und genau diese Datei wird ueber die IDE gespeichert. Rueckgabe True =
-      erledigt. False = kein offener Editor (oder die IDE konnte nicht
-      speichern) -> der Aufrufer schreibt selbst auf die Platte. Ohne diesen
-      Weg sieht die IDE einen fremden Schreibvorgang auf einer offenen Datei
-      und fragt modal, ob neu geladen werden soll. }
+    {The editor that carries the same file, even if the IDE carries it under a
+      bare name (never-saved project). Resolution uses ExistingSourceFiles; two
+      matching carrier names in different directories do not match here.}
+    function EditorIndexOfSameFile(const AFileName: string): Integer; {-1}
+    {Writes AText into the file if an editor is open:
+      Text comes to the editor buffer, the CodeTools buffer is updated
+      This file is saved via the IDE. Return True =
+      done. False = no open editor (or IDE could not)
+      save) -> the caller himself writes to the disk. Without this
+      Way the IDE sees a foreign write operation on an open file
+      and asks modal if to reload.}
     function WriteFileThroughEditor(const AFileName: string;
       const AText: string): Boolean;
-    { Zahl der offenen Editoren, deren CodeTools-Puffer die Datei auf der
-      Platte als fremd geaendert ansieht — genau das sieht die IDE beim
-      Nachschauen, und daraus entsteht die Rueckfrage. }
+    {Number of open editors whose CodeTools buffers have the file on the
+      Plate looks as foreignly modified – this is exactly what the IDE sees in the
+      Look, and that gives rise to the question.}
     function OpenEditorsChangedOnDiskCount: Integer;
-    { Der Code-Puffer, den die IDE fuer eine Datei kennt (auch ohne offenen
-      Editor), oder nil. }
+    {The code buffer that the IDE knows for a file (even without open)
+      editor), or nil.}
     function CodeBufferForFile(const AFileName: string): TCodeBuffer;
     function CodeBufferExistsForFile(const AFileName: string): Boolean;
-    { True, wenn die IDE ihre Pufferfassung fuer die Datei als veraltet auf der
-      Platte sieht - genau das fuehrt bei ihr zur Rueckfrage. }
+    {True, if the IDE makes its buffer version for the file obsolete on the
+      Plate sees - that's exactly what leads her to the back question.}
     function CodeBufferOnDiskIsStale(const AFileName: string): Boolean;
-    { Hat der Puffer eigene ungespeicherte Aenderungen? Die bleiben stehen. }
+    {Does the buffer have its own unstored changes? They stand still.}
     function CodeBufferIsModified(const AFileName: string): Boolean;
-    { Holt die Plattenfassung in den Puffer der IDE. Ein Puffer mit eigenen
-      ungespeicherten Aenderungen bleibt unberuehrt. }
+    {Get the plate holder into the buffer of the IDE. A buffer with its own
+      Unstored changes remain unaffected.}
     function RefreshCodeBufferFromDisk(const AFileName: string): Boolean;
     function ForceRefreshCodeBufferFromDisk(const AFileName: string): Boolean;
-    { Der Text, den die IDE in ihrem Puffer fuer die Datei haelt (leer, wenn
-      sie keinen Puffer kennt). }
+    {The text that the IDE holds in its buffer for the file (empty if
+      She does not know a buffer.}
     function CodeBufferText(const AFileName: string): string;
-    { Zahl der Projektquellen, deren Puffer die IDE als auf der Platte
-      veraendert ansieht - genau die Liste, aus der ihre Rueckfrage
-      "Dateien auf dem Datentraeger wurden geaendert" gemacht wird. }
+    {Number of project sources whose buffer the IDE as on the plate
+      Looks changed - exactly the list from which your back question
+      "Files on the data carrier have been modified" is made.}
     function ProjectSourcesChangedOnDiskCount: Integer;
-    { Wie ProjectSourcesChangedOnDiskCount, aber vorher mit der Entwertung des
-      Datei-Zustands-Caches, die DoCheckFilesOnDisk vor ihrer Rueckfrage macht. }
+    {Like ProjectSourcesChangedOnDiskCount, but before with the devaluation of the
+      File state caches that DoCheckFilesOnDisk makes before your back question.}
     function ProjectSourcesChangedOnDiskCountFresh: Integer;
     function OpenFile(const AFileName: string; ALine: Integer): string;
     function SaveAll: string;
     function TargetExecutable: string;
-    { Semantische Deklarationssuche ueber CodeTools (CodeToolBoss).
-      ALine/ACol = Cursorposition des Identifiers; AIdentifier nur fuer
-      die Fehlermeldung. Liefert 'pfad:zeile' oder '' + Fehler in AErr. }
+    {Semantic declaration search via CodeTools (CodeToolBoss).
+      ALine/ACol = Cursor position of the identifier; AIdentifier only for
+      the error message. Delivers 'path:line' or '' + error in AErr.}
     function FindDefinition(const AFileName: string; ALine, ACol: Integer;
       const AIdentifier: string; out AErr, AFile: string; out ALineOut,
       AColOut: Integer): Boolean;
     function AddFileToProject(const AFileName: string;
       AAddToUses: Boolean): string;
     function RemoveFileFromProject(const AFileName: string): string;
-    { Einen Suchpfad zu den Compiler-Optionen des offenen Projekts tun und die
-      Projektdatei speichern. AWritten ist die Form, die tatsaechlich in der
-      Datei steht: ein relativer Pfad zum Ordner der Projektdatei, wenn beide
-      dieselbe Wurzel haben ('vendor/src', '../komponenten'), sonst der
-      absolute Pfad. '' wenn nichts eingetragen wurde (fehlerhaft oder schon
-      vorhanden). } 
+    {Do a search path to the compiler options of the open project and
+      Save project file. AWritten is the form that is actually in the
+      File stands: a relative path to the project file folder if both
+      have the same root ('vendor/src', '../components'), otherwise the
+      absolute path. '' if nothing has been entered (defective or already
+      present).}
     function AddSearchPath(const APath: string; out AWritten: string): string;
-    { ADiscardUnsaved: ein Projekt ohne Plattendatei - meistens das leere
-      Standardprojekt, das die IDE ohne Projekt anlegt - still aufgeben, statt
-      abzusagen. Die IDE fragt dabei nicht, siehe CloseProject in
-      ide/sourcefilemanager.pas. }
+    {ADiscardUnsaved: a project without disk file - usually the empty
+      Standard project that creates the IDE without a project - silently give up, instead
+      Cancellation. The IDE does not ask, see CloseProject in
+      ide/sourcefilemanager.pas.}
     function OpenProject(const AFileName: string;
       ADiscardUnsaved: Boolean): string;
     function CloseProject(ADiscardUnsaved: Boolean): string;
-    { Build }
+    {Build}
     function IsBuildRunning: Boolean;
-    { Titel des modalen Dialogfelds, das die IDE gerade offen hat ('' = keins).
-      Ein modales Feld halt den Haupt-Thread: ein Bau in diesem Zustand sieht
-      von aussen aus wie ein Hang, und ein Agent kann die Rueckfrage nicht
-      beantworten. Befund 2026-11-14: "Dateien auf dem Datenträger wurden
-      geaendert:" blockierte DoBuildProject 82 Sekunden, nachdem eigene
-      Platten-Schreibvorgaenge die IDE-Puffer veraltet hatten. Nur im
-      Haupt-Thread aufrufen (Screen). } 
+    {Title of the modal dialog box that the IDE currently has open ('' = none).
+      A modal field holds the main thread: a build in this state looks
+      from the outside like a slope, and an agent cannot answer the question
+      answer. Finding 2026-11-14: "Files on the data carrier were
+      "modified:" blocked DoBuildProject 82 seconds after own
+      Plate writing programs that had obsolete IDE buffers. Only in
+      call the main thread (screen).}
     function ModalDialogCaption: string;
     function BuildProject(ABuildAll: Boolean; out AErrors: TJSONArray;
       out AErrorCount, AWarnCount: Integer): string;
     function ClearBuildMessages: string;
-    { Liest nur die bestehenden Messages-Views (kein Build).
-      aAll=True -> auch Info/Hint-Zeilen; sonst ab Warning aufwaerts. }
+    {Only read the existing Messages views (no build).
+      aAll=True -> also Info/Hint lines; otherwise from Warning onwards.}
     function ReadBuildMessages(out AMessages: TJSONArray;
       out AErrorCount, AWarnCount: Integer; aAll: Boolean = False): string;
-    { Debugger }
+    {Debugger}
     function DbgStateName: string;
     procedure RememberNote(const aNote: string);
     function DeferredNote: string;
-    { Fuehrt einen IDE-Befehl aus der Befehlsliste aus (ecRun, ecPause, ...).
-      Fuer Aktionen, die eine Warteschleife drehen, nicht direkt im
-      Hauptthread aufrufen - dann wartet die Aktion auf einen Schritt, der erst
-      nach ihrer Rueckkehr dran waere; PostOnMainThread (lm.maintread) reicht
-      sie ein. }
+    {Run an IDE command from the command list (ecRun, ecPause, ...).
+      For actions that turn a waiting loop, not directly in
+      Call the main thread - then the action waits for a step that is only
+      after their return; PostOnMainThread (lm.maintread)
+      they are one.}
     function RunIdeCommand(aCmdID: Word; const aWhat: string): string;
-    { Reicht einen IDE-Befehl in einen eigenen Thread und kehrt sofort zurueck.
-      Fuer Aktionen, die eine Warteschleife drehen (Run mit Debugger): synchron
-      im Hauptthread uebergeben wartet die Aktion auf einen Schritt, der erst
-      nach ihrer Rueckkehr an der Reihe ist. }
+    {Sends an IDE command to its own thread and returns immediately.
+      For actions that turn a waiting loop (run with debugger): synchronous
+      in the main thread, the action waits for a step that is only
+      It is their turn to return.}
     function StartCommandDeferred(aCmdID: Word; const aWhat: string): string;
-    { Bequemer Einstieg fuer die Werkzeuge: das Programm unter dem Debugger
-      starten, ohne auf das Ende zu warten. }
+    {Convenient entry for the tools: the program under the debugger
+      Start without waiting for the end.}
     function DebugStartDeferred: string;
 
     function DbgRun: string;
@@ -250,51 +250,51 @@ type
 
 function IdeApi: TLMIdeApi;
 
-{ Die Dateien, in denen ein Blick ueber die einzelne Datei hinaus sucht: die
-  Dateien des aktiven Projekts und die offenen Editoren. Eine Datei pro
-  Eintrag — CodeTools meldet sonst
-  "FindReferencesInFiles unable to load <datei mit Zeilensprung>". }
+{The files in which a look beyond the individual file searches: the
+  Files of the active project and the open editors. One file per
+  entry — CodeTools reports otherwise
+  "FindReferencesInFiles unable to load"}
 procedure CollectSearchFiles(aList: TStrings);
 
-{ Wie CollectSearchFiles, aber mit der ehrlichen Meldung, was die IDE nicht auf
-  der Platte findet. Noetig seit dem Befund vom 2026-11-14: ein nie
-  gespeichertes Projekt (ProjectInfoFile = '', darum ActiveProjectFolder = '')
-  traegt seine Quellen relativ — 'unit1.pas' — und die alten Loesungen haben
-  solche Namen ungeroestet in die Liste gesetzt; die Suche fand nichts und
-  schwieg dazu (find_usages meldete text_match_count 0, waehrend project1.lpr:25
-  den Bezeichner traegt).
-  aList        die Dateien, die man wirklich lesen kann (geloest, existierend);
-  aBufferOnly  die Namen, fuer die die IDE nur einen Editor-Puffer haelt — eine
-               Quelle, die nie auf der Platte war; sie ist im Text suchbar, aber
-               nicht ueber die Platte;
-  aUnresolved  die Namen, fuer die es weder die eine noch das andere gibt — die
-               Suche hat sie nicht gesehen, und das muss in die Antwort;
-  aFromHistory (darf nil sein) die unter aList gefundenen Dateien, die erst durch
-               die Ordner der von der IDE gemerkten offenen Dateien auffindbar
-               wurden — ein Hinweis, dass das Projekt selbst keinen Ordner kennt;
-  aAmbiguous (darf nil sein) bekommt pro mehrdeutigem Namen ein Objekt mit
-               name, used und also_exists[]: derselbe Tragename existiert an
-               mehreren Orten, benutzt wird der erste, und der Aufrufer muss das
-               sagen koennen — sonst sucht oder benennt er still in der falschen
-               Datei.
-  Aufloesung eines relativen Namens: Projektordner, dann der Ordner einer
-  offenen Datei mit demselben Tragenamen (die IDE weiss, wo sie liegt), dann die
-  Ordner, in denen andere Quellen des Projekts schon gefunden wurden, dann die
-  Ordner der von der IDE gemerkten offenen Dateien, dann das Arbeitsverzeichnis
-  der IDE — in dieser Reihenfolge, und nur was existiert, zaehlt. } 
+{Like CollectSearchFiles, but with the honest message, what the IDE is not on
+  The plate is found. Needed since the findings of 2026-11-14: a never
+  saved project (ProjectInfoFile = '', therefore ActiveProjectFolder = '')
+  carries its sources relatively - 'unit1.pas' - and the old solutions have
+  such names are listed unroasted; The search found nothing and
+  silent about it (find usages reported text match count 0, while project1.lpr:25
+  the identifier is stored).
+  aList the files you can actually read (geloest, existing);
+  aBufferOnly the names for which the IDE only has an editor buffer – a
+               Source who was never on the plate; It is searchable in the text, but
+               Not over the plate;
+  aUnresolved the names for which there is neither one nor the other - the
+               Search has not seen them, and that must be in the answer;
+  aFromHistory (may be nil) the files found under aList, which only
+               the folders of the open files noted by the IDE can be found
+               became — an indication that the project itself does not know a folder;
+  aAmbiguous (may be nil) gets an object with
+               name, used and also exists[]: the same worm exists on
+               several places, the first one is used, and the caller must
+               can say - otherwise he searches or names silently in the wrong
+               file.
+  Resolving a relative name: Project folder, then the folder of a
+  open file with the same worm (the IDE knows where it lies), then the
+  folders in which other sources of the project have already been found, then the
+  Folder of the open files noted by the IDE, then the working directory
+  the IDE — in that order, and only what exists counts.}
 procedure CollectSearchFilesEx(aList, aBufferOnly, aUnresolved,
   aFromHistory: TStrings; aAmbiguous: TJSONArray);
 
-{ Der Text, den die IDE fuer eine Quelle sieht, und woher er kommt: der eigene
-  Editor-Puffer, wenn einer offen ist und ungespeicherte Aenderungen traegt oder
-  wenn die Plattendatei fehlt; sonst der CodeTools-Puffer, wenn er geaendert
-  ist; sonst die Plattendatei. aOrigin = 'editor buffer' | 'codetools buffer' |
-  'disk'. False, wenn keine der drei Quellen lesbar ist. } 
+{The text that the IDE sees for a source, and where it comes from: its own
+  editor buffer if one is open and carries unstored changes, or
+  if the disk file is missing; Otherwise, the CodeTools buffer when modified
+  is; otherwise the disk file. aOrigin = 'editor buffer' | 'codetools buffer' |
+  'disk'. False if none of the three sources is readable.}
 function SourceTextForScan(const aFile: string; out aText, aOrigin: string): Boolean;
 
-{ Sucht Deklarationszeilen von aIdent in den Projektdateien und offenen
-  Editoren — rein textlich (lm.textscan), ohne CodeTools. Fuellt aOut mit
-  'datei:zeile: text', hoechstens aMax Stueck, und zaehlt die Treffer. }
+{Finds declaration lines of aIdent in the project files and open
+  Editors — text-only (lm.textscan), without CodeTools. Fuellt aOut with
+  'file:line:text', at most aMax Stueck, and counts the hits.}
 function CollectDeclarationLines(const aIdent: string; aMax: Integer;
   aOut: TStringList): Integer;
 
@@ -313,7 +313,7 @@ begin
   Result := _Api;
 end;
 
-{ TLMIdeApi }
+{TLMIdeApi}
 
 function TLMIdeApi.Available: Boolean;
 begin
@@ -391,7 +391,7 @@ begin
   Result := SourceEditorManagerIntf.SourceEditors[AIndex].Filename;
 end;
 
-{ Zeile des Cursors im Editorfeld (1-basiert); -1 bei ungueltigem Index. }
+{row of the cursor in the editor field (1-based); -1 for an ineffective index.}
 function TLMIdeApi.EditorCaretLine(AIndex: Integer): Integer;
 begin
   Result := -1;
@@ -424,9 +424,9 @@ begin
         + IntToStr(se.LineCount) + ' lines, so line ' + IntToStr(ALine)
         + ' is not among them');
     se.CursorTextXY := Point(1, ALine);
-    { Nachgemessen: die IDE laeuft bis zur Cursorzeile desEditors, der gerade
-      angesprochen ist - ohne diesen Schritt gilt die alte Cursorzeile und das
-      Programm haelt woanders. }
+    {Re-measured: the IDE runs up to the cursor line of the editor, which is currently
+      without this step, the old cursor line applies and
+      the program stops elsewhere.}
     SourceEditorManagerIntf.ActiveEditor := se;
   end;
 end;
@@ -439,7 +439,7 @@ begin
   Result := SourceEditorManagerIntf.SourceEditors[AIndex].SourceText;
 end;
 
-{ Zeile/Spalte (1-basiert, Byte) -> Zeichenoffset im Text. }
+{Line/column (1-based, byte) -> character offset in the text.}
 function OffsetOfXY(const aText: string; aLine, aCol: Integer): Integer;
 var
   i, line, col: Integer;
@@ -462,7 +462,7 @@ begin
   Result := i - 1;
 end;
 
-{ Offset -> Zeile/Spalte zurueckrechnen und Caret setzen. }
+{Offset -> Calculate row/column and set Caret.}
 procedure SetXYAtOffset(ed: TSourceEditorInterface; const aText: string;
   aOffset: Integer);
 var
@@ -492,7 +492,7 @@ begin
      (AIndex >= SourceEditorManagerIntf.SourceEditorCount) then
     Exit('editor index out of range');
   ed := SourceEditorManagerIntf.SourceEditors[AIndex];
-  { Caret-Position halten: SourceText-Zuweisung setzt sie sonst auf 1:1. }
+  {Keep Caret position: SourceText assignment sets it to 1:1.}
   pt := ed.CursorTextXY;
   keepOff := OffsetOfXY(ed.SourceText, pt.Y, pt.X);
   ed.BeginUpdate;
@@ -521,7 +521,7 @@ begin
   if AOld = '' then Exit('old_text must not be empty');
   ed := SourceEditorManagerIntf.SourceEditors[AIndex];
   txt := ed.SourceText;
-  { Vorkommen zaehlen (nicht ueberlappend) }
+  {Number of occurrences (not overlapping)}
   cnt := 0; first := -1; p := 1;
   while True do
   begin
@@ -535,7 +535,7 @@ begin
   if (cnt > 1) and not AReplaceAll then
     Exit('old_text matches ' + IntToStr(cnt) + ' times; make it unique or set replace_all=true');
   res := StringReplace(txt, AOld, ANew, [rfReplaceAll]);
-  { Caret an die Edit-Stelle halten (SourceText-Zuweisung setzt ihn sonst auf 1:1). }
+  {Keep Caret in the edit position (otherwise, SourceText assignment sets it to 1:1).}
   ed.BeginUpdate;
   try
     ed.SourceText := res;
@@ -545,7 +545,7 @@ begin
   ed.Modified := True;
   if first > Length(res) then first := Length(res);
   SetXYAtOffset(ed, res, first - 1);
-  { Konvention wie alle Adapter-Methoden: leer = Erfolg, nicht-leer = Fehler. }
+  {Convention like all adapter methods: empty = success, non-empty = error.}
   Result := '';
 end;
 
@@ -557,12 +557,12 @@ begin
   Result := SourceEditorManagerIntf.SourceEditors[AIndex].Modified;
 end;
 
-{ Ein Speichern, das die IDE zu einer Rueckfrage zwingt bevor es anfaengt:
-  in einem Projekt ohne Projektdatei oeffnet jede Speichern-Strasse den
-  Speichern-unter-Dialog fuer das Projekt (gemessen am Fenster "Projekt
-  project1 speichern (*.lpi)"), und eine Quelle, die die IDE nur unter einem
-  Namen ohne Ordner kennt, bekommt ihren eigenen Dialog. Ein Agent kann keine
-  Dialoge beantworten, also wird vorher abgelehnt und der Ausweg genannt. }
+{A save that forces the IDE to a back question before it starts:
+  in a project without a project file, each storage street opens the
+  Save-under-dialogue for the project (measured on the window "project")
+  project1 save (*.lpi)"), and a source that the IDE only under
+  Knowing names without folders gets their own dialogue. An agent cannot
+  Answer dialogues, so it is rejected beforehand and called the way out.}
 
 function VirtualSaveRefusal(const ed: TSourceEditorInterface): string;
 begin
@@ -588,10 +588,10 @@ begin
   if not ed.Modified then Exit;
   why := VirtualSaveRefusal(ed);
   if why <> '' then Exit(why);
-  { DoSaveEditorFile ist der Weg, der nur diese eine Datei auf die Platte
-    schreibt. DoSaveAll ([] jeher) wuerfe zusaetzlich jede andere halbfertige
-    Arbeit des Nutzers auf die Platte - genau die ueberraschung, die die
-    Werkzeuge nicht setzen sollen. }
+  {DoSaveEditorFile is the way that just put this one file on the disk
+    writes. DoSaveAll ([ ] always) would be added to every other half-finished
+    Work of the user on the plate - exactly the surprise that the
+    You should not put tools.}
   if ed.GetProjectFile <> nil then
     ed.UpdateProjectFile;
   if LazarusIDE.DoSaveEditorFile(ed, []) <> mrOK then
@@ -609,12 +609,12 @@ begin
   if (AIndex < 0) or (AIndex >= EditorCount) then
     Exit('no editor at this place: ' + IntToStr(AIndex));
   ed := SourceEditorManagerIntf.SourceEditors[AIndex];
-  { Der Name muss VOR dem Schliessen gelesen werden: die IDE gibt den Editor
-    dabei frei, und der Zugriff danach hat hier schon mit einem Zugriffsfehler
-    geblutet. }
+  {The name must be read BEFORE closing: the IDE gives the editor
+    free, and the access afterwards has already surfaced as an access error
+    here.}
   nm := ed.FileName;
-  { cfQuiet: keine Rueckfrage und kein Speichern. Der Aufrufer buergt, dass
-    der Text des Editors gerade erst auf die Platte geschrieben wurde. }
+  {cfQuiet: no back question and no saving. The caller shall ensure that:
+    The text of the editor has just been written on the record.}
   if LazarusIDE.DoCloseEditorFile(ed, [cfQuiet]) <> mrOK then
     Exit('the IDE would not close the editor of ' + nm);
   Result := 'closed the editor of ' + nm;
@@ -718,9 +718,9 @@ begin
   if Result >= 0 then Exit;
   Result := -1;
   if SourceEditorManagerIntf = nil then Exit;
-  { Nur ein Name ohne Ordner darf ueber den Tragename getroffen werden, und nur
-    wenn ihn genau ein offener Editor traegt: zwei gleich getragene Dateien in
-    verschiedenen Ordnern sind keine Entscheidung, sondern ein Raten. }
+  {Only a name without folder may be hit over the worm, and only
+    if it is exactly an open editor: two equally worn files in
+    Different folders are not a decision, but a guess.}
   if (ExtractFilePath(Trim(AFileName)) = '') and (AFileName <> '') then
   begin
     hits := 0;
@@ -759,9 +759,9 @@ begin
       en := ed.FileName;
       if (en = '') or SameText(en, AFileName) then Continue;
       if not SameUnitBaseName(en, AFileName) then Continue;
-      { Derselbe Tragename heisst noch lange nicht dieselbe Datei: der
-        Editor-Name muss sich auf genau die Datei aufloesen, die gemeint ist.
-        Mehr als ein Kandidat ist hier kein Treffer, sondern ein Rat. }
+      {The same worm is far from the same file: the
+        Editor name must resolve to exactly the file that is meant.
+        More than a candidate is not a hit here, but a council.}
       cand.Clear;
       hits := ExistingSourceFiles(en, ActiveProjectFolder, known, nil,
         WorkingDir, cand);
@@ -782,23 +782,23 @@ var
 begin
   Result := False;
   if SourceEditorManagerIntf = nil then Exit;
-  { Ein nie gespeichertes Projekt fuehrt seine Quellen unter nackten Namen -
-    der Editor zu /home/muckl/tmp/unit1.pas heisst dann 'unit1.pas'. Ohne
-    dieses Nachschlagen fiele das Werkzeug auf die Platte zurueck und
-    ueberschriebe die Plattendatei, waehrend der Editor des Nutzers eine andere
-    Textfassung hielte. }
+  {A never-saved project carries its sources under bare names -
+    The editor for /home/muckl/tmp/unit1.pas is called 'unit1.pas'. Without
+    the tool would fall back onto the plate and
+    overwrote the disk file, while the editor of the user another
+    text version held.}
   idx := EditorIndexOfSameFile(AFileName);
   if idx < 0 then Exit;
   if EditorSetText(idx, AText) <> '' then Exit;
   ed := SourceEditorManagerIntf.SourceEditors[idx];
   if ed = nil then Exit;
-  { Editor -> CodeTools-Puffer, damit derselbe Puffer den neuen Text sieht, den
-    die IDE beim Pruefen "auf der Platte geaendert?" ansieht. }
+  {Editor -> CodeTools buffer so that the same buffer sees the new text
+    looks at the IDE when checking "changed on the plate?"}
   ed.UpdateCodeBuffer;
-  { Es wird NICHTS gespeichert. Die Aenderung steht im Editor, ist dort als
-    geaendert gemerkt und laesst sich dort rueckgaengig machen, wie wenn der
-    Nutzer selbst geschrieben haette. Speichern ist ein eigener Schritt
-    (save_file, save_all). }
+  {Nothing is stored. The change is in the editor, is there as
+    Then he changes it, and then he changes it, as if it were.
+    The user himself wrote. Saving is your own step
+    (save_file, save_all).}
   Result := True;
 end;
 
@@ -871,9 +871,9 @@ end;
 
 function RevertBuffer(buf: TCodeBuffer; const AFileName: string): Boolean;
 begin
-  { Die IDE haelt Dateialter in einem eigenen Cache. Ohne seine Entwertung -
-    genau die tut DoCheckFilesOnDisk vor seiner Rueckfrage - bliebe dem Puffer
-    ein altes Datum, und die Datei staende trotzdem als geaendert da. }
+  {The IDE holds file age in its own cache. Without its devaluation -
+    This is exactly what DoCheckFilesOnDisk does before its back question - remain the buffer
+    an old date, and the file still stood as modified.}
   InvalidateFileStateCache(CleanAndExpandFilename(AFileName));
   InvalidateFileStateCache(ExpandFileName(AFileName));
   Result := buf.Revert;
@@ -887,11 +887,11 @@ begin
   buf := CodeBufferForFile(AFileName);
   if buf = nil then Exit;
   if buf.IsVirtual then Exit;
-  { eigene ungespeicherte Aenderungen des Nutzers bleiben stehen }
+  {own unstored changes of the user remain}
   if buf.Modified then Exit;
-  { Die IDE haelt Dateialter in einem eigenen Cache. Ohne seine Entwertung -
-    genau die macht DoCheckFilesOnDisk vor ihrer Rueckfrage - bliebe dem Puffer
-    ein altes Datum, und die Datei staende trotzdem als geaendert da. }
+  {The IDE holds file age in its own cache. Without its devaluation -
+    This is exactly what DoCheckFilesOnDisk does before its back question - remains the buffer
+    an old date, and the file still stood as modified.}
   Result := RevertBuffer(buf, AFileName);
 end;
 
@@ -899,14 +899,14 @@ function TLMIdeApi.ForceRefreshCodeBufferFromDisk(const AFileName: string): Bool
 var
   buf: TCodeBuffer;
 begin
-  { Fuer Dateienderungen, die wir selbst im Auftrag des Agenten geschrieben
-    haben und bei denen der Puffer vorher sauber war. CodeTools' ApplyChanges
-    setzt IDE-Puffer auf "geaendert", obwohl er nichts auf den Datenträger
-    schreibt — ohne dieses Nachziehen steht ein schmutziger IDE-Puffer gegen
-    unseren neuen Dateiinhalt, und die IDE fragt vor dem naechsten Bauen modal
-    nach (Befund 2026-11-14: "Dateien auf dem Datenträger wurden geändert:",
-    40 s Bauzeit, danach ein Baufehler, weil die IDE-Auswahl den alten Inhalt
-    behielt). }
+  {For file extensions that we wrote ourselves on behalf of the agent
+    and in which the buffer was previously clean. CodeTools' ApplyChanges
+    sets IDE buffer to "modified", although it does not put anything on the disk
+    writes — without this follow-up, a dirty IDE buffer is against
+    our new file content, and the IDE asks before the next build modal
+    after (finding 2026-11-14: "files on the data carrier have been changed:"),
+    40 s construction time, after which a construction error because the IDE selection the old content
+    kept).}
   Result := False;
   buf := CodeBufferForFile(AFileName);
   if buf = nil then Exit;
@@ -973,24 +973,24 @@ begin
   FOpenAddedToProject := False;
   if not Available then Exit('IDE not available');
   if EditorIndexOfFile(AFileName) >= 0 then Exit('');
-  { ofRegularFile ist hier der entscheidende Schalter: ohne ihn schaut die IDE,
-    was fuer eine Pascal-Datei das ist, und fragt bei einem Programm modal nach
-    ("Programm ermittelt", mit passender .lpi daneben "Projekteinstellungsdatei
-    gefunden"). Diese Rueckfrage haelt den Haupt-Thread fest: das Werkzeug kommt
-    nie zurueck und der Panel-Lauf bleibt stehen (docs/TODO.md Punkt 26).
-    ofQuiet unterdrueckt diese Befragung nicht; es wirkt auf das Laden des
-    Quelltext-Puffers und darauf, dass eine fehlende Datei gemeldet wird statt
-    nachgefragt zu werden. }
-  { Erst ohne ofAddToProject: ein Anruf, der eine Datei nur lesen will, darf das
-    Projekt nicht um einen Einheitseintrag veraendern.-live gezeigt: geoeffnete
-    Dateien landeten als Projekteinheiten. }
+  {ofRegularFile is the decisive switch here: without it, the IDE looks,
+    What is a Pascal file and asks for a program modal
+    ("Program determined", with matching .lpi next to it "Project settings file"
+    found'. This question holds the main thread: the tool comes
+    never back and the panel run stops (docs/TODO.md point 26).
+    ofQuiet does not suppress this interview; It affects the loading of
+    source text buffers and that a missing file is reported instead
+    to be asked.}
+  {Only without ofAddToProject: a call that only wants to read a file may
+    Project not change by a unit entry. -live shown: opened
+    files ended up as project units.}
   flags := [ofQuiet, ofRegularFile, ofAddToRecent, ofOnlyIfExists];
   plain := ModalResultName(TryOpen(flags));
   if EditorIndexOfFile(AFileName) < 0 then
   begin
-    { Ein zweiter Versuch mit Projekt-Eintrag: den braucht ein nie gespeichertes
-      Projekt, und er ist auch der Weg, wenn die Datei zum Projekt gehoeren soll.
-      Was dieser Weg am Projekt geaendert hat, sagt die Antwort. }
+    {A second attempt with project entry: a never saved
+      Project, and it is also the way if the file belongs to the project.
+      What this path has changed on the project, says the answer.}
     flags := flags + [ofAddToProject];
     withProject := ModalResultName(TryOpen(flags));
     if EditorIndexOfFile(AFileName) >= 0 then FOpenAddedToProject := True
@@ -1028,8 +1028,8 @@ begin
     end;
     if not CodeToolBoss.FindDeclaration(Code, ACol, ALine, NewCode,
         NX, NY, NTop, NBTop, NBBottom) then begin
-      { Toleranz: CodeTools zaehlt Spalten 0-basiert, Nutzer/LLM meist
-        1-basiert; zusaetzlich innerhalb des Tokens daneben liegen. }
+      {Tolerance: CodeTools counts columns 0-based, users/LLMs mostly
+        1-based; additionally a position inside the token may be beside it.}
       found := False;
       for d := -1 to 2 do
         if CodeToolBoss.FindDeclaration(Code, ACol + d, ALine, NewCode,
@@ -1038,11 +1038,11 @@ begin
         AErr := 'no declaration found for identifier at ' + AFileName +
           ':' + IntToStr(ALine) + ':' + IntToStr(ACol) +
           ' (' + AIdentifier + '); put the position ON the identifier usage';
-        { Der Grund steht bei CodeTools: FindDeclaration schluckt die Meldung
-          ueber eine nicht aufgelesene Einheit (ECodeToolUnitNotFound) und sagt
-          nur 'nicht gefunden'. Ohne den Zusatz ist nicht erkennbar, ob die
-          Stelle falsch gewaehlt war oder die IDE die RTL-Einheiten nicht kennt
-          — gemessen am 2026-11-14 mit Thrice in ucall.pas. }
+        {The reason for CodeTools: FindDeclaration swallows the message
+          about an unread unit (ECodeToolUnitNotFound) and says
+          Only 'not found'. Without the addition, it is not clear whether the
+          was wrongly selected or the IDE does not know the RTL units
+          — measured on 2026-11-14 with Thrice in ucall.pas.}
         if CodeToolBoss.ErrorMessage <> '' then
           AErr := AErr + ' - CodeTools says: ' + CodeToolBoss.ErrorMessage;
         Exit;
@@ -1062,15 +1062,15 @@ function TLMIdeApi.SaveAll: string;
 begin
   Result := '';
   if not Available then Exit('IDE not available');
-  { Vorpruefung: ein nie gespeichertes Projekt ist virtuell, und Speichern in
-    der IDE oeffnet dafuer eine Rueckfrage (save-as), die ein Werkzeug nicht
-    beantworten kann. Lieber ablehnen und den Weg zeigen. }
+  {Pre-examination: a never saved project is virtual, and saving in
+    the IDE opens a back question (save-as) that a tool does not
+    can answer. Better refuse and show the way.}
   if ProjectIsVirtual then
     Exit('refused: the active project has no project file on the disk, so the IDE would ask where to save it and no agent can answer that dialog. Save the project in the IDE (File > Save As) first, then save_all works.');
 end;
 
-{ Build: Lazarus-Build ist synchron; danach liegen die Meldungen im
-  Messages-Window (Views). Wir sammeln alles ab mluWarning aufwaerts. }
+{Build: Lazarus build is synchronous; After that, the messages are in
+  Messages window (Views). We collect everything from mluWarning upwards.}
 
 procedure TLMIdeApi.CollectMessages(AMessages: TJSONArray;
   out AErrorCount, AWarnCount: Integer; AMinUrgency: TMessageLineUrgency);
@@ -1158,14 +1158,14 @@ var
   main: TCustomForm;
 begin
   Result := '';
-  { Nur der Haupt-Thread darf Screen lesen; alle Aufrufer dieser Funktion
-    sitzen im Haupt-Thread (Handoff). }
+  {Only the main thread is allowed to read screen; All callers of this function
+    sit in the main thread (handoff).}
   if Application.ModalLevel <= 0 then Exit;
   f := Screen.ActiveForm;
   if (f <> nil) and (f <> Application.MainForm) and f.Visible then
     Exit(f.Caption);
-  { Kein aktives Feld (manche Dialoge setzen es nicht): das oberste eigene
-    Feld nehmen, das sichtbar ist und nicht das Hauptfenster. }
+  {No active field (some dialogues do not set it): the top own
+    Take a field that is visible and not the main window.}
   main := Application.MainForm;
   for i := Screen.CustomFormCount - 1 downto 0 do
   begin
@@ -1174,8 +1174,8 @@ begin
     if f.Visible and (f.ParentWindow = 0) then
       Exit(f.Caption);
   end;
-  { Ein modales Feld ohne greifbaren Titel: immerhin die Zahl melden, damit
-    der Grund nicht als Haengen ankommt. }
+  {A modal field without tangible title: after all, report the number, so
+    The reason does not arrive as Haengen.}
   Result := '(modal dialog, ' + IntToStr(Application.ModalLevel) + ' level(s))';
 end;
 
@@ -1197,7 +1197,7 @@ begin
       ExtractFilePath(proj.ProjectInfoFile)) + t);
 end;
 
-{ Projekt-Pfade koennen relativ zum .lpi ODER absolut gespeichert sein. }
+{Project paths can be stored relative to the .lpi OR absolutely.}
 function ResolveInProjectDir(const projDir, f: string): string;
 begin
   if (Length(f) >= 1) and (f[1] = PathDelim) then
@@ -1287,19 +1287,19 @@ begin
   Result := ProjectSourcesChangedOnDiskCount;
 end;
 
-{ Punkt 20f und 58: was das Projekt selbst an Suchpfaden eintraegt, als
-  wirkliche Ordner. Die Makro-Maschine der IDE (IDEMacros aus BuildIntf) kennt
-  $(ProjPath), $(ProjOutDir) und $(LazarusDir) und macht den Eintrag gegen
-  den Projektordner absolut; ohne sie (Terminal-CLI, Headless-Test) loest der
-  Kern dieselbe Projektdatei selbst auf (ExpandProjectPathMacros in
-  src/core/lm.projectpaths.pas) — beide Wege hoeren sich im Selbsttest gegenseitig
-  ab (Phase 66, Marker mp_same_view). Ein Eintrag, der keinen Ordner hier
-  findet, wird uebersprungen und in aSkipped genannt ('rohwert -> geloest').
-  Die Tragenamen sind nicht gleich: die Projektdatei schreibt ihr Include-
-  Verzeichnis ins Tag `IncludeFiles`, im Speicher der IDE heisst dieselbe
-  Liste `IncludePath` (Messung an den echten Projekten: 902 von 1633
-  Feld-Zeilen sind `IncludeFiles`, `IncludePath` keine einzige; Phase 66
-  stellt das Makro absichtlich nur in dieses Tag). }
+{Points 20f and 58: what the project itself in terms of search paths, as
+  Real folders. The macro machine of the IDE (IDEMacros from BuildIntf) knows
+  $(ProjPath), $(ProjOutDir) and $(LazarusDir) and makes the entry against
+  the project folder absolutely; without them (terminal CLI, headless test)
+  Core the same project file itself (ExpandProjectPathMacros in
+  src/core/lm.projectpaths.pas) — both paths listen to each other in self-test
+  phase 66, marker mp same view. An entry that does not have a folder here
+  is jumped over and called in aSkipped ('raw value -> solved').
+  The worms are not the same: the project file writes their include-
+  Directory in the tag `IncludeFiles`, in the memory of the IDE is called the same
+  List `IncludePath` (measurement on real projects: 902 from 1633)
+  Field lines are `IncludeFiles`, `IncludePath` not a single one; Phase 66
+  deliberately put the macro only in this day.}
 function TLMIdeApi.ActiveBuildModeName: string;
 var
   s: string;
@@ -1307,8 +1307,8 @@ begin
   Result := '';
   if (LazarusIDE = nil) or (LazarusIDE.ActiveProject = nil) then Exit;
   if IDEMacros = nil then Exit;
-  { Pruefen, dass das Makro wirklich geloest wurde: die Maschine liefert
-    True, auch wenn gar kein Makro im Text stand. }
+  {Check that the macro has really been solved: the machine delivers
+    True, even if there was no macro in the text.}
   s := '$(BuildMode)';
   if not IDEMacros.SubstituteMacros(s) then Exit;
   s := Trim(s);
@@ -1317,9 +1317,9 @@ end;
 
 function TLMIdeApi.WorkingDir: string;
 begin
-  { Der Kern des Prozesses, in dem dieser Code laeuft: die IDE selbst. Eine
-    eigene CLI koennte einen anderen Ordner haben, darum steht der Weg hier und
-    nicht bei den Aufrufern. }
+  {The core of the process in which this code runs: the IDE itself. One
+    your own CLI could have another folder, so the path is here and
+    Not with the callers.}
   Result := GetCurrentDir;
 end;
 
@@ -1329,9 +1329,9 @@ begin
   Result := 0;
   if IDEEnvironmentOptions = nil then Exit;
   try
-    { Dieselbe Liste, die die IDE beim Start als 'OpenFiles' liest und beim
-      Schliessen schreibt; sie fuehrt jede Datei, die je geoeffnet war, mit
-      vollem Pfad. } 
+    {The same list that the IDE reads as 'OpenFiles' at launch and at
+      closing writes; It carries every file that has ever been opened with
+      Full path.}
     IDEEnvironmentOptions.GetRecentFiles(irhOpenFiles, aList);
     Result := aList.Count;
   except
@@ -1343,8 +1343,8 @@ function TLMIdeApi.PrimaryConfigDir: string;
 begin
   Result := '';
   if LazarusIDE = nil then Exit;
-  { Die IDE hat ihren Ablagenordner schon aus --pcp gewaehlt; dieser Aufruf ist
-    genau der, den sie selbst fuer ihre Sitzungsdateien benutzt. } 
+  {The IDE has already selected its storage folder from --pcp; This call is
+    exactly the one she uses herself for her session files.}
   try
     Result := Trim(ExcludeTrailingPathDelimiter(LazarusIDE.GetPrimaryConfigPath));
   except
@@ -1367,9 +1367,9 @@ begin
   co := LazarusIDE.ActiveProject.LazCompilerOptions;
   raws := TStringList.Create;
   try
-    { Nur die Eintraege des Projekts selbst: Unit-Suchpfade (-Fu),
-      Include-Pfade (-Fi) und Quelltextpfade. Die Ordner der abhaengigen
-      Pakete bleiben aussen vor. }
+    {Only the entries of the project itself: unit search paths (-Fu),
+      Include paths (-Fi) and source text paths. The folders of the
+      Packages remain outside.}
     SplitProjectPathList(co.OtherUnitFiles, raws);
     SplitProjectPathList(co.IncludePath, raws);
     SplitProjectPathList(co.SrcPath, raws);
@@ -1413,8 +1413,8 @@ begin
   proj := LazarusIDE.ActiveProject;
   if proj = nil then Exit('no project open');
   if not FileExists(AFileName) then Exit('file does not exist: ' + AFileName);
-  { Projekt-Pfade koennen relativ zum .lpi sein -> beide relativ zum
-    Projektverzeichnis normalisieren, bevor verglichen wird. }
+  {Project paths can be relative to the .lpi -> both relative to the
+    Normalize project directory before comparing.}
   projDir := IncludeTrailingPathDelimiter(ExtractFilePath(proj.ProjectInfoFile));
   for i := 0 to proj.FileCount - 1 do
     if CompareText(ResolveInProjectDir(projDir, proj.Files[i].Filename),
@@ -1422,26 +1422,26 @@ begin
     begin
       if not AAddToUses then
         Exit('already in project: ' + AFileName);
-      { bereits drin, aber Uses-Klausel nachziehen: entfernen und mit
-        AddToProjectUsesClause=true wieder anlegen.
+      {already in it, but use clause: remove and with
+        AddToProjectUsesClause=true re-create.
 
-        Reihenfolge und nil-Weiche sind Befund IA-04 der statischen Analyse vom
-        2026-11-06. `CreateProjectFile` ist in der installierten IDE-Schnitt-
-        stelle abstrakt (components/buildintf/projectintf.pas:575) und liefert
-        laut Klassen-Doku nil, wenn kein Projektdatei-Beschreiber zur Endung
-        passt (.inc, .json, .md, .sh - die Werkzeugbeschreibung nennt nur
-        "e.g. a new .pas unit"). Vorher stand `RemoveUnit` und danach der
-        Zugriff auf das Ergebnis: eine Access Violation im IDE-Hauptthread, also
-        im Prozess des Nutzers, und die Einheit war da schon aus dem Projekt
-        raus. Darum: erst das neue Objekt anlegen und pruefen, dann das alte
-        entfernen. Die nil-Rueckgabe ist auf diesem Rechner nicht an der Quelle
-        nachlesbar (lazproject.pas ist nicht installiert, geprueft mit dpkg -L
-        lazarus-project); die Weiche kostet nichts und traegt die Meldung.
+        Sequence and nil softs are findings IA-04 of the static analysis of
+        2026-11-06. `CreateProjectFile` is installed in the IDE section
+        make abstract (components/buildintf/projectintf.pas:575) and deliver
+        according to class documentary nil, if no project file description to end
+        fits (.inc, .json, .md, .sh - the tool description only names
+        "e.g. a new .pas unit". Before that, it said ‘RemoveUnit’ and after that,
+        Access to the result: an access violation in the IDE main thread, i.e.
+        in the process of the user, and the unit was already out of the project
+        out. Therefore: first create and test the new object, then the old
+        Remove. The nil return is not at the source on this computer
+        readable (lazproject.pas is not installed, checked with dpkg -L)
+        lazarus project; It costs nothing and carries the message.
 
-        Zweiter Teil desselben Befunds: schlaegt das Speichern fehl, ist der
-        Projektzustand im Speicher bereits geaendert. Die Meldung darf dann nicht
-        "fehlgeschlagen" sagen, sondern muss benennen, was gilt: geaendert im
-        Projekt, Save fehlgeschlagen. } 
+        Second part of the same finding: if the memory fails, the
+        Project status already changed in memory. The notification shall not:
+        say "failed", but must name what applies: changed in the project,
+        save failed.}
       pf := proj.CreateProjectFile(AFileName);
       if pf = nil then
         Exit('no project file type for this file: ' + AFileName +
@@ -1449,8 +1449,8 @@ begin
       pf.IsPartOfProject := True;
       proj.RemoveUnit(i, False);
       proj.AddFile(pf, True);
-      { Uses-Klausel aendert die .lpr im EDITOR; die muss auf Platte sein,
-        bevor der naechste Build sie kompiliert. }
+      {Uses clause changes the .lpr in the EDITOR; it must be on disk,
+        before the next build compiles them.}
       LazarusIDE.DoSaveAll([]);
       if LazarusIDE.DoSaveProject([sfProjectSaving, sfQuietUnitCheck]) <> mrOK then
         Exit('uses clause updated in the open project, but saving the project file '
@@ -1492,16 +1492,16 @@ begin
   Result := 'not in project: ' + AFileName;
 end;
 
-{ Welche Form ein Suchpfad-Eintrag auf diesem Rechner hat. Zwei Mechanismen,
-  beide gesondert: die Makro-Maschine der IDE (MacroIntf; sie kennt
-  $(ProjOutDir), $(ProjectDir) und $(LazarusDir) genau so, wie der Bau der IDE
-  sie sieht) und der Kern-Helfer ResolveProjectPathEntry (er kennt den
-  Rueckstrich als Trenner, so wie ein Windows-Projekt schreibt, und die
-  Laufwerkbuchstaben). Keine von beiden kann beides: an der Fixtur
-  '..\..\onkel72_65' (Phase 65) gibt die Maschine einen Pfad mit Rueckstrichen
-  drin zurueck, und an '$(ProjOutDir)' (Phase 66) gibt der Kern das Makro
-  ungeloest zurueck, wenn er den Text der Projektdatei nicht kennt. In aForms
-  stehen die geloesten Ordner, beide ohne abschliessenden Trenner. } 
+{What form a search path entry has on this computer. Two mechanisms,
+  both separately: the macro machine of the IDE (MacroIntf; she knows
+  $(ProjOutDir), $(ProjectDir) and $(LazarusDir) just like the construction of the IDE
+  she sees) and the core helper ResolveProjectPathEntry (he knows the
+  Rueckstrich as a disconnector, as a Windows project writes, and the
+  Drive letters. Neither of them can do both: at the fixture
+  '..\..\onkel72 65' (Phase 65) gives the machine a path with back strokes
+  And at $(ProjOutDir) (Phase 66), the core gives the macro
+  unloose if he does not know the text of the project file. In aForms
+  There are the folders, both without a closing separator.}
 procedure IdePathForms(const aEntry, aBaseDir: string; aForms: TStrings);
 var
   q, why: string;
@@ -1541,33 +1541,33 @@ begin
   proj := LazarusIDE.ActiveProject;
   if proj = nil then Exit('no project open');
   sp := TStringList.Create;
-  { Der Duplikat-Pruef loest auf wie der Kern liest. Zweierlei ging vorher
-    schief: die Projektdatei trennt mit ';' (PathSep ':' laesst einen
-    Mehrfach-Eintrag als ein Stueck stehen, ein vorhandener Pfad waer nicht
-    erkannt), und ein Eintrag in der Schreibweise der Projektdatei —
-    '../../onkel72' mit Backslash — ist auf Linux kein Ordnername, den
-    ExpandFileName versteht: der Vorhang fiel vom Arbeitsverzeichnis drueber
-    (gemessen: '/home/muckl/lazarus_agent/build/..\..\onkel72'), also fand der
-    Vergleich den laengst vorhandenen Ordner nie und setze ihn ein zweites Mal
-    darunter. Geloesst wird jetzt mit demselben Kern-Helfer wie beim Lesen und
-    Freigeben (ResolveProjectPathEntry in src/core/lm.projectpaths.pas): Backslash als
-    Trenner, relativ zum Ordner der Projektdatei, Laufwerkbuchstabe bleibt ein
-    Laufwerk. Pruef-Grundlage sind alle drei Suchpfad-Tragen der Projektdatei
-    (Unit-Eintraege, Include-Pfade, Quelltextpfade — die Include-Trage heisst
-    im Speicher `IncludePath`, in der Projektdatei steht sie als Tag
-    `IncludeFiles`): die Phase 66 zeigte, dass ein Eintrag, der nur in der
-    Include-Trage steht, dem Pruef fehlte und der Ordner ein zweites Mal
-    darunter kam. Die vorhandenen Eintraege bleiben
-    unangetastet — geschrieben wird
-    nur der neue, und die Schreibweise der Datei wird nicht umgebaut. }
+  {The duplicate point resolves how the core reads. Two things went before
+    oblique: the project file is separated with ';' (PathSep ':' leaves a
+    Multiple entry as a piece stand, an existing path was not
+    detected), and an entry in the spelling of the project file,
+    '../../onkel72' with backslash — is not a folder name on Linux that
+    ExpandFileName understands: the curtain fell from the working directory drueber
+    (measured: '/home/muckl/lazarus agent/build/..\..\onkel72'), so the
+    Never compare the longest existing folder and set it a second time
+    of which: is now solved with the same core helper as when reading and
+    Release (ResolveProjectPathEntry in src/core/lm.projectpaths.pas): Backslash as
+    separator, relative to the folder of the project file, drive letter remains a
+    running state. The check covers all three search path carriers of the project file
+    (Unit inputs, Include paths, source text paths — the Include carrier is called
+    in the memory `IncludePath`, in the project file it is as a tag
+    `IncludeFiles`: Phase 66 showed that an entry, which is only in the
+    Include part, the check was missing and the folder appeared a second time
+    under it came. The existing entries remain
+    Untouched — written
+    only the new one, and the spelling of the file is not rebuilt.}
   base := ExtractFilePath(ActiveProjectFile);
   if base = '' then base := ExtractFilePath(ExpandFileName(proj.ProjectInfoFile));
   pf := TStringList.Create;
   ep := TStringList.Create;
   try
   IdePathForms(APath, base, pf);
-  { Der geloeste Pfad, um den es geht: die Form der Maschine, falls sie einen
-    Ordner daraus macht, sonst die des Kerns. } 
+  {The most solvable path involved: the shape of the machine if it has a
+    Make it the folder, otherwise the core.}
   p := APath;
   if pf.Count > 0 then p := pf[0];
   if (pf.Count > 1) and not DirectoryExists(pf[0]) then p := pf[1];
@@ -1576,38 +1576,37 @@ begin
   SplitProjectPathList(proj.LazCompilerOptions.SrcPath, sp);
   for i := 0 to sp.Count - 1 do
   begin
-    { Jeder vorhandene Eintrag mit beiden geloesten Formen gegen beide Formen
-      des neuen: ohne das zaehlt ein Eintrag wie "$(ProjOutDir)" als etwas
-      anderes als der Ordner, den die IDE dafuer benutzt, und ein Eintrag
-      '..\..\onkel72' (Windows-Schreibweise) als etwas anderes als der Ordner,
-      den der Kern darunter versteht — add_search_path setzte denselben Ordner
-      ein zweites Mal unter die Liste. }
+    {Any existing entry with both detached forms against both forms
+      of the new: without this, an entry such as "$(ProjOutDir)" counts as something
+      other than the folder used by the IDE and an entry
+      '..\..\onkel72' (Windows spelling) as something other than the folder,
+      which the core understands as — add search path set the same folder
+      A second time under the list.}
     IdePathForms(sp[i], base, ep);
     for j := 0 to ep.Count - 1 do
       for k := 0 to pf.Count - 1 do
         if CompareText(ep[j], pf[k]) = 0 then
         begin
-          { Beide Seiten ohne abschliessenden Trenner verglichen, sonst sind
-            '/pfad/bau' und '/pfad/bau/' zwei verschiedene Ordner. Die Meldung
-            nennt den aufgeloesten Ordner, damit klar ist, welcher vorhandene
-            Eintrag gemeint ist — die Projektdatei kennt ihn in ihrer eigenen
-            Schreibweise. }
+          {Both sides are compared without a final separator, otherwise
+            '/path/bau' and '/path/bau/' would look like two different folders.
+            The note names the folder so it is clear which one is meant — the
+            project file knows it in its own spelling.}
           Exit('already in search paths: ' + ep[j]);
         end;
   end;
-  { Der neue Eintrag kommt in die Schreibweise zum Projektordner. Ein Projekt
-    wird zwischen zwei Rechnern benutzt (gemessener echter Fall in
+  {The new entry comes into the spelling of the project folder. A project
+    is used between two computers (measured real case in
     /home/muckl/PDC/PDC_src: OtherUnitFiles
     "Z:\source\PDC\PDC_src\;Z:\source\PDC\lazarus_komponenten\..." in
-    tests/dtus_calc_test/Project1.lpi; andere Projekte desselben Baums
-    schreiben dieselbe Stufe als '..\..\..\lazarus_komponenten\...'): ein
-    absoluter Pfad von
-    diesem Rechner ist auf dem anderen nichts wert, ein relativer gilt auf
-    beiden. Die Gegenrichtung (relativ -> geloest) liegt im Kern
-    (ResolveProjectPathEntry in src/core/lm.projectpaths.pas) und ist dort in
-    tests/test_roots.lpr getestet, und der Doppelvergleich oben loest beide
-    Seiten auf — ein relativer Eintrag wird also wiedergefunden. Gibt es keine
-    gemeinsame Wurzel (zwei Laufwerke), bleibt nur der absolute Pfad. }
+    tests/dtus_calc_test/Project1.lpi; other projects in the same tree
+    write the same level as '..\..\..\lazarus components\...':
+    absolute path of
+    This calculator is worth nothing on the other, a relative applies to
+    both. The opposite direction (relatively -> solved) lies in the core
+    (ResolveProjectPathEntry in src/core/lm.projectpaths.pas)
+    tests/test roots.lpr tested, and the double comparison above loest both
+    Pages on — so a relative entry is found again. There are no
+    common root (two drives), remains only the absolute path.}
   if RelativeSearchPathEntry(p, base, rel) then w := rel else w := p;
   AWritten := w;
   proj.AddSrcPath(w);
@@ -1631,11 +1630,11 @@ begin
   if note <> '' then
   begin
     if not ADiscardUnsaved then Exit(note);
-    { Das Projekt, das hier im Weg steht, hat keine Datei auf der Platte, also
-      gibt es nichts zu speichern und die IDE fragt nicht nach: ihr
-      CloseEditorFile laeuft beim Projektschliessen ohne cfSaveFirst
-      (ide/sourcefilemanager.pas:4422) und verwirft die Puffer, Project1 wird
-      frei gegeben. Was verloren geht, ist nur das leere Standardprojekt. }
+    {The project that stands in the way here does not have a file on the disk, so
+      There is nothing to store and the IDE does not ask:
+      CloseEditorFile opens when project closes without cfSaveFirst
+      (ide/sourcefilemanager.pas:4422) and discards the buffer, Project1 is
+      released. What gets lost is just the empty standard project.}
     if LazarusIDE.DoCloseProject <> mrOK then
       Exit('the unsaved project stayed open, so nothing was changed: ' + note);
   end;
@@ -1690,10 +1689,10 @@ begin
     Exit('a build is already running; wait and use build_messages to read its output');
   end;
   if ABuildAll then reason := crBuild else reason := crCompile;
-  { DoBuildProject arbeitet den Bau im IDE-Hauptthread zu Ende und meldet
-    sein Ergebnis erst dann - der Aufruf blockiert also bis zum Bauende. }
+  {DoBuildProject completes construction in the IDE main thread and reports
+    its result only then - the call thus blocks until the construction ends.}
   mr := LazarusIDE.DoBuildProject(reason, []);
-  { Build-Ergebnis: nur Warnungen+Errors zurueckgeben (Knappheit). }
+  {Build result: return only warnings+errors (scarcity).}
   CollectMessages(AErrors, AErrorCount, AWarnCount, mluWarning);
   if mr <> mrOK then
   begin
@@ -1716,13 +1715,13 @@ begin
   IDEMessagesWindow.Clear;
 end;
 
-{ Debugger }
+{Debugger}
 
-{ Debugger-Zugriff nur ueber die oeffentliche Package-API:
-  DebugManager selbst ist IDE-intern und wird von der lazarus-Binary nicht
-  exportiert. Packages steuern den Debugger ueber die IDE-Kommandos
-  (ecPause, ecStepOver, ...), deren Enabled-Zustand zugleich die
-  Debugger-Phase naeherungsbestimmt. }
+{Debugger access only via the public package API:
+  DebugManager itself is IDE-internal and is not used by the lazarus-Binary
+  exported. Packages control the debugger via the IDE commands
+  (ecPause, ecStepOver, ...), whose enabled state is also the
+  debugger phase approximately.}
 
 function RunCmd(aCmdID: word; const aWhat: string): string;
 var
@@ -1749,9 +1748,9 @@ begin
   Result := c.Enabled;
 end;
 
-{ Ob die IDE einen Knopf in ihrem jetzigen Zustand annimmt, und wenn nicht, was
-  dem Agenten zu tun bleibt. Ohne diese Frage antwortet ein verschoepter Start
-  'started' und die Absage taucht erst spaeter in debugger_state auf. }
+{Whether the IDE accepts a button in its current state, and if not, what
+  The agent remains to do. Without this question, a booept start answers
+  'started' and the rejection only appears later in debugger state.}
 function CommandRefusal(aCmdID: word; const aWhat: string): string;
 var
   c: TIDECommand;
@@ -1778,8 +1777,8 @@ function TLMIdeApi.DbgStateName: string;
 begin
   if (LazarusIDE = nil) then Exit('none');
   if LazarusIDE.ToolStatus = itBuilder then Exit('building');
-  { Reihenfolge wichtig: ohne Debugger-Sitzung sind ecStepOver/ecPause
-    teils trotzdem enabled (Start-Kommandos) -> erst ToolStatus pruefen. }
+  {Order important: without debugger session ecStepOver/ecPause
+    partly enabled (start commands) -> check ToolStatus first.}
   if LazarusIDE.ToolStatus <> itDebugger then Exit('none');
   if CmdEnabled(ecPause) then Exit('running');
   if CmdEnabled(ecStepOver) then Exit('paused');
@@ -1813,15 +1812,15 @@ begin
   end;
 end;
 
-{ Ein eigener Thread, der die IDE-Aktion im Hauptthread anfordert und auf ihr
-  Ergebnis wartet - nur damit der Anfragende nicht auf ihr Ergebnis wartet.
-  Warum nicht die Warteschlange des Hauptthread (lm.maintread) direkt: von dort
-  aus, wo die Werkzeuge arbeiten (naemlich im Hauptthread), wird eine
-  eingereihte Arbeit sofort ausgefuehrt, die Warteschlange kennt keinen
-  Aufschub. Und ein synchroner Aufruf hier waer der alte Fallstrick: die Aktion
-  wartet auf das Hochkommen des Programms, dieser Schritt ist aber erst nach
-  ihrer Rueckkehr an der Reihe - die IDE steht dann mit ihrem
-  Fortschrittsfenster da, ohne dass je ein Programm startet. }
+{A separate thread requesting the IDE action in the main thread and on it
+  Result waits - only so that the requester does not wait for their result.
+  Why not the queue of the main thread (lm.maintread) directly: from there
+  from where the tools work (namely in the main thread), becomes a
+  work immediately performed, the queue does not know
+  Postponement. And a synchronous call here would be the old pitfall: the action
+  waiting for the program to come up, but this step is only after
+  It is their turn to return - the IDE is then with their
+  Progress window there, without a program ever starting.}
 type
   TDeferredCmdThread = class(TThread)
   private
@@ -1835,7 +1834,7 @@ type
 
 constructor TDeferredCmdThread.Create(aCmdID: Word; const aWhat: string);
 begin
-  inherited Create(True);          { laeuft erst nach Start }
+  inherited Create(True);          {Late only after start}
   FreeOnTerminate := True;
   FCmdID := aCmdID;
   FWhat := aWhat;
@@ -1855,8 +1854,8 @@ end;
 
 procedure TDeferredCmdThread.Execute;
 begin
-  { aTimeoutMs = 0 nimmt die globale Frist; ein Abbruch der Sitzung fuehrt zu
-    keiner halben Antwort, sondern zu einem Bescheid, den debugger_state zeigt }
+  {aTimeoutMs = 0 takes the global deadline; an interruption of the session produces no half answer, but a notice that
+    debugger_state shows}
   if not RunOnMainThreadTimeout(@RunInMain, 0) then
     IdeApi.RememberNote('the posted action "' + FWhat + '" never reached the '
       + 'IDE main thread (the IDE is closing, this package was unloaded or the '
@@ -1879,8 +1878,8 @@ end;
 
 function TLMIdeApi.DebugStartDeferred: string;
 begin
-  { Erst die Frage, ob die IDE den Start annimmt: sonst steht hier 'started' und
-    die Absage des IDE-Zustands liest man erst spaeter in debugger_state. }
+  {First the question of whether the IDE accepts the start: otherwise it says 'started' and
+    The rejection of the IDE state can only be read later in debugger state.}
   Result := CommandRefusal(ecRunWithDebugging, 'run with debugging');
   if Result <> '' then Exit;
   Result := StartCommandDeferred(ecRunWithDebugging, 'run with debugging');
@@ -1888,7 +1887,7 @@ end;
 
 function TLMIdeApi.DbgRun: string;
 begin
-  { ecRunWithDebugging = Start + Run bis Stop/Exit. }
+  {ecRunWithDebugging = Start + Run to Stop/Exit.}
   Result := RunCmd(ecRunWithDebugging, 'run');
 end;
 
@@ -1917,7 +1916,7 @@ begin
   Result := RunCmd(ecStopProgram, 'stop');
 end;
 
-{ Breakpoint: oeffentlich nur als Toggle am Caret im Editor. }
+{Breakpoint: publicly only as a toggle on the caret in the editor.}
 function TLMIdeApi.DbgSetBreakpoint(const AFileName: string; ALine: Integer): string;
 var
   idx: Integer;
@@ -1942,14 +1941,14 @@ begin
       ' (toggle semantics: an existing breakpoint on that line is removed)';
 end;
 
-{ Breakpoints stehen im Project-Session-File (.lps); die IDE haelt sie live,
-  aber es gibt dafuer keine oeffentliche Package-API. Best effort: .lps
-  parsen, falls vorhanden. }
+{Breakpoints are in the Project Session File (.lps); The IDE keeps them live,
+  There is no public package API. Best effort: .lps
+  Parse, if any.}
 function TLMIdeApi.DbgSessionFileName: string;
 begin
-  { Die IDE haelt Haltepunkte intern; eine geoeffnete Package-API dafuer fehlt
-    (die Einheit debugmanager haengt an einem anderen Paketstrang). Deshalb
-    wird die gespeicherte Projekt-Session gelesen - und ihr Name mitgegeben. }
+  {The IDE holds stopping points internally; A geo-opened package API is missing
+    (the debugmanager unit hangs on another packet string). Therefore
+    the saved project session is read - and its name is given.}
   Result := '';
   if (LazarusIDE = nil) or (LazarusIDE.ActiveProject = nil) then Exit;
   Result := LazarusIDE.ActiveProject.ProjectSessionFile;
@@ -2023,12 +2022,12 @@ begin
   end;
 end;
 
-{ --- Suche ueber die Projektdateien hinweg, ohne CodeTools -------------
-  Noetig, weil CodeTools in dieser Umgebung Einheiten der RTL nicht aufloest:
-  das installierte fpc-src 3.2.2 hat rtl/objpas als ORDNER, aber keine
-  objpas.pas; die IDE meldet dann 'unit not found: ObjPas'
-  (components/codetools/finddeclarationtool.pas:8434 mit dem Text aus
-  components/codetools/codetoolsstrconsts.pas:125). }
+{--- Search over the project files, without CodeTools ---------------
+  Needy, because CodeTools does not dissolve units of the RTL in this environment:
+  the installed fpc-src 3.2.2 has rtl/objpas as a folder, but no
+  objpas.pas; The IDE then reports 'unit not found: ObjPas'
+  (components/codetools/finddeclarationtool.pas:8434)
+  components/codetools/codetoolsstrconsts.pas:125).}
 
 procedure CollectSearchFiles(aList: TStrings);
 var
@@ -2064,16 +2063,16 @@ var
     m: Integer;
   begin
     aFull := '';
-    { Das Arbeitsverzeichnis der IDE ist nur dann ein Anker, wenn der Aufrufer
-      es ausdruecklich zulaesst: die IDE laeuft als Prozess irgendwo, und ein
-      Zufallstreffer dort ist nicht die Projektquelle. }
+    {The working directory of the IDE is an anchor only if the caller
+      it expressly allows: the IDE runs as a process somewhere, and a
+      Random hits there are not the project source.}
     ExistingSourceFiles(aName, api.ActiveProjectFolder, aAnchorNames, learned,
       cwd, existing, aWithCwd);
     if existing.Count = 0 then Exit(False);
     aFull := existing[0];
-    { Mehr als ein Ort mit demselben Tragenamen: der erste ist die Regel, keine
-      Entscheidung. Was sonst noch gleich heisst, muss in die Antwort — der
-      Nutzer sonst sucht und benennt in moeglichst der falschen Datei. }
+    {More than one place with the same worm: the first is the rule, no
+      Decision. What else means the same must be in the answer—the
+      User otherwise searches and names in possibly the wrong file.}
     if (aAmbiguous <> nil) and (existing.Count > 1) and (ambNames.IndexOf(aName) < 0) then
     begin
       ambNames.Add(aName);
@@ -2088,8 +2087,8 @@ var
     Exit(True);
   end;
 
-  { Ein Durchgang ueber alle noch offenen Namen. aMark (darf nil sein) haelt
-    fest, welche davon erst mit den Ordnern dieser Ankerliste gefunden wurden. }
+  {A passage over all still open names. aMark (may be nil) haelt
+    which of them were only found with the folders of this anchor list.}
   procedure RunPass(aAnchorNames: TStrings; aMark: TStrings;
     aWithCwd: Boolean);
   var
@@ -2121,30 +2120,30 @@ begin
   existing := TStringList.Create;
   ambNames := TStringList.Create;
   try
-    { Zu suchen ist: erst die offenen Editoren — ihr Ordner ist der, den die
-      IDE sicher weiss — dann die Projektquellen. } 
+    {The first thing to look for is the open editors — their folder is the one that the
+      IDE certainly knows — then the project sources.}
     for i := 0 to api.EditorCount - 1 do
       AddUnique(wanted, api.EditorFileName(i));
     for i := 0 to api.ActiveProjectUnitCount - 1 do
       if api.ActiveProjectUnitIsPart(i) then
         AddUnique(wanted, api.ActiveProjectUnitName(i));
     cwd := api.WorkingDir;
-    { Erster Durchgang: was einen direkten Anker hat (eigener Ordner, Projekt-
-      ordner oder eine offene Datei mit demselben Tragenamen). Ein Fund leiht
-      seinen Ordner den naechsten Namen desselben Projekts. Das
-      Arbeitsverzeichnis der IDE ist hier noch nicht dabei: es ist der
-      schwachste Anker, den es gibt — die IDE laeuft als Prozess irgendwo, und
-      ein Zufallstreffer dort ist nicht die Projektquelle. Gemessen: die IDE
-      arbeitet in /home/muckl, die Projektquellen liegen in /home/muckl/tmp. } 
+    {First pass: what has a direct anchor (own folder, project-)
+      folder or an open file with the same token. Borrowing a Fund
+      its folder the next name of the same project. The
+      The working directory of the IDE is not yet included here: it is the
+      the weakest anchor there is — the IDE runs as a process somewhere, and
+      A chance hit there is not the project source. Measured: the IDE
+      works in /home/muckl, the project sources are in /home/muckl/tmp.}
     RunPass(wanted, nil, False);
-    { Zweiter Durchgang: die uebrigen mit den Ordnern, die der erste gefunden
-      hat — dieselbe Projektquelle liegt meist im selben Ordner. } 
+    {Second pass: the rest with the folders that the first found
+      has — the same project source is usually in the same folder.}
     RunPass(wanted, nil, False);
-    { Dritter Durchgang: ein nie gespeichertes Projekt kennt keinen eigenen
-      Ordner, und seine Editoren koennen selbst nur den relativen Namen tragen
-      (so wiederhergestellt aus der IDE-Sitzung). Dann leiht die IDE ihren
-      Ordner aus ihrer eigenen Liste offener Dateien, die volle Pfade fuehrt —
-      geprueft wird jeder Kandidat trotzdem mit FileExists. } 
+    {Third pass: a never-saved project has no own folders, and its editors can
+      only carry the relative name themselves (restored from the IDE session).
+      Then the IDE lends its folders from its own list of open files that
+      contains full paths —
+      Each candidate is checked with FileExists.}
     for i := 0 to wanted.Count - 1 do
       if resolved.IndexOf(wanted[i]) < 0 then Break;
     if wanted.Count > resolved.Count then
@@ -2154,14 +2153,14 @@ begin
       for i := 0 to hist.Count - 1 do
         AddUnique(anchors, hist[i]);
       RunPass(anchors, histNames, False);
-      { Letzter Anker: das Arbeitsverzeichnis der IDE. Nur fuer Namen, die sonst
-        nirgends zu finden sind. }
+      {Last anchor: the working directory of the IDE. Only for names that are otherwise
+        Nowhere to be found.}
       if wanted.Count > resolved.Count then
         RunPass(anchors, nil, True);
-      { Und schliesslich die Frage, die keine Regel beantwortet: ein Name, der
-        an mehreren Orten existiert, ist mehrdeutig. Gemeldet wird das erst jetzt,
-        mit allen Orten zusammen — ein Durchgang fuer sich allein sieht immer nur
-        einen. }
+      {And finally, the question that no rule answers: a name that
+        exists in several places, is ambiguous. This is only now being reported,
+        with all places together, A passage for itself always sees only
+        one.}
       if aAmbiguous <> nil then
       begin
         for i := 0 to resolved.Count - 1 do
@@ -2183,8 +2182,8 @@ begin
         end;
       end;
     end;
-    { Was uebrig bleibt: eine Quelle, die nur im Editor-Puffer existiert, oder
-      eine, die die Suche nicht gesehen hat. Beides muss der Aufrufer melden. } 
+    {What remains: a source that exists only in the editor buffer, or
+      One that did not see the search. Both must be reported by the caller.}
     for i := 0 to wanted.Count - 1 do
     begin
       nm := wanted[i];
@@ -2219,10 +2218,10 @@ begin
   aText := ''; aOrigin := '';
   Result := False;
   if aFile = '' then Exit;
-  { Der Editor-Puffer zehlt, wenn er ungespeicherte Aenderungen traegt oder die
-    Plattendatei fehlt — sonst steht auf der Platte mehr, als der Nutzer sieht.
-    Ein leerer Puffer ist kein Lesefehler: eine gerade angelegte, noch leere
-    Quelle hat nichts zu durchsuchen. } 
+  {The editor buffer counts if it carries unstored changes or
+    Disk file is missing – otherwise it says more on the disk than the user sees.
+    An empty buffer is not a reading error: a just created, still empty
+    Source has nothing to search.}
   idx := IdeApi.EditorIndexOfSourceName(aFile);
   if (idx >= 0) and (IdeApi.EditorModified(idx) or not FileExistsUTF8(aFile)) then
   begin
@@ -2297,8 +2296,8 @@ begin
       if k < 0 then Continue;
       LookIn(f);
     end;
-    { Eine Quelle, die nur im Editor-Puffer steht, hat meist noch keine Endung,
-      aber sie ist die einzige Stelle, an der die IDE sie sieht. } 
+    {A source that is only in the editor buffer usually has no ending,
+      But it is the only place where the IDE sees it.}
     for i := 0 to buffers.Count - 1 do
     begin
       if Result >= aMax then Break;

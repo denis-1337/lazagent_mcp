@@ -1,11 +1,12 @@
-{ lazagent_mcp – lm.projectpaths
-  Die Pfad-Mechanik einer Lazarus-Projektdatei (`.lpi`): Eintraege in Pfadlisten
-  (Strichpunkt-getrennt, so wie LazCompilerOptions.OtherUnitFiles, IncludePath
-  und SrcPath sie liefern), Makros eretzen, Ziel-Verzeichnisse und Bauweisen
-  bestimmen, relative Pfadzeilen bilden, Tragenamen der Projektdatei sammeln.
-  Gelesen wird als Text (derselbe Grund wie in lm.projectsession).
-  Seit Runde 246 (Punkt 24: zu große Dateien aufteilen), vorher in lm.roots.
-  Ebene 0, headless testbar. }
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.projectpaths
+  The path mechanics of a Lazarus project file (`.lpi`): Entries into path lists
+  (semicolon-separated, as LazCompilerOptions.OtherUnitFiles, IncludePath
+  and SrcPath provide them), create macros, target directories and construction methods
+  determine, form relative path lines, and collect parts of the project file.
+  Read as text (same reason as in lm.projectsession).
+  Since round 246 (point 24: split too large files), before in lm.roots.
+  Level 0, headless-testable.}
 unit lm.projectpaths;
 
 {$mode objfpc}{$H+}
@@ -15,185 +16,184 @@ interface
 uses
   SysUtils, Classes;
 
-{ Eine Pfadliste zerlegen, so wie die Projektdatei sie haelt: Eintraege stehen
-  mit ';' getrennt darin (Phase 54 nachgemessen - LazCompilerOptions.
-  OtherUnitFiles, IncludePath und SrcPath liefern genau diese Form).
-  Ein Doppelpunkt ist KEIN Trenner: Projekte, die auf einem Windows-Rechner
-  angelegt wurden, tragen Laufwerkspfaden wie Z:\source\PDC\PDC_src. Der
-  fruehere zweite Trenner PathSep (hier ':') hat so einen Eintrag in "Z" und
-  "\source\PDC\PDC_src" zerschnitten - nachgemessen am Projekt des Nutzers.
-  Leere Stuecke und Leerzeichen fallen weg; Rueckgabe ist die Zahl der
-  Eintraege in aList. }
+{Break down a path list as the project file holds it: Standing in
+  with ';' separated therein (Phase 54 remeasured - LazCompilerOptions).
+  OtherUnitFiles, IncludePath and SrcPath provide exactly this form.
+  A colon is NOT a disconnector: Projects that work on a Windows machine
+  have been created carrying drive paths such as Z:\source\PDC\PDC src. The
+  earlier second separator PathSep (here ':') split such an entry into "Z" and
+  "\source\PDC\PDC_src" — measured against the user's project.
+  Empty pieces and spaces are omitted; return is the number of entries in aList.}
 function SplitProjectPathList(const aRaw: string; aList: TStrings): Integer;
-{ Einen einzelnen Suchpfad-Eintrag so fertig machen, dass man hier etwas mit
-  ihm anfangen kann. Ruckstriche gelten als Trenner, relative Eintraege werden
-  gegen den Ordner der Projektdatei (aBaseDir) aufgeloest, absolute bleiben wie
-  sie sind. Die Ruckstriche sind keine Marzchen, sie stammen von einem anderen
-  Rechner: gemessen am echten Projektbaum des Nutzers (348 .lpi-Dateien, 2635
-  Eintraege) sind mit Trenner-Deutung 1470 Eintraege ein vorhandener Ordner, ohne
-  Trenner-Deutung nur 620. Ordner oder Dateien mit einem Ruckstrich im Namen gibt
-  es in diesem Baum nicht (je 0), die Deutung kann also nichts kaputtmachen. Ein
-  Laufwerkseintrag (C:/..., Z:/...) bleibt stehen, weil er hier kein Ordner ist -
-  den Grund meldet der Aufrufer. Ein Eintrag mit Makro wird erst aufgeloest
-  (ExpandProjectPathMacros unten), der Rest wird geloest wie oben; ein Makro,
-  das hier nicht bekannt ist, bleibt ungeraten: False und der Grund in aWhy.
-  aOut ist der aufgeloeste Pfad, auch wenn daraus hier kein Ordner wird; das
-  entscheidet der Aufrufer. False ausserdem bei leerem Eintrag. aProjectText
-  ist der rohe Text der Projektdatei, aus der der Eintrag stammt - ohne ihn
-  weiss niemand, wofuer $(ProjOutDir) steht. aLazarusDir ist die installierte
-  Lazarus-Version ('' heisst: hier nicht bekannt). }
+{Make a single search path entry so that you can do something with
+  can start with him. Screws are considered separators, relative inputs are
+  against the folder of the project file (aBaseDir), remain absolute as
+  they are. The jerks are not marquees, they are from another
+  Calculator: measured by the real project tree of the user (348 .lpi files, 2635)
+  Entries) with separator interpretation 1470 Entries are an existing folder, without
+  Divider interpretation only 620. Folders or files with a jolt in the name
+  It is not in this tree (each 0), so the interpretation can not ruin anything. One
+  Drive entry (C:/..., Z:/...) stops because it is not a folder here -
+  the reason is reported by the caller. An entry with macro is only resolved
+  (ExpandProjectPathMacros below), the rest is solved as above; a macro,
+  that is not known here, remains unadvised: False and the reason in aWhy.
+  aOut is the loosest path, even if it does not become a folder here; that
+  The caller decides. False also with empty entry. aProjectText
+  is the raw text of the project file from which the entry came - without it
+  No one knows what $(ProjOutDir) is for. aLazarusYour is the installed
+  Lazarus version ('' means: not known here).}
 function ResolveProjectPathEntry(const aEntry, aBaseDir: string;
   out aOut: string; out aWhy: string;
   const aProjectText: string = ''; const aLazarusDir: string = ''): Boolean;
-{ Die Makros eines Suchpfad-Eintrags in Ordnernamen auf diesem Rechner
-  verwandeln. Gemessen am echten Projektbaum des Nutzers (Runde 203/204: 3452
-  Eintraege in den vier Suchpfad-Tragen von 377 Projektdateien, 849 davon mit
-  einem Makro) ist das Makro dort immer genau $(ProjOutDir): ein Eintrag, der
-  nirgendshin fuehrt, weil die Projektdatei den Ordner nicht nennt, sondern
-  die IDE daraus ihren Ausgabepfad macht.
-  Bekannte Makros: $(ProjOutDir) = der Ausgabepfad derselben Projektdatei
-  (<UnitOutputDirectory>), $(ProjectDir) = der Ordner der Projektdatei,
-  $(LazarusDir) = die eingebaute Version (nur wenn der Aufrufer sie weiss),
-  $(TargetCPU) und $(TargetOS) = das Ziel, auf dem dieses Programm gebaut ist.
-  Ein unbekanntes Makro laesst den ganzen Eintrag fallen: ein halb aufgeloester
-  Pfad ist als Suchpfad gefaehrlich, weil er in einen fremden Ordner zeigen
-  kann. Ein $( ohne Ende und Makro-Schichten ueber acht Tiefe hinaus sind
-  ebenso Fehler. aWhy nennt das Makro beim Namen; aOut ist bei False ungueltig. }
+{The macros of a search path entry in folder names on this machine
+  transform. Measured by the real project tree of the user (round 203/204: 3452)
+  Entries into the four search path ports of 377 project files, 849 of them with
+  a macro), the macro there is always exactly $(ProjOutDir): an entry that
+  nowhere, because the project file does not name the folder, but
+  The IDE makes it its output path.
+  Known macros: $(ProjOutDir) = the output path of the same project file
+  (<UnitOutputDirectory>), $(ProjectDir) = the folder of the project file,
+  $(LazarusDir) = the built-in version (only if the caller knows),
+  $(TargetCPU) and $(TargetOS) = the target on which this program is built.
+  An unknown macro lets drop the whole entry: a half-loester
+  Path is dangerous as a search path because it points into a foreign folder
+  can. A $(without end and macro layers beyond eight depths)
+  errors as well. aWhy calls the macro by name; AOut is ungracious at False.}
 function ExpandProjectPathMacros(const aEntry, aProjectText, aProjectDir,
   aLazarusDir: string; out aOut: string; out aWhy: string): Boolean;
-{ Der Ausgabepfad, den eine Projektdatei fuer sich vorsieht: die Trage
-  <UnitOutputDirectory> (909 Tragen im gemessenen Baum), mit den Makros darin
-  geloest (lib/$(TargetCPU)-$(TargetOS) ist die uebliche Form) und zum Ordner
-  der Projektdatei aufgeloest. False und der Grund in aWhy, wenn die Trage
-  fehlt oder ihr Pfad ein Makro nennt, das hier nicht bekannt ist. }
+{The output path provided by a project file: the carrier
+  <UnitOutputDirectory> (909 carry in the measured tree), with the macros in it
+  (lib/$(TargetCPU)-$(TargetOS) is the usual form) and to the folder
+  of the project file. False and the reason in aWhy if the carry
+  is missing or your path calls a macro that is not known here.}
 function ProjectOutputDir(const aProjectText, aProjectDir: string;
   out aOut: string; out aWhy: string): Boolean;
-{ Einen geloesten Ordner zurueck in die Schreibweise relativ zum Projektordner
-  bringen. Die IDE schreibt einen neuen Suchpfad ein, und ein Projekt wird
-  zwischen zwei Rechnern benutzt (echter Fall: OtherUnitFiles
+{A detached folder back into the spelling relative to the project folder
+  bring. The IDE writes a new search path and a project is
+  Used between two computers (real case: OtherUnitFiles)
   "Z:\source\PDC\PDC_src\;Z:\source\PDC\lazarus_komponenten\..." in
-  /home/muckl/PDC/PDC_src/tests/dtus_calc_test/Project1.lpi): ein absoluter
-  Pfad von diesem Rechner ist auf dem anderen Rechner nichts wert, ein
-  relativer funktioniert auf beiden. Getrennt wird mit '/', weil Windows und
-  Linux beide Trenner gelten lassen. aOut ist ohne Abschluss-Trenner; '.' ist
-  der Ordner selbst. False bei zwei verschiedenen Wurzeln (zwei Laufwerke, oder
-  einer der beiden Pfade hat gar keine Wurzel) — dann bleibt nur der absolute
-  Pfad als Form. Ebenso False, wenn ausser der Wurzel nichts gemeinsam ist
-  (Ziel /opt/lib, Projektordner /home/muckl/proj): ein solcher Pfad ist eine
-  Kette von Aufstiegen aus dem Projekt heraus und ins Niemandsland hinein, und
-  auf dem anderen Rechner gilt er erst recht nicht. Ein gemeinsamer Ordner
-  unterhalb der Wurzel (bei Windows das Stueck nach dem Laufwerk) ist die
-  Bedingung, die ein relativer Suchpfad erfuellen muss. Verglichen wird die
-  Wurzel ohne Gross-/Kleinschreibung (C: und
-  c: sind dasselbe Laufwerk), die Ordnernamen darunter auf diesem Rechner mit
-  (Linux unterscheidet sie), auf einem Laufwerk ohne. aTarget und aBaseDir sind
-  geloeste Pfade, Rueckstriche gelten als Trenner. }
+  /home/muckl/PDC/PDC src/tests/dtus calc test/Project1.lpi: an absolute
+  path from this computer is worth nothing on the other computer, a
+  More relative works on both. Separate with '/' because Windows and
+  Linux both disconnectors apply. aOut is without terminating separator; '.' is
+  The folder itself. false for two different roots (two drives), or
+  one of the two paths has no root at all — then only the absolute
+  Path as form. Also false if there is nothing in common except the root
+  (Goal /opt/lib, project folder /home/muckl/proj): such a path is a
+  chain of ascents out of the project and into no man’s land, and
+  It certainly does not apply on the other computer. A common folder
+  Below the root (in Windows the piece after the drive) is the
+  Condition that a relative search path must fulfill. Compared to the
+  root without upper case (C): and
+  c: are the same drive), the folder names below on this machine with
+  (Linux distinguishes them), on a drive without. aTarget and aBaseYou are
+  Removed paths, back strokes are considered to be separators.}
 function RelativeSearchPathEntry(const aTarget, aBaseDir: string;
   out aOut: string): Boolean;
-{ Welche Suchpfad-Eintraege einer Projektdatei gezaehlt werden, und was dabei
-  aussen vor bleibt. Gemessen an 377 echten Projektdateien
-  (/home/muckl/PDC/PDC_src, Log build/probe_r209_session.log): alle 377
-  schreiben einen `<BuildModes>`-Block mit 856 Weisen, und in 145 Dateien
-  nennen die Blocke der Weisen UNTERSCHIEDliche Suchpfade. Ein Beispiel
-  (DLLProc/DLLProcSVC/DLLPROCSVC.lpi): seine Release-Weise legt `..\..` und
-  `..\..\..\lazarus_komponenten` ins Projekt, was die Default-Weise nicht
-  nennt. Der Kopf der Datei (ausserhalb des Bau-Weisen-Blocks) gilt nur fuer
-  eine Weise OHNE eigene `CompilerOptions`-Trage. 479 der 856 Weisen nennen
-  eine solche Trage, und in 272 Faellen sind Kopf und Block verschieden
-  (build/probe_r209_blocks.py, Log build/probe_r209_blocks.log): fuer diese
-  Weisen gilt der Block allein, der Kopf faellt weg. Nachgemessen an der IDE
-  (build/probe_r209_ide_modes.log): ein Block mit zwei eigenen Suchpfaden
-  gegen einen Kopf mit zwei andern gibt der IDE genau seine zwei Ordner, und
-  ein Block ohne jede Suchpfad-Trage gibt ihr gar keinen. Rueckgabe:
-  0 = die Datei kennt keine Bau-Weisen (es zaehlt die ganze Datei), 1 = die
-  genannte Weise ist vorhanden (es zaehlt ihr Block allein, sobald er eine
-  eigene `CompilerOptions`-Trage nennt, sonst der Kopf plus ihr Block),
-  2 = die Datei kennt Bau-Weisen, aber keine mit diesem Namen (es
-  zaehlt nur der Kopf), 3 = es ist kein Name genannt (es zaehlen Kopf und alle
-  Weisen zusammen). aOtherModes nennt die Weisen, deren Block nicht gezaehlt
-  wurde; aOtherValues (darf nil sein) bekommt deren rohe Suchpfad-Wertelisten.
-  aHeadValues (darf nil sein) bekommt die rohen Suchpfad-Wertelisten des
-  Kopfes, wenn der Block der genannten Weise sie verdraengt. Beide Listen
-  werden vorher geleert: drin steht danach, was aussen vor bleibt, und nichts
-  sonst. } 
+{Which search path entries of a project file are counted, and what
+  Out front. Measured against 377 real project files
+  (/home/muckl/PDC/PDC src, Log build/probe r209 session.log): all 377
+  write a `<BuildModes>` block with 856 ways, and in 145 files
+  The wise men's blocks call different search paths. An example
+  (DLLProc/DLLProcSVC/DLLPROCSVC.lpi): its release mode `..\..` and
+  `..\..\..\lazarus components` into the project, which the default mode does not
+  called. The header of the file (outside the construction-wise block) only applies to
+  WITHOUT wearing your own CompilerOptions. Name 479 of the 856 wise men
+  such a carrier, and in 272 cases the head and block are different
+  (build/probe r209 blocks.py, Log build/probe r209 blocks.log):
+  Only the block applies on its own; the header is discarded. Reproduced in the
+  IDE (build/probe r209 ide modes.log): a block with two separate search paths
+  versus one header with two others, the IDE reports exactly its two folders,
+  and a block without any search-path attribute reports none. Return:
+  0 = the file does not know any build-mode attribute (counts the whole file), 1 = the
+  It is called wise (it counts your block alone as soon as he has a
+  calls their own `CompilerOptions` wearer, otherwise the head plus their block,
+  2 = the file knows construction sages, but none with this name (it
+  counts only the head), 3 = there is no name called (it counts head and all
+  wise together. aOtherModes names the sages whose block does not count
+  has been; aOtherValues gets their raw search path value lists.
+  aHeadValues (may be nile) gets the raw search path value lists of the
+  Head, if the block of the said way thrusts them. Both lists
+  are emptied beforehand: in it is after what remains outside, and nothing
+  otherwise.}
 function ProjectPathScanText(const aProjectText, aBuildMode: string;
   out aScanText: string; out aOtherModes: string;
   aOtherValues, aHeadValues: TStrings): Integer;
-{ Dasselbe mit einer zusaetzlichen Aussage: aBlockOwnsOptions ist wahr, wenn der
-  Block der gefundenen Weise eine eigene `CompilerOptions`-Trage nennt - dann
-  verdraengt er den Kopf der Datei (479 von 856 Weisen an 377 echten Dateien,
-  Log build/probe_r209_blocks.log). } 
+{The same with an additional statement: aBlockOwnsOptions is true if the
+  Block of the found way calls its own `CompilerOptions` wearer - then
+  he pushes the head of the file (479 of 856 wise to 377 real files),
+  Log build/probe_r209_blocks.log).}
 function ProjectPathScanTextEx(const aProjectText, aBuildMode: string;
   out aScanText: string; out aOtherModes: string;
   out aBlockOwnsOptions: Boolean; aOtherValues, aHeadValues: TStrings): Integer;
-{ Der Kopf einer Projektdatei: ihr Text ausserhalb der ersten
-  `BuildModes`-Trage. Alle 377 echten Dateien nennen eine solche Trage (Log
-  build/probe_r209_session.log); ihr Kopf enthaelt die Suchpfade, die gelten,
-  solange eine Weise keine eigenen `CompilerOptions` nennt. Eine Datei ohne
-  diese Trage hat keinen eigenen Kopf - ihr ganzer Text ist ihr Kopf. } 
+{The head of a project file: its text outside the first
+  BuildModes wear. All 377 real files call such a carry (log)
+  build/probe r209 session.log; their head contains the search paths that apply,
+  as long as a sage does not call his own `CompilerOptions`. A file without
+  This stretcher has no head of its own - her whole text is her head.}
 function ProjectHeaderText(const aProjectText: string): string;
-{ Zahl der rohen Suchpfad-Eintraege, die aFromText nennt und aIntoText nicht.
-  Verglichen wird der rohe Eintrag vor jedem Loesen - es geht um die Zahl der
-  Eintraege, die eine Lesart aussen vor laesst, und ein geloester Vergleich
-  haette Raterei in die Meldung gebracht (dasselbe Verfahren wie bei den
-  Meldungen ueber andere Bau-Weisen). } 
+{Number of raw search path inputs called aFromText and aIntoText not.
+  Compared is the raw entry before each lot - it is about the number of
+  Introduction that leaves a reading outside, and a loose comparison
+  Then the message was sent out (the same procedure as for the
+  messages about other build modes).}
 function UnusedPathEntries(const aFromText, aIntoText: string): Integer;
 
-{ --- Tragenamen, wie die IDE sie traegt (nicht immer ein Pfad auf der Platte)
+{---- Bearings as the IDE wears them (not always a path on the record)
 
-  Nachgemessen in der laufenden IDE am 2026-11-14: ein nie gespeichertes Projekt
-  (`project1`, ProjectInfoFile = '' und darum kein Projektordner) traegt seine
-  Quellen relativ — 'project1.lpr' und 'unit1.pas' — und der Editor derselben
-  Einheit ebenso. Die IDE als Prozess arbeitet in einem anderen Ordner
-  (/home/muckl), die fertigen Dateien liegen in /home/muckl/tmp. Eine Suche,
-  die solche Namen ungeroestet in ihre Dateiliste nimmt, findet nichts und sagt
-  nichts davon (der Fund in find_usages: text_match_count 0, waehrend
-  project1.lpr:25 den Bezeichner traegt). Die Funktionen hier legen die
-  Kandidaten offen, die ein Aufrufer durchprobieren muss — geraten wird hier
-  nichts, ob ein Kandidat existiert, entscheidet der Aufrufer. }
+  Post-measured in the ongoing IDE on 2026-11-14: a never saved project
+  (`project1`, ProjectInfoFile = '' and therefore no project folder)
+  sources relative — 'project1.lpr' and 'unit1.pas' — and the editor of the same
+  Unity as well. The IDE as a process works in a different folder
+  (/home/muckl), the finished files are in /home/muckl/tmp. A search,
+  takes such names unroasted in their file list, finds nothing and says
+  none of this (the find in find usages: text match count 0, during
+  project1.lpr:25 carries the identifier. The functions here set the
+  Candidates open that a caller must try through — advised here
+  nothing, whether a candidate exists, decides the caller.}
 
-{ True, wenn aPath von sich aus ein gangbarer Pfad ist: ein Laufwerk
-  ('C:/..' oder 'C:\..') oder ein fuehrendes Trennzeichen ('/..'). } 
+{True, if aPath is by itself a viable path: a drive
+  ('C:/..' or 'C:\..') or a leading separator ('/..').}
 function PathIsAbsolute(const aPath: string): Boolean;
 
-{ True, wenn a und b derselbe Trageiname sind — ohne Ordner, Groess/Kleingleich.
-  Der Weg, an dem ein offener Editor und ein Projekteintrag einander erkennen. } 
+{True, if a and b are the same part name — without folder, size/small match.
+  The way in which an open editor and a project entry recognize each other.}
 function SameUnitBaseName(const a, b: string): Boolean;
 
-{ Die Kandidaten, unter denen die IDE eine Quelle auf der Platte findet, in
-  dieser Reihenfolge (Leerpfade und Dubletten fallen weg, Rueckgabe ist die
-  Zahl der Kandidaten in aOut):
-  1. aName selbst, wenn er schon ein gangbarer Pfad ist;
-  2. geloest gegen aProjectDir — den Ordner der Projektdatei ('' wenn das
-     Projekt nie gespeichert war und es deshalb keinen Ordner hat);
-  3. geloest gegen den Ordner jedes absoluten Namens aus aKnownNames, der
-     denselben Tragenamen traegt wie aName: haelt die IDE ausgerechnet diese
-     Datei offen, dann weiss ihr Editor, wo sie liegt (kein Raten);
-  4. geloest gegen jeden Ordner aus aExtraDirs — die Ordner, in denen der
-     Aufrufer andere Quellen desselben Projekts schon gefunden hat (eine
-     Vermutung, aber die naechstliegende);
-  5. geloest gegen aCwd — das Arbeitsverzeichnis der IDE, die letzte Vermutung.
-  aKnownNames und aExtraDirs duerfen nil sein. } 
+{The candidates among whom the IDE finds a source on the plate, in
+  This order (emptiness paths and duplicates fall away, reversal is the
+  Number of candidates in aOut:
+  1. aName itself, if it is already a viable path;
+  Loosed against aProjectDir — the folder of the project file ('' if the
+     Project was never saved and therefore it has no folder;
+  Loose against the folder of each absolute name from aKnownNames, which
+     wears the same worm as aName: holds the IDE exactly this
+     file open, then its editor knows where it lies (no guesses);
+  4. Each folder in aExtraDirs — the folders in which the
+     Caller has already found other sources of the same project (an
+     Assumption, but the next;
+  5. Loose against aCwd — the working directory of the IDE, the last guess.
+  aKnownNames and aExtraDirs may be nil.}
 function SourceFileCandidates(const aName, aProjectDir: string;
   aKnownNames, aExtraDirs: TStrings; const aCwd: string;
   aOut: TStrings; aWithCwd: Boolean = True): Integer;
 
-{ Von denselben Kandidaten nur die, die es auf der Platte wirklich gibt, in
-  derselben Reihenfolge; Rueckgabe ist ihre Zahl.
-  Mehr als einer heisst mehrdeutig: derselbe Tragename liegt an zwei Orten. Die
-  Reihenfolge ist eine Regel, keine Entscheidung — wer den ersten nimmt, ohne es
-  zu sagen, sucht oder benennt moeglichst in der falschen Datei. Darum gibt diese
-  Funktion alle her, und der Aufrufer meldet, welchen er benutzt und was sonst
-  noch gleich heisst. }
+{Of the same candidates, only those who really exist on the plate,
+  the same order; Resetting is their number.
+  More than one means ambiguous: the same worm is in two places. The
+  Order is a rule, not a decision — who takes the first without it
+  Say, search or name possibly in the wrong file. Therefore, these
+  All function, and the caller reports which one he uses and what else.
+  still equal.}
 function ExistingSourceFiles(const aName, aProjectDir: string;
   aKnownNames, aExtraDirs: TStrings; const aCwd: string;
   aExisting: TStrings; aWithCwd: Boolean = True): Integer;
 
 const
-  { Die Tragenamen, wie die Projektdatei sie schreibt: `IncludeFiles` ist der
-    Name dort (902 Tragen im gemessenen Baum), `IncludePath` ist der IDE-Name
-    fuer denselben Eintrag (0 Tragen) - beide stehen in der Liste, damit keine
-    Projektdatei mit dem einen oder dem anderen Namen ueberrumpelt wird. }
+  {The worms, as the project file writes them: `IncludeFiles` is the
+    Name there (902 carry in the measured tree), `IncludePath` is the IDE name
+    for the same entry (0 carry) - both are in the list, so that no
+    Project file with one or the other name is overtaken.}
   LPI_TAGS: array[0..3] of string =
     ('OtherUnitFiles', 'IncludeFiles', 'IncludePath', 'SrcPath');
 
@@ -227,20 +227,20 @@ begin
   end;
 end;
 
-{ Das Ziel, auf dem dieses Programm gebaut ist: eine Projektdatei schreibt
-  lib/$(TargetCPU)-$(TargetOS), und FPC weiss beides schon beim Bauen. Leer auf
-  einem Ziel, das die IDE nicht als Makro-Wert kennt - dann sagt der Grund Bescheid. }
+{The goal on which this program is built: writing a project file
+  lib/$(TargetCPU)-$(TargetOS), and FPC already knows both when building. Empty on
+  a goal that the IDE does not know as a macro value - then the reason says.}
 
 
-{ Ersetzt $(Name) in aEntry durch die Werte, die der Aufrufer weiss. Ein
-  unbekanntes Makro oder ein $( ohne Ende: False, und aWhy nennt das Makro. }
+{Replaces $(Name) in aEntry by the values the caller knows. One
+  unknown macro or a $(without end: false, and aWhy calls this macro).}
 
-{ Die Werte aller Trage mit diesem Namen, in der Reihenfolge des Textes. Der
-  Tragenname muss abgeschlossen sein (Leer, Tab, Umbruch, '/' oder '>'), damit
-  ein laengerer Name nicht mitzaehlt. Das Value-Attribut muss innerhalb der
-  Trage liegen. }
-{ Der rohe Value-Wert von <UnitOutputDirectory>, wie die Projektdatei ihn
-  schreibt ('' wenn die Trage fehlt oder leer ist). }
+{The values of all carry with this name, in the order of the text. The
+  Wear name must be completed (empty, tab, changeover, '/' or '>') so that
+  Not a longer name. The value attribute must be within the
+  part lies.}
+{The raw value of <UnitOutputDirectory> as the project file
+  Write (“when the stretcher is missing or empty”).}
 
 
 function ProjectOutputDir(const aProjectText, aProjectDir: string;
@@ -253,14 +253,14 @@ begin
   aWhy := '';
   if not OutDirRawOfText(aProjectText, raw) then
   begin
-    aWhy := 'die Projektdatei nennt keinen Ausgabepfad (UnitOutputDirectory)';
+    aWhy := 'the project file names no output directory (UnitOutputDirectory)';
     Exit;
   end;
   if not SubstituteMacros(raw, '', aProjectDir, '', sub, aWhy) then Exit;
   Result := ResolveProjectPathEntry(sub, aProjectDir, aOut, ignored);
   if not Result then
   begin
-    aWhy := 'der Ausgabepfad der Projektdatei ist kein Pfad: ' + raw;
+    aWhy := 'the project file output directory is not a path: ' + raw;
     aOut := '';
   end;
 end;
@@ -283,10 +283,10 @@ begin
     if SubstituteMacros(raw, '', base, aLazarusDir, sub, why) then
       if ResolveProjectPathEntry(sub, base, outdir, why) then
         outdir := ExcludeTrailingPathDelimiter(outdir);
-    { Der geloeste Ausgabepfad gilt fuer das eingebaute Ziel DIESES Programms.
-      Ein Projekt von einer anderen Maschine hat diesen Ordner nicht, wohl aber
-      den Ordner ihres Ziels an derselben Stelle. Genau ein solcher Ordner wird
-      genommen; mehrere bleiben ungeraten und werden spater genannt. }
+    {The released output path applies to the built-in goal of this program.
+      A project from another machine does not have this folder, but
+      the folder of their destination in the same place. Exactly such a folder is
+      taken; Several remain unspecified and are called later.}
     if (outdir <> '') and not DirectoryExists(outdir) then
     begin
       variants := TStringList.Create;
@@ -302,10 +302,10 @@ begin
   if (outdir = '') and (Pos('$(projoutdir)', LowerCase(aEntry)) > 0) then
   begin
     if Trim(aProjectText) = '' then
-      aWhy := 'Makro $(ProjOutDir) braucht den Text der Projektdatei'
+      aWhy := 'macro $(ProjOutDir) needs the project file text'
     else
-      aWhy := 'Makro $(ProjOutDir) bleibt unbekannt: die Projektdatei nennt '
-        + 'keinen Ausgabepfad (UnitOutputDirectory)';
+      aWhy := 'macro $(ProjOutDir) remains unknown: the project file names '
+        + 'no output directory (UnitOutputDirectory)';
     Exit;
   end;
   Result := SubstituteMacros(aEntry, outdir, Trim(aProjectDir), aLazarusDir,
@@ -325,33 +325,33 @@ begin
   p := Trim(aEntry);
   if p = '' then
   begin
-    aWhy := 'leerer Suchpfad-Eintrag';
+    aWhy := 'empty search-path entry';
     Exit;
   end;
-  { Erst die Makros, dann der Rest: ein $(ProjOutDir) aus der Projektdatei ist
-    auf diesem Rechner ein ganz normaler Ordner, und erst danach entscheidet
-    sich, ob es ihn hier gibt. }
+  {First the macros, then the rest: a $(ProjOutDir) from the project file is
+    on this computer a completely normal folder, and only after that decides
+    whether he exists here.}
   if Pos('$(', p) > 0 then
   begin
-    { Ein eigener Holder fuer das Ergebnis: dieselbe Variable als Eingang und
-      als Ausgabe zu uebergeben macht den Eingang leer, bevor die Makros
-      ueberhaupt schauen. } 
+    {A separate holder for the result: the same variable as input and
+      To pass as output makes the input empty before the macros
+      even look at the macros.}
     expanded := '';
     if not ExpandProjectPathMacros(p, aProjectText, aBaseDir, aLazarusDir,
       expanded, aWhy) then
     begin
       if aWhy = '' then
-        aWhy := 'Makro im Suchpfad bleibt unbekannt: ' + Trim(aEntry);
+        aWhy := 'macro in search path remains unknown: ' + Trim(aEntry);
       Exit;
     end;
     p := expanded;
     if p = '' then
     begin
-      aWhy := 'der Suchpfad-Eintrag bleibt nach dem Makro leer: ' + Trim(aEntry);
+      aWhy := 'the search-path entry remains empty after the macro: ' + Trim(aEntry);
       Exit;
     end;
   end;
-  { Ruckstriche sind in der Projektdatei Trenner, keine Namenszeichen. }
+  {Screws are separators in the project file, not name marks.}
   p := StringReplace(p, '\', '/', [rfReplaceAll]);
   while (Length(p) >= 2) and (p[1] = '/') and (p[2] = '/') do
     Delete(p, 1, 1);
@@ -368,14 +368,14 @@ begin
   Result := True;
 end;
 
-{ Trennt einen mit '/' getrennten Pfad in Wurzel und die Stuecke dahinter. Eine
-  Wurzel ist hier ein Laufwerkbuchstabe mit ':' (die Schreibweise, die ein
-  Windows-Ordner in einer Projektdatei hinterlaesst) oder die '/'-Wurzel. Ohne
-  Wurzel (ein relatives Stueck) bleibt aRoot leer. Leere Stuecke fallen weg. }
-{ Trennt einen mit '/' getrennten Pfad in Wurzel und die Stuecke dahinter. Eine
-  Wurzel ist hier ein Laufwerkbuchstabe mit ':' (die Schreibweise, die ein
-  Windows-Ordner in einer Projektdatei hinterlaesst) oder die '/'-Wurzel. Ohne
-  Wurzel (ein relatives Stueck) bleibt aRoot leer. Leere Stuecke fallen weg. }
+{Separate a path separated with '/' into root and the pieces behind it. One
+  Root here is a drive letter with ':' (the spelling that a
+  Leave Windows folder in a project file) or the '/' root. Without
+  Root (a relative piece) remains aRoot empty. Empty pieces fall away.}
+{Separate a path separated with '/' into root and the pieces behind it. One
+  Root here is a drive letter with ':' (the spelling that a
+  Leave Windows folder in a project file) or the '/' root. Without
+  Root (a relative piece) remains aRoot empty. Empty pieces fall away.}
 procedure SplitPathRoot(const aPath: string; out aRoot: string;
   aRest: TStrings);
 var
@@ -448,8 +448,8 @@ begin
     while (common < ts.Count) and (common < bs.Count) and
           SameSeg(ts[common], bs[common]) do Inc(common);
     ups := bs.Count - common;
-    { Ausser der Wurzel nichts gemeinsam: der relative Pfad fuehrt nirgends
-      hin. Der absolute bleibt die einzige Form, die etwas hergibt. } 
+    {Apart from the root, nothing in common: the relative path leads nowhere
+      to. The absolute remains the only form that gives something.}
     if (common = 0) and (ups > 0) then Exit;
     for i := 1 to ups do res.Add('..');
     for i := common to ts.Count - 1 do res.Add(ts[i]);
@@ -473,18 +473,18 @@ begin
   end;
 end;
 
-{ Der Tragenname einer Bau-Weise endet am ersten Leer, Tab, Umbruch, '/' oder
-  '>' nach '<Item'; nur dasselbe Schluss-Tag schliesst (ein Item1 macht kein
-  Item2 auf). Eine selbstschliessende Item-Trage ist vorhanden, bringt aber
-  keine eigenen Suchpfade mit: fuer sie gilt, was im Kopf der Datei steht.
-  Nennt das Stueck dagegen eine eigene CompilerOptions-Trage, gilt es fuer sich
-  allein, und der Kopf der Datei gilt nicht mehr. }
-{ Der Tragenname einer Bau-Weise endet am ersten Leer, Tab, Umbruch, '/' oder
-  '>' nach '<Item'; nur dasselbe Schluss-Tag schliesst (ein Item1 macht kein
-  Item2 auf). Eine selbstschliessende Item-Trage ist vorhanden, bringt aber
-  keine eigenen Suchpfade mit: fuer sie gilt, was im Kopf der Datei steht.
-  Nennt das Stueck dagegen eine eigene CompilerOptions-Trage, gilt es fuer sich
-  allein, und der Kopf der Datei gilt nicht mehr. }
+{The wearing name of a construction mode ends at the first empty, tab, wrapping, '/' or
+  '>' after '<Item'; only the same closing day closes (an Item1 does not
+  Item2 on. A self-closing item carrier is available, but brings
+  no own search paths: for it applies what is in the head of the file.
+  If, on the other hand, the piece calls its own CompilerOptions wear, it applies to itself
+  alone, and the head of the file no longer applies.}
+{The wearing name of a construction mode ends at the first empty, tab, wrapping, '/' or
+  '>' after '<Item'; only the same closing day closes (an Item1 does not
+  Item2 on. A self-closing item carrier is available, but brings
+  no own search paths: for it applies what is in the head of the file.
+  If, on the other hand, the piece calls its own CompilerOptions wear, it applies to itself
+  alone, and the head of the file no longer applies.}
 function ProjectPathScanTextEx(const aProjectText, aBuildMode: string;
   out aScanText: string; out aOtherModes: string;
   out aBlockOwnsOptions: Boolean; aOtherValues, aHeadValues: TStrings): Integer;
@@ -535,8 +535,8 @@ begin
     k := n + 5;
     while (k <= bmEnd) and not (txt[k] in [' ', #9, #13, #10, '/', '>']) do
       Inc(k);
-    { Der Name OHNE die spitze Klammer: das Schluss-Tag wird daraus
-      zusammengesetzt. } 
+    {The name WITHOUT the pointed bracket: the last day becomes
+      assembled.}
     tag := Copy(txt, n + 1, k - n - 1);
     selfClosing := False;
     while (k <= bmEnd) and (txt[k] <> '>') do
@@ -570,10 +570,10 @@ begin
     else
     begin
       found := True;
-      { Eine Weise mit eigener CompilerOptions-Trage gilt fuer sich allein: die
-        IDE uebernimmt ihre Optionen vollstaendig, und was der Kopf der Datei
-        sonst suchte, sucht sie nicht mehr (gemessen mit drei Sonden,
-        build/probe_r209_ide_modes.log). Ohne eigene Trage gilt der Kopf. } 
+      {A way with its own CompilerOptions wear applies to itself alone: the
+        IDE takes over its options completely, and what the head of the file
+        He did not seek it any more (measured with three probes).
+        build/probe r209 ide modes.log. Without its own carry, the head is.}
       owns := Pos('<' + 'CompilerOptions', body) > 0;
       aBlockOwnsOptions := owns;
       if owns then
@@ -654,9 +654,9 @@ begin
   n := Trim(aName);
   if PathIsAbsolute(n) then
   begin
-    { Ein absolut getragener Name ist sein eigener Kandidat — keine weitere
-      Loesung, sonst haette 'C:/x/unit1.pas' ploetzlich den Projektordner vor
-      dem Laufwerk. }
+    {An absolutely worn name is his own candidate — no other
+      Solution, otherwise 'C:/x/unit1.pas' would suddenly have the project folder
+      on the drive.}
     AddCand(n);
     Result := aOut.Count;
     Exit;
@@ -739,6 +739,6 @@ begin
   end;
 end;
 
-{ Der Wert eines Attributes in einer Trage: `Name="Debug"` und `Active="Release"`
-  schreibt die IDE so, ohne HTML-Einheit und ohne Anfuehrungszeichen im Wert. }
+{The value of an attribute in a carrier: `Name="Debug"` and `Active="Release"`
+  Writes the IDE like this, without HTML unit and without reference marks in the value.}
 end.

@@ -1,24 +1,25 @@
-{ lazagent_mcp – lm.mcp.protocol (Ebene 3)
-  Der Kern des MCP-Servers: JSON-RPC-2.0-Rahmen, die Methoden initialize,
-  ping, tools/list, tools/call, die Notifications, plus die Pruefungen, die vor
-  der Antwort laufen (Herkunft, Token, Sitzung).
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.mcp.protocol (Level 3)
+  The core of the MCP server: JSON-RPC 2.0 framework that initialize methods,
+  ping, tools/list, tools/call, the notifications, plus the verifications made before
+  of the response run (origin, token, session).
 
-  Der Kern kennt kein HTTP und keinen IDE-Zugriff: der Server uebergibt einen
-  Text und bekommt Antwort-Text plus Statuszahl zurueck. Dadurch sind die
-  Regeln des Protokolls ohne IDE und ohne Netz testbar (tests/t_mcp_protocol).
+  The core knows no HTTP and no IDE access: the server transmits a
+  Text and gets response text plus status number back. Thus, they are
+  protocol rules without IDE and without network testable (tests/t mcp protocol).
 
-  Was der Kern erfuellen muss, ist gegen den Client pi geprueft
+  What the core has to perform is checked against the client pi
   (ref/pi/packages/mcp/src/client.ts, protocol/types.ts,
   transports/streamable-http.ts):
-   - initialize-Antwort: protocolVersion (String), capabilities (Objekt),
-     serverInfo.name + serverInfo.version (Strings) - fehlen sie, bricht pi mit
+   - initialize response: protocolVersion (String), capabilities (object),
+     serverInfo.name + serverInfo.version (Strings) - if they are missing, pi breaks with
      "Invalid MCP initialize result" (client.ts:66-81).
-   - protocolVersion muss eine der vier bekannten sein (client.ts:233,
+   - protocolVersion must be one of the four known (client.ts:233),
      protocol/types.ts:4-9): 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05.
-   - tools/list-Eintraege brauchen name (String) und inputSchema (Objekt).
-   - Notifications: 202 ohne Body (streamable-http.ts:233-241).
-   - Mcp-Session-Id aus der Antwort uebernehmen, MCP-Protocol-Version kommt bei
-     Folgerequests (streamable-http.ts:306-314). }
+   - tools/list entries need name (String) and inputSchema (object).
+   - Notifications: 202 without body (streamable-http.ts:233-241).
+   - Take over Mcp-Session-Id from the answer, MCP-Protocol version comes in
+     Folgerequests (streamable-http.ts:306-314).}
 unit lm.mcp.protocol;
 
 {$mode objfpc}{$H+}
@@ -30,7 +31,7 @@ uses
   lm.jsonrpc, lm.tools, lm.config;
 
 const
-  { Die vier Versionen, die der Client akzeptiert (pi: protocol/types.ts:4-9). }
+  {The four versions that the client accepts (pi: protocol/types.ts:4-9).}
   MCP_PROTOCOL_LATEST = '2025-06-18';
   MCP_PROTOCOL_KNOWN: array[0..3] of string =
     ('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05');
@@ -38,20 +39,20 @@ const
   MCP_SERVER_NAME = 'lazagent_mcp';
 
 type
-  { Die Pruef-Ergebnisse einer Anfrage, bevor der Kern etwas antwortet. }
+  {The test results of a request before the core answers something.}
   TMCPPreflight = record
     OK: Boolean;
-    Status: Integer;      { HTTP-Status, den der Server senden soll }
-    Reason: string;       { fuer die Antwort an den Nutzer lesbar }
+    Status: Integer;      {HTTP status that the server should send}
+    Reason: string;       {Readable for the answer to the user}
   end;
 
-  { Der Kern: Sitzungs-Verwaltung + JSON-RPC-Abwicklung. }
+  {The core: session management + JSON-RPC settlement.}
   TMCPCore = class
   private
     FReg: TLMToolRegistry;
     FCfg: TLMConfig;
-    FSessions: TStringList;      { Sitzung-Nummern }
-    FProtocols: TStringList;     { die protokollversion je Sitzung }
+    FSessions: TStringList;      {session numbers}
+    FProtocols: TStringList;     {The protocol version per session}
     FLck: TCriticalSection;
     FServerVersion: string;
     function NewSessionID: string;
@@ -62,24 +63,24 @@ type
     constructor Create(aReg: TLMToolRegistry; aCfg: TLMConfig;
       const aServerVersion: string);
     destructor Destroy; override;
-    { Herkunft und Zugang einer Anfrage pruefen. aOrigin/aHost koennen leer
-      sein (ein Befehlszeilen-Werkzeug sendet keinen Origin-Header). }
+    {Check the origin and access of a request. aOrigin/aHost can be empty
+      (a command-line tool sends no Origin header).}
     function Preflight(const aRemoteAddr, aOrigin, aHost, aAuth: string): TMCPPreflight;
-    { Eine Anfrage (Text des Body) abwickeln. Gibt den Antwort-Text zurueck;
-      '' bedeutet: kein Body, nur der Status. aStatus ist der HTTP-Status,
-      aSession die Nummer, die der Server mitschickt (leer = keine). }
+    {Settle a request (text of the body). Returns the response text;
+      It means no body, only status. aStatus is the HTTP status,
+      aSession the number that the server sends along (empty = none).}
     function Handle(const aBody: string; const aSession: string;
       const aProtoHeader: string; out aStatus: Integer;
       out aSessionOut: string): string;
     function SessionCount: Integer;
     function DropSession(const aID: string): Boolean;
     procedure DropAllSessions;
-    { Hilfer nach aussen: die Werkzeug-Beschreibungen (fuer Tests und die
-      Startseite). }
+    {Helper to the outside: the tool descriptions (for tests and the
+      start page).}
     function ToolsJSONText: string;
   end;
 
-{ Hilfsmittel nach aussen (Tests). }
+{External aids (tests).}
 function IsKnownProtocolVersion(const aV: string): Boolean;
 function QuoteJSONStr(const aText: string): string;
 
@@ -89,7 +90,7 @@ uses
   lm.log;
 
 const
-  { Die Fehlerzahlen von JSON-RPC 2.0. }
+  {The error figures of JSON-RPC 2.0.}
   ERR_PARSE = -32700;
   ERR_INVALID_REQUEST = -32600;
   ERR_METHOD_NOT_FOUND = -32601;
@@ -151,8 +152,8 @@ begin
   FSessions := TStringList.Create;
   FProtocols := TStringList.Create;
   FLck := TCriticalSection.Create;
-  { Die Ergebnis-Grenze des Kerns: ein Werkzeug, das eine Liste baut, hoert vor
-    der Grenze auf, statt dass der Schnitt durch die Liste faellt. }
+  {The result limit of the core: a tool that builds a list, stops
+    the border, instead of the cut through the list.}
   if FReg <> nil then FReg.SetResultCharBudget(MCP_MAX_RESULT_CHARS);
 end;
 
@@ -247,7 +248,7 @@ begin
   end;
 end;
 
-{ --------- Herkunft und Zugang --------- }
+{-----------------------------------------}
 
 function LoopbackAddr(const aAddr: string): Boolean;
 var
@@ -267,7 +268,7 @@ begin
   if s = '' then Exit(True);
   if s[1] = '[' then
   begin
-    { eine IPv6-Adresse in Klammern, zum Beispiel [::1]:4571 }
+    {an IPv6 address in brackets, for example [::1]:4571}
     q := Pos(']', s);
     if q > 2 then s := Copy(s, 2, q - 2);
     Result := (s = '::1') or (s = '::ffff:127.0.0.1') or
@@ -293,9 +294,9 @@ begin
   Result.Status := 403;
   Result.Reason := '';
 
-  { (a) nur Schleifen-Adressen. fphttpserver kann nicht an 127.0.0.1 gebunden
-    werden (die Klasse hat kein Host-Mitglied), also wird jede Anfrage von
-    ausserhalb abgewiesen. }
+  {(a) only loop addresses. fphttpserver cannot be bound to 127.0.0.1
+    (the class does not have a host member), so any request from
+    requests from outside are rejected.}
   if not LoopbackAddr(aRemoteAddr) then
   begin
     if (FCfg <> nil) and FCfg.AllowNonLoopback then
@@ -308,8 +309,8 @@ begin
     end;
   end;
 
-  { (b) Host- und Origin-Header: ein fremde Seite im Browser darf den Hafen
-    nicht erreichen koennen (DNS rebinding und CSRF auf einen Lokal-Hafen). }
+  {(b) Host and Origin header: a foreign page in the browser may enter the port
+    cannot reach (DNS rebinding and CSRF on a local port).}
   if not HostIsLocal(aHost) then
   begin
     Result.Reason := 'refused: the Host header "' + aHost + '" is not a local '
@@ -319,7 +320,7 @@ begin
   origin := Trim(aOrigin);
   if origin <> '' then
   begin
-    { Der Origin muss auf dieselbe lokale Adresse zeigen. }
+    {The origin must point to the same local address.}
     p := Pos('://', origin);
     if p > 0 then
     begin
@@ -339,7 +340,7 @@ begin
     end;
   end;
 
-  { (c) das optionale Zugangswort. }
+  {(c) the optional access word.}
   if (FCfg <> nil) and (FCfg.Token <> '') then
   begin
     want := Trim(aAuth);
@@ -368,7 +369,7 @@ begin
   Result.Status := 200;
 end;
 
-{ --------- die Antworten --------- }
+{----------------------------------------------}
 
 function ErrorText(aID: TJSONData; aCode: Integer; const aMsg: string): string;
 var
@@ -434,7 +435,7 @@ begin
   Result := True;
 end;
 
-{ --------- initialize --------- }
+{--------- initialize ---------}
 
 function InitializeResult(aCore: TMCPCore; aParams: TJSONObject): string;
 var
@@ -466,11 +467,11 @@ begin
   res.Free;
 end;
 
-{ --------- tools/call --------- }
+{--------- tools/call ---------}
 
-{ Der Inhalt eines `tools/call`-Ergebnisses (ohne JSON-RPC-Huelle):
-  content[], optional isError, optional structuredContent. Die Huelle baut
-  ResultText - ein Werkzeug-Ergebnis ist eine Antwort, keine Fehlermeldung. }
+{The content of a tool/call result (without JSON-RPC-Huelle):
+  content[], optional isError, optional structuredContent. The Huelle builds
+  ResultText - a tool result is a response, not an error message.}
 function ToolResultObject(aCore: TMCPCore; const aName, aText: string;
   aIsError: Boolean): TJSONObject;
 var
@@ -487,8 +488,8 @@ begin
   arr.Add(item);
   Result.Add('content', arr);
   if aIsError then Result.Add('isError', True);
-  { structuredContent: wenn das Werkzeug ein Objekt zurueckgibt, bekommt der
-    Client es zusaetzlich als Objekt (pi rendert es als JSON-Text). }
+  {structuredContent: if the tool returns an object, the
+    Client it additionally as an object (pi renders it as JSON text).}
   if (not aIsError) and aCore.WantStructured and (aText <> '') then
   begin
     perr := '';
@@ -505,7 +506,7 @@ begin
   end;
 end;
 
-{ --------- der Kern: eine Anfrage abwickeln --------- }
+{------------------------------------------------------------------------------------}
 
 function TMCPCore.Handle(const aBody: string; const aSession: string;
   const aProtoHeader: string; out aStatus: Integer;
@@ -568,7 +569,7 @@ begin
     if (obj.Find('params') <> nil) and (obj.Find('params').JSONType = jtObject) then
       params := TJSONObject(obj.Find('params'));
 
-    { Eine Notification (ohne id) wird mit 202 und ohne Body beantwortet. }
+    {A notification (without id) is answered with 202 and without body.}
     if (idd = nil) or (idd.JSONType = jtNull) then
     begin
       if Copy(method, 1, 14) <> 'notifications/' then
@@ -583,8 +584,8 @@ begin
 
     if method = 'initialize' then
     begin
-      { Die Sitzung entsteht hier; der Client schickt ihre Nummer bei allen
-        Folgerequests im Header Mcp-Session-Id. }
+      {The meeting is taking place here; The client sends their number to everyone.
+        Follow-up requests in the Mcp-Session-Id header.}
       aSessionOut := NewSessionID;
       protoHdr := '';
       if params <> nil then protoHdr := Trim(params.Get('protocolVersion', ''));
@@ -603,7 +604,7 @@ begin
       Exit(ResultText(idd, TJSONObject(inner)));
     end;
 
-    { Jede andere Methode braucht eine gültige Sitzung. }
+    {Any other method requires a valid session.}
     if SessionIndex(ses) < 0 then
     begin
       aStatus := 400;

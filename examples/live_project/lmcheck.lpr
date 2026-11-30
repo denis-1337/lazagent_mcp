@@ -1,15 +1,14 @@
-{ lmcheck — winziges Werfstueck, mit dem sich die IDE ueber MCP steuern laesst.
+{ SPDX-License-Identifier: Apache-2.0 }
+{lmcheck — a tiny fixture the IDE can be driven through over MCP.
 
-  Die Pruefung `tests/live_ide_check.py` kopiert diesen Ordner in ein
-  Werfverzeichnis (`/tmp/lm_live_check/lauf-<zeit>` oder `LM_WORK_DIR`) und
-  arbeitet daran Projekt oeffnen, bauen, Haltepunkt, Anhalten, Rahmen, lokale
-  Groessen, Ausdrucke setzen, Weiterlaufen und Stoppen durch. Sie koennen den
-  Ordner aber auch von Hand in der IDE oeffnen und die Werkzeuge selbst
-  ausprobieren; die Pruefung haelt den Haltepunkt auf die Zeile, in der die
-  Summe aus den beiden Zahlen gebildet wird.
+  The check `tests/live_ide_check.py` copies this directory into a scratch
+  directory (`/tmp/lm_live_check/run-<time>` or `LM_WORK_DIR`) and runs through
+  open project, build, breakpoint, pause, frames, locals, evaluate, set,
+  continue and stop. You can also open it by hand in the IDE and test the tools
+  yourself. The check places its breakpoint on the line that computes the sum.
 
-  Der Anlauf von 1,2 Sekunden am Anfang ist kein Selbstzweck: ein Programm, das
-  vor dem Debugger fertig ist, nimmt die Sitzung einfach mit.}
+  The 1.2 s sleep is intentional: a program that finishes before the debugger
+  stops it takes the session with it.}
 program lmcheck;
 
 {$mode objfpc}{$H+}

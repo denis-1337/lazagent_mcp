@@ -1,11 +1,12 @@
-{ lazagent_mcp – lm.projectsession
-  Lesen der Lazarus-Sitzungsdatei (`.lps`): welche Bauweise die Sitzung nennt,
-  welche Einheiten sie als Store-Namen fuehrt, was ein Tag-Kopf an Eigenschaften
-  traegt, und wann ein Element zur aktiven Sitzung gehoert. Gelesen wird als
-  Text: ein zweiter richtiger XML-Parser waer ein zweiter halber Baum im
-  Projekt, und die Antworten, die lazagent braucht, stehen in einem Tag-Kopf.
-  Seit Runde 246 (Punkt 24: zu große Dateien aufteilen), vorher in lm.roots.
-  Ebene 0, headless testbar. }
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.projectsession
+  Reading the Lazarus session file (`.lps`): which design name the session,
+  what units it runs as a store name, what a tag-head of properties
+  wears, and when an element belongs to the active session. It is read as
+  Text: a second real XML parser would be a second half tree in the
+  Project, and the answers lazagent needs, stand in a tag-head.
+  Since round 246 (point 24: split too large files), before in lm.roots.
+  Level 0, headless-testable.}
 unit lm.projectsession;
 
 {$mode objfpc}{$H+}
@@ -15,109 +16,109 @@ interface
 uses
   SysUtils, Classes;
 
-{ Die Bau-Weise, die in einem Projekt ZULETZT eingestellt war - ohne IDE zu
-  fragen. Gemessen an 377 echten Projektdateien (/home/muckl/PDC/PDC_src, Log
-  build/probe_r209_session.log): keine einzige nennt die eingestellte Weise in
-  der Projektdatei selbst (0 von 377 mit `BuildModes Active=`), alle 377
-  schreiben `SessionStorage Value="InProjectDir"`, und neben 361 von 377 liegt
-  eine `.lps`, die eine Weise nennt - in 225 Faellen eine andere als die
-  Standard-Weise der Datei (in der Datei ist es immer das erste Stueck, 377 von
-  377). Die IDE stellt genau diese Weise wieder her, wenn sie die Projektdatei
-  oeffnet (Log build/probe_r209_lazbuild.log: lazbuild druckt sie zuerst, und
-  build/probe_r209_ide_modes.log: die IDE nennt, was die Sitzungsdatei nennt).
-  Die Namen der Ablagen stehen in ProjectSessionStorageNames
+{The construction method that was set up in a project ZULETZT - without IDE
+  Questions. Measured against 377 real project files (/home/muckl/PDC/PDC src, log)
+  build/probe r209 session.log: no one mentions the set way in
+  the project file itself (0 of 377 with `BuildModes Active=`), all 377
+  write `SessionStorage Value='InProjectDir'', and is next to 361 of 377
+  a `.lps' which calls one wise man - in 225 cases another than the
+  Standard way of the file (in the file it is always the first piece, 377 of
+  377). The IDE restores exactly this way when it
+  opens (Log build/probe r209 lazbuild.log: lazbuild prints it first, and
+  build/probe r209 ide modes.log: the IDE calls what the session file calls.
+  The names of the filings are in ProjectSessionStorageNames
   (/usr/share/lazarus/4.8.0/components/buildintf/projectintf.pas:282-287):
-  `InProjectInfo` = Sitzung in der Projektdatei selbst, `InProjectDir` =
-  Sitzungsdatei `.lps` im Projektordner, `InIDEConfig` = Sitzungsdatei in der
-  Ablage der IDE, `None` = ueberhaupt keine Sitzung abgelegt. Gemessen an 488
-  echten Projektdateien des Lazarus-Baums: 383 `InProjectDir`, 87
-  `InIDEConfig`, keine einzige `InProjectInfo` oder `None`; an den 377
-  Projektdateien der eigenen Sonde ausschliesslich `InProjectDir`.
-  Die Ablage der IDE ist vermessen (Log build/probe_r211_naming.log mit
-  `lazbuild --get-build-modes`): ein flacher Ordner
-  `<ConfigDir>/projectsessions`, Dateiname genau der Projektname mit `.lps` -
-  ein Gross-Buchstabe `.LPS`, ein anderer Name und ein Unterordner werden nicht
-  gelesen. Nach dieser Ablage gilt: zwei Projekte mit demselben Namen in
-  verschiedenen Ordnern teilen sich EINE Sitzung (gemessen, Log
-  build/probe_r211_collide.log) - der Pfad des Projekts steht in der
-  Sitzungsdatei nicht, also ist das nicht zu pruefen; die Meldung nennt immer
-  die Datei, die gelesen wurde. Eine Projektdatei ohne diesen Vermerk gilt wie
-  `InProjectInfo` (DefaultProjectSessionStorage, ebenda Zeile 297). True und
-  aModeName, wenn eine Weise genannt ist; aWhere sagt, wo sie gelesen wurde.
-  False und aWhere mit dem Grund, wenn keine zu lesen ist - kein Grund zu
-  raten, sondern eine Meldung fuer die Leserin. aSessionText (darf nil sein)
-  bekommt den rohen Text der Sitzungsdatei, wenn eine gelesen wurde: sie kann
-  die Blocke der Bau-Weisen SAMT ihren Suchpfaden selbst tragen - an 13 von 361
-  echten Dateien kennt die Projektdatei die eingestellte Weise ueberhaupt nicht,
-  die Sitzungsdatei nennt ihren ganzen Block (Log build/probe_r210_session_modes.log).
-  Dieselbe Erfahrung gilt in der Ablage der IDE: ihr Block verdraengt den Block
-  der Projektdatei - an der lebenden IDE gemessen bm_live_has_other=True gegen
-  bm_core_has_other=False (Log build/probe_r211_store_run.log). Eine Sitzung in
-  der Projektdatei selbst (`InProjectInfo`) fuellt die Liste nicht: dann liest
-  die Projektdatei sich selbst - am vermessenen Bestand traegt keine einzige
-  Projektdatei einen solchen Sitzungsanteil. Dafuer nennen 4 von 865 echten
-  Dateien das Active-Attribut in ihrer EIGENEN Bau-Weisen-Trage, und keine von
-  denen traegt eine Sitzung (Log build/probe_r217_store_paths.log): aWhere nennt
-  dann diese Trage beim Namen und nicht eine Sitzung - gewaehlt wird sie von
-  lazbuild trotzdem (Fixture /tmp/r217_bm/act mit Active="Beta" in der
-  Projekt-Trage druckt --get-build-modes Beta vor Alpha und Gamma).
-  aStoreDir (Standard leer) ist die ausdruecklich genannte Ablage der
-  IDE-Sitzung (SessionStorage InIDEConfig): die IDE haengt sie an ihren
-  --pcp, und die Umgebung kennt lazbuild nicht (Log
-  build/probe_r211_naming.log). Wer - Test, Sonde oder spaeter die
-  IDE-Ebene - seinen eigenen Ablageordner kennt, reicht ihn hier durch; ohne
-  Angabe gilt die Umgebung. }
+  `InProjectInfo` = session in the project file itself, `InProjectDir` =
+  Session file `.lps` in the project folder, `InIDEConfig` = session file in the
+  Filing the IDE, `None` = no session at all. Measured at 488
+  real project files of the Lazarus tree: 383 `InProjectDir`, 87
+  `InIDEConfig`, not a single `InProjectInfo` or `None`; at the 377
+  Project files of your own probe exclusively `InProjectDir`.
+  The storage of the IDE is measured (Log build/probe r211 naming.log with
+  `lazbuild --get-build-modes`): a flat folder
+  `<ConfigDir>/projectsessions`, filename exactly the project name with `.lps` -
+  a capital letter `.LPS`, another name and a subfolder will not
+  read. According to this filing, two projects with the same name in
+  different folders share ONE session (measured, log)
+  build/probe r211 collide.log - the path of the project is in the
+  session file not, so this is not to be checked; The message is always
+  the file that was read. A project file without this note applies as follows:
+  `InProjectInfo` (DefaultProjectSessionStorage, line 297). True and
+  aModeName if a manner is named; aWhere says where it was read.
+  False and aWhere with the reason if none is to be read - no reason to
+  Guess, but a message for the reader. aSessionText (may be nile)
+  gets the raw text of the session file if one has been read: it can
+  the blocks of the construction sages ALL carry their search paths themselves - at 13 of 361
+  real files, the project file does not know the set way,
+  the session file specifies its entire block (Log build/probe r210 session modes.log).
+  The same experience applies in the filing of the IDE: your block moves the block
+  of the project file - measured on the living IDE bm live has other=True against
+  bm core has other=False (Log build/probe r211 store run.log). A meeting in
+  of the project file itself (`InProjectInfo`) does not fill the list: then read
+  the project file itself - on the surveyed stock not a single
+  Project file such a session share. Dafu call 4 out of 865 real
+  Files the Active attribute in their OWN Build Wise Wear, and none of
+  which carries a session (Log build/probe r217 store paths.log): aWhere calls
+  then this wear by name and not a sitting - it is chosen by
+  lazbuild anyway (fixture /tmp/r217 bm/act with Active="Beta" in the
+  Project Carriage prints --get-build-modes Beta before Alpha and Gamma.
+  aStoreDir (standard empty) is the explicitly named storage of the
+  IDE session (SessionStorage InIDEConfig): the IDE holds it at its
+  --pcp, and the environment does not know lazbuild (log)
+  build/probe r211 naming.log. Who - test, probe or later the
+  IDE level - knows its own filing folder, passes it through here; Without
+  Indication is the environment.}
 function ProjectSessionBuildMode(const aProjectFile, aProjectText: string;
   out aModeName, aWhere: string; aSessionText: TStrings = nil;
   const aStoreDir: string = ''): Boolean;
-{ Der Ablageordner, den die IDE fuer ihre Sitzungen benutzt, so wie ihn die
-  Terminal-CLI nur aus der Umgebung raten kann: LAZARUS_CONFIG_DIR, sonst
-  LOCALAPPDATA/lazarus (Windows), sonst HOME/.lazarus, sonst leer. Die IDE
-  haengt diese Ablage an ihren --pcp — von aussen ist der nicht zu wissen:
-  lazbuild beachtet dafuer keine Umgebungsvariable (Log
-  build/probe_r211_naming.log), und die Sonde ueber eine IDE mit --pcp ohne
-  Umgebung misst, wie die Lesung daneben greift (Log
-  build/probe_r211_nopcp_run.log). Wer seine Ablage kennt — Test, Sonde oder
-  die IDE-Ebene —, reicht sie an ReadProjectSearchPaths durch. } 
+{The filing folder that the IDE uses for its sessions, as well as the
+  Terminal CLI can only guess from the environment: LAZARUS CONFIG DIR, otherwise
+  LOCALAPPDATA/lazarus (Windows), otherwise HOME/.lazarus, otherwise empty. The IDE
+  If this shelf is on your --pcp -- from the outside, you don't know:
+  lazbuild does not observe any environment variable (log)
+  build/probe r211 naming.log), and the probe has an IDE with --pcp without
+  And then, as the Scriptures say,
+  build/probe r211 nopcp run.log. Who knows his filing - test, probe or
+  the IDE level — it submits to ReadProjectSearchPaths.}
 function IDESessionStoreDir: string;
-{ Die Ablage-Regel selbst, ohne Umgebung: ausdrueckliche Vorgabe, sonst
-  `aConfigDir` (LAZARUS_CONFIG_DIR), sonst `aLocalAppData` (LOCALAPPDATA, **nur
-  auf Windows** — Befund PS-03 in findings_qwen_flash_unsloth_q6), sonst
-  `aHome` (HOME) mit '.lazarus', sonst leer. }
+{The filing rule itself, without environment: express specification, otherwise
+  `aConfigDir` (LAZARUS CONFIG DIR), otherwise `aLocalAppData` (LOCALAPPDATA, **only)
+  on Windows** — finding PS-03 in findings qwen flash unsloth q6), otherwise
+  `aHome` (HOME) with .lazarus, otherwise empty.}
 function SessionStoreDirFromEnv(const aExplicitDir, aConfigDir,
   aLocalAppData, aHome: string): string;
-{ Die Einheits-Dateien, die ein Text nennt, nacktnamig und klein geschrieben:
-  die Projektdatei unter <Units>, die Sitzungsdatei ebenfalls (die IDE
-  schreibt jeden Dateinamen in jede Sitzung, project.pp:1849 mit
-  XMLConfig.SetValue(Path+'Filename/Value',...)). Gemessen an 393 echten
-  Sitzungsdateien unter /home/muckl/PDC/PDC_src (Log
-  build/probe_r213_signature.log): 393 von 393 nennen Dateinamen, 0 von 393
-  nennen in der Sitzung einen Titel - der Titel taugt nicht als Merkmal.
-  Gebunden wird an '<Filename', damit ein <UsageFilename> nicht mitzaehlt.
-  Rueckstriche gelten als Trenner, weil die IDE auf Windows schreibt. }
+{The unit files, which a text calls, nude and small written:
+  the project file under <Units>, the session file as well (the IDE)
+  writes each filename in each session, project.pp:1849 with
+  XMLConfig.SetValue(Path+'Filename/Value',...)). Measured against 393 real
+  Session files at /home/muckl/PDC/PDC src (log)
+  build/probe r213 signature.log: 393 out of 393 call file names, 0 out of 393
+  name a title in the session - the title is not suitable as a feature.
+  It is linked to 'Filename' so that a 'UsageFilename' does not count.
+  Rucks are considered disconnectors because the IDE writes on Windows.}
 function SessionUnitNames(const aText: string; aNames: TStrings): Integer;
-{ False, wenn die Sitzungsdatei dasselbe Projekt nennt wie die Projektdatei
-  (gemeinsamer Einheits-Name) oder wenn eine von beiden gar keine
-  Einheits-Datei nennt - dann ist nichts zu vergleichen und nichts belegt.
-  True nur, wenn beide Dateien nennen und kein einziger Name gemeinsam ist;
-  aSig nennt dann bis zu drei Sitzungs-Dateien fuer die Meldung. }
+{False if the session file names the same project as the project file
+  (common unit name) or if one of the two does not
+  Unity file - then nothing to compare and nothing occupied.
+  True only if both files are named and no single name is common;
+  aSig then calls up to three session files for the message.}
 function SessionStoreNamesForeignProject(const aProjectText, aSessionText: string;
   out aSig: string): Boolean;
 implementation
 
-{ Der Wert eines Attributes in einer Trage. Die IDE schreibt `Name="Debug"` und
-  `Active="Release"` — ohne Leerzeichen um das Gleichzeichen, mit doppeltem
-  Anfuehrungszeichen. **Nachsichtig seit Runde 266** (Befund PS-05 in
-  findings_qwen_flash_unsloth_q6): die enge Fassung las z. B. `Active = "Beta"`
-  und `Active='Beta'` nicht und meldete dann, die **Datei** nenne keine
-  eingestellte Bau-Weise — eine Aussage ueber den Leser. Das ist gefaehrlich,
-  weil lazbuild (lazxml) genau diese Schreibweisen akzeptiert: die Datei nennt
-  die Weise, nur der Leser verstand sie nicht. Erlaubt sind jetzt Leerraum um
-  das Gleichzeichen, einfache wie doppelte Anfuehrungszeichen und eine andere
-  Gross-/Kleinschreibung des Namens; der Name muss weiter an einer Grenze stehen
-  (`Value=` trifft nicht `MainValue=`). aOddSpelling sagt, wenn die Trage das
-  Attribut nannte, aber kein lesbarer Wert dabei herauskam — die Meldung darf
-  dann nicht behaupten, die Datei nenne das nicht. }
+{The value of an attribute in a carry. The IDE writes `Name="Debug" and
+  `Active="Release"" — without space around the same character, with double
+  Reference mark. **Indulgent since round 266** (finding PS-05 in
+  findings qwen flash unsloth q6): the narrow version read e.g. `Active = "Beta"`
+  and `Active='Beta'' and then reported the **file** does not name any
+  set construction mode — a statement about the reader. This is dangerous.
+  because lazbuild (lazxml) accepts exactly these spellings: the file name
+  The wise man, only the reader did not understand it. Empty space is now allowed
+  The same sign, simple as double characters and another
+  upper/lower case of the name; The name must remain on the border
+  ('Value=' does not match 'MainValue='). aOddSpelling says if the wearer
+  Name of the attribute, but no readable value came out of it – the message must be
+  then do not claim that the file does not name it.}
 function AttrOfTagHeadInfo(const aHead, aAttr: string;
   out aOddSpelling: Boolean): string;
 var i, n, m, stop: Integer;
@@ -165,21 +166,21 @@ begin
   Result := AttrOfTagHeadInfo(aHead, aAttr, odd);
 end;
 
-{ Das Zeichen an der Stelle, #0 ausserhalb — fuer die Grenze nach einem
-  Trage-Namen. }
+{The sign on the spot, #0 outside — for the border after a
+  part name.}
 function TextCharAt(const aText: string; aIndex: Integer): Char;
 begin
   if (aIndex < 1) or (aIndex > Length(aText)) then Exit(#0);
   Result := aText[aIndex];
 end;
 
-{ Die Stelle des `>`, das den Kopf der bei aOpen oeffnenden Trage schliesst. }
+{The place of the `>' that closes the head of the carrier opening at aOpen.}
 function ElementHeadEnd(const aText: string; aOpen: Integer): Integer;
 begin
   Result := Pos('>', aText, aOpen + 1);
 end;
 
-{ Endet die bei aOpen oeffnende Trage selbstschliessend (`/>`)? }
+{Does the wearer opening at aOpen end self-closing (`/>`)?}
 function SelfClosedElement(const aText: string; aOpen: Integer): Boolean;
 var stop: Integer;
 begin
@@ -187,10 +188,10 @@ begin
   Result := (stop > 0) and (TextCharAt(aText, stop - 1) = '/');
 end;
 
-{ Steht aPos in einer `ProjectSession`-Trage? Die IDE schreibt ihre Sitzung in
-  eine eigene Trage: in der Sitzungsdatei ist es die Wurzel, in der
-  Projektdatei (SessionStorage InProjectInfo) ein Unteranteil. Ohne
-  Schluss-Trage gilt der Rest der Datei als Sitzung. }
+{Is aPos in a ProjectSession wear? The IDE writes its session in
+  a separate carry: in the session file it is the root in which
+  Project file (SessionStorage InProjectInfo) a subset. Without
+  Closing wear, the rest of the file is considered a session.}
 function InsideSessionElement(const aText: string; aPos: Integer): Boolean;
 var at, open, close: Integer;
 begin
@@ -198,31 +199,31 @@ begin
   at := 1;
   while at <= Length(aText) do
   begin
-    { Die Zahl-Form von `Pos` sucht im selben Text ab einer Stelle, ohne den
-      Rest zu kopieren (Befund PS-02 in findings_qwen_flash_unsloth_q6): pro
-      Fund kopierte die alte Fassung den Rest der Datei und suchte darin. Sie
-      laeuft ueber **alle** Sitzungs-Tragen der Datei. Die Funde zaehlen jetzt
-      in der ganzen Datei. }
+    {The number form of `Pos` searches in the same text from a digit without the
+      Rest to copy (finding PS-02 in findings qwen flash unsloth q6): pro
+      Fund copied the old version of the rest of the file and searched it. See also:
+      Reads about **all** session wears of the file. The finds now count
+      throughout the file.}
     open := Pos('<ProjectSession', aText, at);
     if open = 0 then Exit;
-    if open > aPos then Exit;          { der Fund liegt vor jeder Trage hier }
-    { Befund PS-04 in findings_qwen_flash_unsloth_q6: der blosse Teiltext traf
-      auch einen Namen wie <ProjectSessionExtra, und eine **selbst
-      geschlossene** Trage (`<ProjectSession Items="3" />`, die die IDE schreibt,
-      wenn eine Sitzung keine Anteile hat) hat keinen Schluss - die alte Fassung
-      erklaerte damit jeden spaeteren Stand in der Datei als Sitzungsanteil.
-      Darum: nach dem Namen eine Grenze verlangen, und vor dem Schluss-Suchen
-      den Kopf ansehen. }
+    if open > aPos then Exit;          {The find is in front of every stretcher here}
+    {Finding PS-04 in findings qwen flash unsloth q6: the mere subtext met
+      also a name like <ProjectSessionExtra, and a ** itself
+      `<ProjectSession Items="3" />` which the IDE writes,
+      if a session has no shares) has no end - the old version
+      This explained each later status in the file as a session share.
+      Therefore: ask for the name of a border, and before the end search
+      look at the head.}
     case TextCharAt(aText, open + Length('<ProjectSession')) of
-      ' ', '/', '>': ;                 { der Trage-Namen endet hier }
+      ' ', '/', '>': ;                 {The name ends here.}
     else
       at := open + Length('<ProjectSession');
       Continue;
     end;
     if SelfClosedElement(aText, open) then
     begin
-      { eine leere Trage enthaelt nichts — nur die Stelle innerhalb ihres
-        Kopfes (zum Beispiel ein Attributwert) liegt in ihr }
+      {an empty stretcher contains nothing—only the place within her
+        Head (for example, an attribute value) lies in it}
       if (aPos >= open) and (aPos <= ElementHeadEnd(aText, open)) then
         Exit(True);
       at := ElementHeadEnd(aText, open) + 1;
@@ -231,7 +232,7 @@ begin
     close := Pos('</ProjectSession>', aText, open);
     if close = 0 then
     begin
-      Result := True;                  { offene Trage: Rest gilt als Sitzung }
+      Result := True;                  {open part: the rest counts as a session}
       Exit;
     end;
     if aPos <= close then
@@ -243,19 +244,19 @@ begin
   end;
 end;
 
-{ Die erste `BuildModes`-Trage, die ein Active-Attribut nennt. In der
-  Sitzungsdatei sieht sie so aus: `<BuildModes Active="Release"/>`. Die
-  Projektdatei nennt dasselbe Attribut normalerweise NICHT in ihrer eigenen
-  Trage - am vermessenen Bestand tun es aber doch 4 von 865 echten Dateien,
-  zum Beispiel /usr/share/lazarus/4.8.0/tools/icons_to_html/IconTable.lpi mit
-  `BuildModes Count="2" Active="Release"`, und keine einzige der 865 traegt
-  eine eigene Sitzung (Log build/probe_r217_store_paths.log). Die Sonde haelt
-  so einen Fund fuer eine gelesene Weise; aFromSessionElement sagt, wo er
-  wirklich stand. An der Projekt-Trage ist der Fund kein Lesefehler: lazbuild
-  waehlt genau diese Weise zuerst (Fixture /tmp/r217_bm/act mit Active="Beta"
-  in der Projekt-Trage und ohne jede Sitzung - --get-build-modes druckt Beta
-  vor Alpha und Gamma). Was eine andere Quelle ist, muss aber anders gemeldet
-  werden: eine Sitzung, die gar nicht da ist, darf nicht als Quelle stehen. } 
+{The first BuildModes wearer that calls an Active attribute. In the
+  Session file it looks like this: `<BuildModes Active="Release"/>`. The
+  Project file usually does NOT call the same attribute in its own
+  Carry - on the measured stock do it but 4 of 865 real files,
+  for example /usr/share/lazarus/4.8.0/tools/icons to html/IconTable.lpi with
+  `BuildModes Count="2" Active="Release"", and none of the 865 wears
+  a separate session (Log build/probe r217 store paths.log). The probe holds
+  such a find for a read manner; aFromSessionElement says where it
+  It really stood. At the project wear, the find is not a reading error: lazbuild
+  chooses exactly this way first (fixture /tmp/r217 bm/act with Active="Beta")
+  in the project wear and without any session --get-build-modes prints beta
+  before Alpha and Gamma. What is another source but must be reported differently
+  A meeting that is not there must not be the source.}
 function ActiveModeOfSessionText(const aText: string; out aModeName: string;
   out aFromSessionElement: Boolean; out aOddAttr: Boolean): Boolean;
 var at, stop, start: Integer; head: string; odd: Boolean;
@@ -267,41 +268,41 @@ begin
   start := 1;
   while start <= Length(aText) do
   begin
-    { Wieder die Zahl-Form von `Pos`: kein kopierter Rest, keine Kopie pro
-      Runde (Befund PS-02). Die Funde zaehlen in der ganzen Datei. }
+    {Again, the number form of `Pos`: no copied remainder, no copy per
+      Round (finding PS-02). The findings count throughout the file.}
     at := Pos('<BuildModes', aText, start);
     if at = 0 then Exit;
-    { stop ist die Stelle des `>` in der ganzen Datei; die Trage ist
-      `stop - at + 1` Zeichen lang. }
+    {stop is the location of the `>` in the whole file; the carrier is
+      `stop - at + 1` characters long.}
     stop := Pos('>', aText, at);
     if stop = 0 then Exit;
     head := Copy(aText, at, stop - at + 1);
     aModeName := Trim(AttrOfTagHeadInfo(head, 'Active', odd));
-    if odd then aOddAttr := True;   { Befund PS-05: Trage genannt, Wert unlesbar }
+    if odd then aOddAttr := True;   {Finding PS-05: part named, value unreadable}
     if aModeName <> '' then
     begin
       Result := True;
       aFromSessionElement := InsideSessionElement(aText, at);
       Exit;
     end;
-    start := at + Length('<BuildModes');   { weiter hinter dem Namen }
+    start := at + Length('<BuildModes');   {Further behind the name}
   end;
 end;
 
-{ Der Ordner, in dem die Lazarus-IDE ihre Sitzungen ablegt; darunter liegt der
-  Unterordner 'projectsessions'. Bewusst OHNE LCL gesucht (GetAppConfigDir ist
-  der Weg der IDE, aber die Terminal-CLI bindet kein LCL ein): gemessene Vorgabe
-  ist ~/.lazarus - lazbuild ohne --pcp liest und schreibt genau dort (Log
-  build/probe_r211_naming.log). Leer, wenn die Umgebung nichts hergibt. Bei
-  Lazarus selbst haengt diese Ablage von --pcp ab; eine Umgebungsvariable dafuer
-  beachtet lazbuild nicht (ebenda gemessen), die IDE setzte sie in allen
-  bisherigen Laeufen zusammen mit --pcp.
-  WARNUNG beim Aendern: Pascal vergleicht Namen gross/klein-los. Ein lokales
-  'storeDir' in einer aufrufenden Routine verdeckt diese Funktion still und
-  stillschweigend - der Aufruf wird zur Selbstzuweisung an einen leeren
-  lokalen Wert, ohne dass der Compiler auch nur eine Meldung zeigt. Genau so
-  war der erste Stand dieser Runde falsch; das Gegenstueck heisst darum
-  'cfgDir'. } 
+{The folder in which the Lazarus-IDE holds its sessions; This is below the
+  Subfolder 'project sessions'. Consciously WITHOUT LCL sought (GetAppConfigYou are
+  the path of the IDE, but the terminal CLI does not include an LCL): measured default
+  is ~/.lazarus - lazbuild without --pcp reads and writes right there (log)
+  build/probe r211 naming.log. Empty if the environment gives nothing. In
+  Lazarus itself takes this deposit from --pcp; an environment variable for
+  does not notice lazbuild (i.e. measured), the IDE put them in all
+  previous runs together with --pcp.
+  WARNING when changing: Pascal compares names large/small-loss. A local
+  'storeDir' in a calling routine silently conceals this function and
+  tacitly - the call becomes self-assignment to an empty
+  local value without the compiler showing even one message. Just like that
+  was the first state of this round wrong; The opposite is called
+  'cfgDir'.}
 function SessionStoreDirFromEnv(const aExplicitDir, aConfigDir,
   aLocalAppData, aHome: string): string;
 var d: string;
@@ -310,15 +311,15 @@ begin
   if d <> '' then Exit(d);
   d := Trim(aConfigDir);
   if d <> '' then Exit(d);
-  { Befund PS-03 in findings_qwen_flash_unsloth_q6: `LOCALAPPDATA` fragte die
-    Funktion **ohne Plattformpruefung** ab. Auf Linux existiert die Variable in
-    echten Umgebungen (Wein-Laeufe, Misch-Container, CI-Vorlagen, die
-    Windows-Werkzeuge mit derselben Umgebung starten). Dann sucht die Funktion
-    in <LOCALAPPDATA>/lazarus, findet dort nichts und meldt
-    'gelesen wird die Vorgabe der Umgebung' mit einem Pfad, der nie die Vorgabe
-    der Umgebung war - die Suche faellt auf 'was alle Weisen zusammen nennen'
-    zurueck (src/core/lm.projectscan.pas), also auf mehr freigegebene Ordner,
-    als die IDE freigaebe. }
+  {Finding PS-03 in findings qwen flash unsloth q6: `LOCALAPPDATA` was queried
+    **without platform validation**. On Linux, this variable exists in real
+    environments (Wine runs, mixed containers, CI templates) that launch
+    Windows tools with the same environment. The function then searches in
+    <LOCALAPPDATA>/lazarus, finds nothing there and reports
+    'the environment preset is read' with a path that was never the preset:
+    the search falls back to 'what all platforms call together'
+    (src/core/lm.projectscan.pas), i.e. more shared folders than the IDE
+    releases.}
   {$IFDEF WINDOWS}
   d := Trim(aLocalAppData);
   if d <> '' then Exit(IncludeTrailingPathDelimiter(d) + 'lazarus');
@@ -328,10 +329,10 @@ begin
   Result := '';
 end;
 
-{ Dieselbe Regel, nur aus der Umgebung geholt. Die Regel selbst steht in der
-  reinen Funktion oben: FPC 3.2.2 hat keinen zuverlaessigen Umgebungs-Setter im
-  Prozess (Runde 211, Log build/probe_r211_store.nolog.sh), darum muss eine
-  Pruefung die vier Werte durchgeben koennen, statt die Umgebung zu verbiegen. }
+{Same rule, only brought from the environment. The rule itself is in the
+  pure function above: FPC 3.2.2 does not have a reliable environment setter in
+  Process (round 211, Log build/probe r211 store.nolog.sh), therefore a
+  Testing the four values can pass through instead of bending the environment.}
 function StoreDir(const aExplicitDir: string): string;
 begin
   Result := SessionStoreDirFromEnv(aExplicitDir,
@@ -340,10 +341,10 @@ begin
     GetEnvironmentVariable('HOME'));
 end;
 
-{ Die Umgebungsvorgabe nach aussen: dieselbe Regel, die StoreDir intern
-  benutzt, nur ohne ausdriueckliche Vorgabe. } 
-{ Die Umgebungsvorgabe nach aussen: dieselbe Regel, die StoreDir intern
-  benutzt, nur ohne ausdriueckliche Vorgabe. } 
+{External environment specification: same rule that StoreDir uses internally
+  used, only without express specification.}
+{External environment specification: same rule that StoreDir uses internally
+  used, only without express specification.}
 function IDESessionStoreDir: string;
 begin
   Result := StoreDir('');
@@ -358,19 +359,19 @@ begin
   i := 1;
   while i <= Length(aText) do
   begin
-    { Befund PS-02 in findings_qwen_flash_unsloth_q6: pro Fund wurden hier
-      **zwei** Kopien des Resttextes gebaut (:267 und :270 der alten Fassung).
-      Am vermessenen Bestand (Kopftext :86-89, 393 echte Sitzungsdateien) nennen
-      alle Dateinamen, grosse Projekte mehrere Hundert bis Tausend — die
-      Funktion skalierte damit mit Trefferzahl mal Dateigroesse, und
-      `SessionStoreNamesForeignProject` ruft sie zweimal pro Pruefung,
-      `ProjectSessionBuildMode` diese Pruefung fuer jede Datei der IDE-Ablage
-      beim ersten Projektoeffnen. Jetzt sucht `Pos` mit Zahl im selben Text;
-      alle Stellen zaehlen in der ganzen Datei. }
+    {Finding PS-02 in findings_qwen_flash_unsloth_q6: for each hit two copies of
+      the rest text were built here (:267 and :270 of the old version). In the
+      measured corpus (header :86-89, 393 real session files), all file names
+      are named; large projects have several hundred to a thousand. The
+      function therefore scaled with hit count times file size, and
+      `SessionStoreNamesForeignProject` calls it twice per check,
+      `ProjectSessionBuildMode` runs this check for each IDE session file during
+      the first project open. Now `Pos` searches with a number in the same text;
+      count all digits throughout the file.}
     p := Pos('<Filename', aText, i);
     if p = 0 then Break;
-    base := p + 1;                     { wie damals `Copy(rest, p + 1, …)`:
-                                         hinter dem '<' des Tragen-Namens }
+    base := p + 1;                     {wie damals `Copy(rest, p + 1, …)`:
+                                         behind the '<' of the part name}
     gt := Pos('>', aText, base);
     q := Pos('Value="', aText, base);
     if (q > 0) and ((gt = 0) or (q < gt)) then
@@ -381,12 +382,12 @@ begin
       val := Trim(val);
       if val <> '' then
       begin
-        { uebrig bleibt die nackte Datei: die echten Sitzungsdateien nennen
-  Windows-Pfade (Log build/probe_r213_abs.log), und FPCs ExtractFileName
-  zerlegt auch auf Linux am Ruckstrich - an der Sonde gemessen: 
+        {the naked file remains: call the real session files
+  Windows paths (Log build/probe r213 abs.log), and FPCs ExtractFileName
+  decomposed also on Linux on the back stroke - measured on the probe:
   ExtractFileName('src\EIGEN1.Pas') = 'EIGEN1.Pas' (Log
-  build/probe_r213_exfn.log). Eine eigene Umwandlung der Ruckstriche waere
-  toter Ballast. } 
+  build/probe r213 exfn.log. A conversion of their own backwardness would be
+  dead weight.}
         nm := ExtractFileName(val);
         if nm <> '' then
         begin
@@ -395,7 +396,7 @@ begin
         end;
       end;
     end;
-    i := p + Length('<Filename');     { hinter dem Namen der Trage weiter }
+    i := p + Length('<Filename');     {Behind the name of the}
   end;
 end;
 
@@ -412,11 +413,11 @@ begin
   sessV := TStringList.Create;
   seen := TStringList.Create;
   projSorted := TStringList.Create;
-  { Beide Nachschlage-Listen sind sortiert: `IndexOf` sucht dann binar statt
-    Zeile fuer Zeile. Ohne das ware die Zahl der Vergleiche Sitzungs-Namen mal
-    Projekt-Namen plus Sitzungs-Namen mal Sitzungs-Namen — bei einem grossen
-    Projekt (die IDE-Ablage haelt leicht mehrere Tausend Namen) genau die
-    quadratische Form, die Befund PS-02 fuer die Suche anprangert. }
+  {Both lookup lists are sorted: `IndexOf` then searches binary instead
+    line for line. Without that, the number of comparisons would be session names times
+    Project names plus session names times session names — for a large
+    Project (the IDE filing easily holds several thousand names) exactly the
+    square shape, denouncing the finding PS-02 for the search.}
   seen.Sorted := True;
   projSorted.Sorted := True;
   try
@@ -424,24 +425,24 @@ begin
     SessionUnitNames(aSessionText, sessV);
     projSorted.Assign(projV);
     if (projV.Count = 0) or (sessV.Count = 0) then Exit;
-    { Befund PS-01 in findings_qwen_flash_unsloth_q6: die alte Antwort
-      'nicht fremd' gab schon **ein** zusammenfallender Nacktnamen. Die Ablage
-      schluesselt aber nach dem Projektnamen
-      (`<ConfigDir>/projectsessions/<Projektname>.lps`, unten in
-      `ProjectSessionBuildMode`), und zwei Projekte gleichen Namens haben
-      typisch gleich heissende Einheiten — `projekt1.lpr`, `unit1.pas` und
-      `main.pas` schreibt die IDE beim Anlegen selbst. Genau der Fall, den der
-      Kommentar als Anlass nannte (zwei Projekte, gleicher Name, anderer Ordner),
-      liess die Pruefung also durch: ueber `ReadProjectSearchPaths`
-      (src/core/lm.projectscan.pas) waren damit Suchpfade eines fremden Baums
-      geteilt. Der Projektpfad steht in der Sitzungsdatei nicht, ganz pruefen ist
-      unmoeglich — aber die Antwort 'fremd' darf nicht schon bei einem einzigen
-      Zufallstreffer zurueckgenommen werden. }
+    {Finding PS-01 in findings qwen flash unsloth q6: the old answer
+      'No stranger' already gave *** a coincident nude name. The filing
+      but after the project name
+      (`<ConfigDir>/projectsessions/<ProjectName>.lps`, below in
+      `ProjectSessionBuildMode`), and have two projects of the same name
+      Typically identical units — `project1.lpr`, `unit1.pas` and
+      `main.pas` writes the IDE itself when creating. Exactly the case where the
+      Comment given as an occasion (two projects, same name, different folders),
+      So let the test pass: about `ReadProjectSearchPaths `
+      (src/core/lm.projectscan.pas) were thus search paths of a foreign tree
+      divided. The project path is not in the session file, is completely checked
+      Impossible - but the answer 'foreign' must not already be given to a single
+      random hits are taken back.}
     shared := 0;
     sharedSource := 0;
     for j := 0 to sessV.Count - 1 do
     begin
-      if seen.IndexOf(sessV[j]) >= 0 then Continue;   { jeder Name nur einmal }
+      if seen.IndexOf(sessV[j]) >= 0 then Continue;   {Each name only once}
       seen.Add(sessV[j]);
       i := projSorted.IndexOf(sessV[j]);
       if i >= 0 then
@@ -452,17 +453,17 @@ begin
           Inc(sharedSource);
       end;
     end;
-    { Zwei Zeichen nennen dieselbe Quelle: eine gemeinsame **Projektquell-**
-      datei (`.lpr`, `.lpk`, `.lpi` — die nennt eine Sitzung nur, wenn sie
-      dasselbe Projekt offen hatte) oder ein deutlicher Anteil gemeinsamer
-      Namen (mindestens ein Viertel der Sitzungs-Namen). }
+    {Two characters name the same source: a common **project source**
+      file (`.lpr`, `.lpk`, `.lpi`) — which names a session only if it had the
+      same project open) or a significant share of common names (at least one
+      quarter of the session names).}
     if sharedSource > 0 then Exit;
     if (shared > 0) and (shared * 4 >= sessV.Count) then Exit;
     Result := True;
-    { Die Meldung nennt die Zahlen: wie viele Dateien die Sitzung nennt, wie
-      viele davon dieses Projekt kennt, und ein paar Namen als Beleg. }
-    aSig := IntToStr(sessV.Count) + ' genannt, ' + IntToStr(shared) +
-      ' aus diesem Projekt: ';
+    {The message gives the numbers: how many files the session calls, how
+      Many of them know this project, and a few names as evidence.}
+    aSig := IntToStr(sessV.Count) + ' named, ' + IntToStr(shared) +
+      ' from this project: ';
     n := 0;
     for j := 0 to sessV.Count - 1 do
     begin
@@ -513,9 +514,9 @@ begin
     cfgDir := StoreDir(aStoreDir);
     if cfgDir = '' then
     begin
-      aWhere := 'die Ablage der IDE ist nicht zu bestimmen: weder '
-        + 'LAZARUS_CONFIG_DIR noch HOME (oder LOCALAPPDATA auf Windows) ist '
-        + 'genannt, SessionStorage ' + storage;
+      aWhere := 'the IDE store cannot be determined: neither '
+        + 'LAZARUS_CONFIG_DIR nor HOME (or LOCALAPPDATA on Windows) is '
+        + 'named, SessionStorage ' + storage;
       Exit;
     end;
     fromStore := True;
@@ -525,14 +526,14 @@ begin
   end
   else if CompareText(storage, 'None') = 0 then
   begin
-    aWhere := 'SessionStorage None: die Projektdatei legt ueberhaupt keine '
-      + 'Sitzung ab, die eingestellte Bau-Weise ist nirgends zu lesen';
+    aWhere := 'SessionStorage None: the project file stores no session at all; '
+      + 'the configured build mode cannot be read anywhere';
     Exit;
   end
   else
   begin
     aWhere := 'SessionStorage ' + storage +
-      ' legt die Sitzung nicht in den Projektordner';
+      ' does not store the session in the project directory';
     Exit;
   end;
   if sessFile = '' then
@@ -540,29 +541,29 @@ begin
     if ActiveModeOfSessionText(aProjectText, aModeName, fromSession,
       modeOdd) then
     begin
-      { Zwei Grundlagen, gemessen an 18 echten Dateien ohne SessionStorage-
-        Vermerk: 4 davon nennen Active in ihrer EIGENEN Bau-Weisen-Trage, eine
-        einzige Sitzung in der Projektdatei findet der Bestand nicht (Log
-        build/probe_r217_store_paths.log). } 
+      {Two basics, measured on 18 real files without SessionStorage-
+        Note: 4 of these call Active in their OWN Build Wise Wear, one
+        only session in the project file does not find the stock (log)
+        build/probe_r217_store_paths.log).}
       if fromSession then
-        aWhere := 'Sitzung in der Projektdatei selbst'
+        aWhere := 'session in the project file itself'
       else
-        aWhere := 'Bau-Weisen-Trage der Projektdatei selbst (keine eigene '
-          + 'Sitzung darin)';
+        aWhere := 'build-mode entry of the project file itself (no separate '
+          + 'session in it)';
       Result := True;
     end
     else
     begin
-      aWhere := 'die Projektdatei selbst nennt keine eingestellte Bau-Weise' +
+      aWhere := 'the project file itself names no configured build mode' +
         ' (SessionStorage InProjectInfo)';
       if modeOdd then
-        { Befund PS-05 in findings_qwen_flash_unsloth_q6: ohne diesen Zusatz
-          waere die Aussage ueber die Datei eine Aussage ueber den Leser. }
-        aWhere := aWhere + ' - die Bau-Weisen-Trage nannte `Active`, aber nicht'
-          + ' in einer Schreibweise, die diese Lesung versteht';
+        {Finding PS-05 in findings qwen flash unsloth q6: without this addition
+          If the statement about the file is a statement about the reader.}
+        aWhere := aWhere + ' - the build-mode entry named `Active`, but not'
+          + ' in a spelling this reader understands';
       if storageOdd then
-        aWhere := aWhere + '; dasselbe gilt fuer den Wert der'
-          + ' SessionStorage-Trage';
+        aWhere := aWhere + '; the same applies to the value of the'
+          + ' SessionStorage entry';
     end;
     Exit;
   end;
@@ -571,15 +572,15 @@ begin
     if fromStore then
     begin
       if Trim(aStoreDir) <> '' then
-        aWhere := 'keine IDE-Sitzungsdatei ' + sessFile
-          + ' - die vorgelegte Ablage ist durchsucht'
+        aWhere := 'no IDE session file ' + sessFile
+          + ' - the supplied store was searched'
       else
-        aWhere := 'keine IDE-Sitzungsdatei ' + sessFile + ' - die Ablage folgt '
-          + 'dem --pcp der IDE, gelesen wird die Vorgabe der Umgebung';
+        aWhere := 'no IDE session file ' + sessFile + ' - the store follows '
+          + 'the IDE --pcp; the environment default was read';
     end
     else
-      aWhere := 'keine Sitzungsdatei ' + ExtractFileName(sessFile) +
-        ' im Projektordner';
+      aWhere := 'no session file ' + ExtractFileName(sessFile) +
+        ' in the project directory';
     Exit;
   end;
   sess := TStringList.Create;
@@ -589,25 +590,25 @@ begin
     except
       on E: Exception do
       begin
-        aWhere := 'Sitzungsdatei ' + ExtractFileName(sessFile) +
-          ' nicht lesbar (' + E.Message + ')';
+        aWhere := 'session file ' + ExtractFileName(sessFile) +
+          ' not readable (' + E.Message + ')';
         Exit;
       end;
     end;
     if fromStore and SessionStoreNamesForeignProject(aProjectText, sess.Text,
       storeSig) then
     begin
-      { Die Ablage schluesselt nur nach dem Projektnamen: zwei Projekte
-        gleichen Namens teilen sich eine Datei. Eine Sitzung, die von ihren
-        Einheiten kaum eine dieses Projekts nennt und keine gemeinsame
-        Projektquelldatei (.lpr, .lpk, .lpi), gehoert zu einem anderen - und
-        ihre Blocke wuerden Ordner freigeben, die dieses Projekt nie sucht
-        (Befund PS-01 in findings_qwen_flash_unsloth_q6). } 
-      aWhere := 'die IDE-Sitzungsdatei ' + sessFile + ' nennt zu wenig '
-        + 'Einheits-Dateien dieses Projekts (' + storeSig + ') und keine '
-        + 'gemeinsame Projektquelldatei - sie '
-        + 'stammt offenbar von einem anderen Projekt gleichen Namens: die '
-        + 'Ablage schluesselt nur nach dem Projektnamen';
+      {The filing is only after the project name: two projects
+        The same name shares a file. A meeting of his
+        units hardly name any of this project and no common
+        Project source file (.lpr, .lpk, .lpi), belongs to another - and
+        their blocks would release folders that this project never seeks
+        (Finding PS-01 in findings_qwen_flash_unsloth_q6).}
+      aWhere := 'the IDE session file ' + sessFile + ' names too few '
+        + 'unit files of this project (' + storeSig + ') and no '
+        + 'shared project source file - it '
+        + 'apparently comes from another project with the same name: the '
+        + 'store keys only by the project name';
       Exit;
     end;
     if aSessionText <> nil then
@@ -619,24 +620,24 @@ begin
       modeOdd) then
     begin
       if fromStore then
-        aWhere := 'IDE-Sitzungsdatei ' + sessFile
+        aWhere := 'IDE session file ' + sessFile
       else
-        aWhere := 'Sitzungsdatei ' + ExtractFileName(sessFile);
+        aWhere := 'session file ' + ExtractFileName(sessFile);
       Result := True;
     end
     else
     begin
-      val := 'Sitzungsdatei ' + ExtractFileName(sessFile) +
-        ' nennt keine eingestellte Bau-Weise';
+      val := 'session file ' + ExtractFileName(sessFile) +
+        ' names no configured build mode';
       if fromStore then
-        val := 'IDE-Sitzungsdatei ' + sessFile +
-          ' nennt keine eingestellte Bau-Weise';
+        val := 'IDE session file ' + sessFile +
+          ' names no configured build mode';
       if modeOdd then
-        { Befund PS-05 in findings_qwen_flash_unsloth_q6: die Datei nannte die
-          Weise, nur die Lesung verstand ihre Schreibweise nicht — ohne diesen
-          Zusatz behauptet die Meldung das Falsche. }
-        val := val + ' - sie nannte `Active`, aber nicht in einer Schreibweise,'
-          + ' die diese Lesung versteht';
+        {Finding PS-05 in findings qwen flash unsloth q6: the file named the
+          Wise, only the reading did not understand its spelling—without this
+          In addition, the message claims the wrong thing.}
+        val := val + ' - it named `Active`, but not in a spelling that'
+          + ' this reader understands';
       aWhere := val;
       aModeName := '';
     end;
@@ -645,7 +646,7 @@ begin
   end;
 end;
 
-{ Liegt ein Ordner in einem anderen? Ohne Trenner verglichen, waehre
-  '/projekt' ein Innen von '/projekt2' - ein falsch freigegebener Ordner ist
-  genau der Fall, den die Wurzel-Pruefung verhindern soll. }
+{Is one folder in another? Compared without separators, the
+  '/project' is an inside of '/project2' - a falsely shared folder is
+  This is exactly the case that root verification is supposed to prevent.}
 end.

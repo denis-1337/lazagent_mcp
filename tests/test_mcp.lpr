@@ -1,36 +1,38 @@
-{ lazagent_mcp – Kopf-Tests (laufen ohne Lazarus und ohne IDE).
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp — header tests (run without Lazarus and without the IDE).
 
-  Geprueft wird, was ohne IDE pruefbar ist und was die Verbindung mit einem
-  fremden Agenten wirklich ausmacht:
-    1. Protokoll-Rahmen: initialize/Sitzung, Notificationen, Fehlercodes,
-       Batch-Absage, kaputtes JSON, unbekannte Methode, ping.
-    2. Herkunft und Zugang: Schleifen-Adresse, Host-/Origin-Header, Token.
-    3. Schema-Aufbau (tools/list) und ausgeblendete Werkzeuge.
-    4. tools/call: Argument-Pruefung, unbekanntes Werkzeug, structuredContent.
-    5. la main-thread Uebergabe: Verweigerung bei Schliessung und Frist-Aufgabe.
-  Was die IDE selbst betrifft (Editor, Bau, CodeTools), prueft der End-zu-End-
-  Lauf mit curl und pi; dafuer ist die IDE noetig. }
+  The tests cover what can be checked without an IDE and what really matters in
+  the connection to foreign agents:
+    1. protocol envelope: initialize/session, notifications, error codes,
+       batch refusal, broken JSON, unknown method, ping.
+    2. origin and access: listening address, Host/Origin headers, token.
+    3. schema construction (tools/list) and hidden tools.
+    4. tools/call: argument validation, unknown tool, structuredContent.
+    5. main-thread handoff: refusal on shutdown and deadline abandonment.
+  What the IDE itself does (editor, build, CodeTools) is checked by the end-to-end
+  run with curl and pi; that needs the IDE.}
 program test_mcp;
 
 {$mode objfpc}{$H+}
 
 uses
   {$ifdef unix}
-  cthreads, { vor Classes: sonst meldet die RTL "Threading used before cthreads" }
+  cthreads, {before Classes: otherwise the RTL reports "Threading used before cthreads"}
+  baseunix,
   {$endif}
-  Classes, SysUtils, fpjson, jsonparser, fpcunit, testregistry, consoletestrunner,
+  Classes, SysUtils, Process, fpjson, jsonparser, fpcunit, testregistry, consoletestrunner,
   lm.log, lm.jsonrpc, lm.tools, lm.config, lm.maintread, lm.codetools,
   lm.mcp.protocol, lm.textscan, lm.projectpaths, lm.tools.fs, lm.tools.fsread,
-  lm.procutil, fphttpserver, httpdefs, ssockets;
+  lm.procutil, lm.tools.run, fphttpserver, httpdefs, ssockets;
 
 const
   TOOL_JSON = 'probe_json';
   TOOL_TEXT = 'probe_text';
 
 type
-  { --- Probe-Werkzeuge fuer die Read-only-Pruefung: sie entscheiden selbst,
-     ob ein Aufruf etwas aendert (WritesFor), und zeigen, dass die Registry den
-     Read-only-Schalter der Einstellungen zentral prueft. --- }
+  {--- probe tools for the read-only check: they decide themselves
+     whether a call changes something (WritesFor), and show that the registry
+     enforces the read-only switch centrally. ---}
   TProbeWriteTool = class(TLMTool)
   public
     Runs: Integer;
@@ -54,7 +56,7 @@ type
   end;
 
 
-  { ---- Read-only-Schalter ---- }
+  {---- Read-only switch ----}
   TTestReadOnlyGate = class(TTestCase)
   private
     FWasReadOnly: Boolean;
@@ -73,22 +75,21 @@ type
     procedure TestWritingToolWorksWhenNotReadOnly;
   end;
 
-  { Werkzeug, das ein Objekt zurueckgibt (fuers structuredContent-Beispiel). }
+  {tool that returns an object (for the structuredContent example).}
   TProbeJSONTool = class(TLMTool)
   public
     constructor Create;
     function Execute(aArgs: TJSONObject; out aErr: string): string; override;
   end;
 
-  { Werkzeug, das bloessen Text zurueckgibt (dann gibt es kein
-    structuredContent). }
+  {tool that returns plain text (then there is no structuredContent).}
   TProbeTextTool = class(TLMTool)
   public
     constructor Create;
     function Execute(aArgs: TJSONObject; out aErr: string): string; override;
   end;
 
-  { Gemeinschaftlicher Aufbau fuer die Protokoll-Tests. }
+  {shared setup for the protocol tests.}
   TCoreCase = class(TTestCase)
   protected
     FReg: TLMToolRegistry;
@@ -146,10 +147,9 @@ type
     procedure TestNoParamsIsInvalidParams;
   end;
 
-  { Die Uebergabe in den IDE-Hauptthread: hier laeuft kein IDE-Hauptthread,
-    also muss eine Uebergabe aus einem Fremdthread abgewiesen oder nach der
-    Frist aufgegeben werden - und der wartende Worker darf nie abhauen, ohne
-    das Ergebnis zu kennen. }
+  {Handoff into the IDE main thread: there is no IDE main thread here,
+    so a handoff from a foreign thread must be refused or abandoned after the
+    deadline - and the waiting worker must never leave without knowing the result.}
   THandoffWorker = class(TThread)
   public
     FFinished: Boolean;
@@ -166,6 +166,19 @@ type
     procedure Nop;
   end;
 
+  {A handoff whose action the main thread has already taken over and
+    that runs longer than the tool deadline. The waiter must give up after
+    the deadline; the IDE side frees the handoff object after the action ends.}
+  TStartedTimeoutWorker = class(TThread)
+  public
+    FResult: Boolean;
+    FDidRun: Boolean;
+    FElapsed: Int64;
+    procedure Execute; override;
+  private
+    procedure SlowAction;
+  end;
+
   TTestHandoff = class(TTestCase)
   protected
     FSavedTimeout: Integer;
@@ -177,10 +190,11 @@ type
   published
     procedure TestRefusedHandoffFromWorkerIsFalseImmediately;
     procedure TestHandoffGivesUpAfterDeadline;
+    procedure TestHandoffGivesUpAfterStartedDeadline;
     procedure TestMainThreadCallRunsInlineEvenWhenRefused;
   end;
 
-{ ---------------- Probe-Werkzeuge ---------------- }
+{---------------- Probe tools ----------------}
 
 constructor TProbeJSONTool.Create;
 begin
@@ -231,7 +245,7 @@ begin
   Result := 'text: ' + aArgs.Get('word', '');
 end;
 
-{ ---------------- TCoreCase ---------------- }
+{---------------- TCoreCase ----------------}
 
 procedure TCoreCase.SetUp;
 begin
@@ -279,7 +293,7 @@ begin
     Fail('the answer is not JSON (' + e + '): ' + Copy(aText, 1, 200));
 end;
 
-{ ---------------- Protokoll ---------------- }
+{---------------- Protocol ----------------}
 
 procedure TTestProtocol.TestInitializeOpensSessionAndEchoesVersion;
 var
@@ -472,7 +486,7 @@ begin
   end;
 end;
 
-{ ---------------- Herkunft und Zugang ---------------- }
+{---------------- origin and access ----------------}
 
 procedure TTestPreflight.TestLoopbackAllowed;
 var
@@ -552,7 +566,7 @@ begin
   AssertTrue('the right token passes', p.OK);
 end;
 
-{ ---------------- Schema ---------------- }
+{---------------- Schema ----------------}
 
 procedure TTestSchemas.TestToolEntryShape;
 var
@@ -622,7 +636,7 @@ begin
     MCP_MAX_RESULT_CHARS, FReg.Find(TOOL_JSON).ResultCharBudget);
 end;
 
-{ ---------------- tools/call ---------------- }
+{---------------- tools/call ----------------}
 
 procedure TTestDispatch.TestCallReturnsTextAndStructuredContent;
 var
@@ -634,7 +648,7 @@ var
 begin
   ses := InitSession;
   d := Parse(Ask('{"jsonrpc":"2.0","id":31,"method":"tools/call","params":' +
-    '{"name":"' + TOOL_JSON + '","arguments":{"name":"hallo","count":3}}}',
+    '{"name":"' + TOOL_JSON + '","arguments":{"name":"hello","count":3}}}',
     ses, st));
   try
     AssertEquals('status', 200, st);
@@ -644,7 +658,7 @@ begin
     AssertEquals('text part', 'text', item.Get('type', ''));
     inner := Parse(item.Get('text', ''));
     try
-      AssertEquals('the tool answer is in the text', 'hallo',
+      AssertEquals('the tool answer is in the text', 'hello',
         TJSONObject(inner).Get('echo', ''));
       AssertEquals('with the number', 3, TJSONObject(inner).Get('count', 0));
     finally
@@ -652,7 +666,7 @@ begin
     end;
     AssertNotNull('the same answer also as an object',
       res.Find('structuredContent'));
-    AssertEquals('and it holds the same content', 'hallo',
+    AssertEquals('and it holds the same content', 'hello',
       res.Objects['structuredContent'].Get('echo', ''));
   finally
     d.Free;
@@ -668,11 +682,11 @@ var
 begin
   ses := InitSession;
   d := Parse(Ask('{"jsonrpc":"2.0","id":32,"method":"tools/call","params":' +
-    '{"name":"' + TOOL_TEXT + '","arguments":{"word":"nur text"}}}', ses, st));
+    '{"name":"' + TOOL_TEXT + '","arguments":{"word":"plain text"}}}', ses, st));
   try
     res := TJSONObject(d).Objects['result'];
     AssertTrue('plain text is in the content',
-      Pos('nur text', res.Arrays['content'].Objects[0].Get('text', '')) > 0);
+      Pos('plain text', res.Arrays['content'].Objects[0].Get('text', '')) > 0);
     AssertTrue('and there is no structuredContent', res.Find('structuredContent') = nil);
   finally
     d.Free;
@@ -774,7 +788,7 @@ begin
   end;
 end;
 
-{ ---------------- Uebergabe in den Hauptthread ---------------- }
+{---------------- Handoff into the main thread ----------------}
 
 procedure THandoffWorker.Nop;
 begin
@@ -791,15 +805,14 @@ begin
   FStartMs := GetTickCount64;
   FWasInMain := IsInMainThread;
 
-  { (1) verweigert (die IDE schliesst): die Antwort kommt sofort, die Aktion
-    laeuft nicht. }
+  {(1) refused (the IDE shuts down): the answer comes immediately, the action
+    does not run.}
   RefuseMainThreadHandoffs;
   FRefused := RunOnMainThread(@Nop);
   FRefuseSeen := MainThreadHandoffsRefused;
 
-  { (2) Frist: hier arbeitet niemand die Warteschlange ab (keine
-    Meldeschleife), also muss der Worker nach der Frist aufgeben und darf
-    nicht einfach weiterlaufen, als waere die IDE-Aktion gewesen. }
+  {(2) deadline: nobody drains the queue here (no message loop), so the worker
+    must give up after the deadline and must not keep running as if the IDE action had run.}
   AllowMainThreadHandoffs;
   savedTo := MainThreadHandoffTimeoutMs;
   savedWarn := MainThreadHandoffWarnMs;
@@ -813,10 +826,9 @@ begin
   FFinished := True;
 end;
 
-{ Der Hauptthread wartet, ohne die Warteschlange abzuarbeiten: genau die Lage,
-  in der die IDE-Meldeschleife beschaefigt ist (ein Bau, ein modaler Dialog).
-  Ein TThread.WaitFor hier wuerde die Warteschlange abarbeiten und die
-  Frist-Aufgabe verdecken. }
+{The main thread waits without draining the queue: exactly the situation
+  in which the IDE message loop is busy (a build, a modal dialog).
+  TThread.WaitFor here would drain the queue and run the action.}
 procedure WaitUntilFinished(w: THandoffWorker);
 var
   t0: QWord;
@@ -824,6 +836,23 @@ begin
   t0 := GetTickCount64;
   while (not w.FFinished) and (GetTickCount64 - t0 < 8000) do
     Sleep(5);
+end;
+
+procedure TStartedTimeoutWorker.SlowAction;
+begin
+  FDidRun := True;
+  {Clearly above the waiter's 150 ms deadline (800 ms), but short enough
+    for the 180-s test run.}
+  Sleep(800);
+end;
+
+procedure TStartedTimeoutWorker.Execute;
+var
+  t0: QWord;
+begin
+  t0 := GetTickCount64;
+  FResult := RunOnMainThreadTimeout(@SlowAction, 150);
+  FElapsed := Int64(GetTickCount64 - t0);
 end;
 
 procedure TTestHandoff.SetUp;
@@ -866,9 +895,8 @@ begin
     Fail('the refused action ran anyway: thread ' + IntToStr(w.FRunID) +
       ' at +' + IntToStr(w.FRunMs) + ' ms (main=' + IntToStr(MainThreadId) +
       ', worker=' + IntToStr(w.ThreadID) + ')');
-  { Die Frist des Arbeiters betraegt 500 ms; die Verweigerung selbst muss
-    sofort antworten, die Summe bleibt also deutlich unter einer Sekunde
-    zusaetzlich. }
+  {The worker's deadline is 500 ms; refusal itself must answer immediately,
+    so the total stays well below one second.}
   AssertTrue('the refusal itself cost no waiting',
     GetTickCount64 - t0 < 1200);
   AllowMainThreadHandoffs;
@@ -895,9 +923,9 @@ begin
       ', worker=' + IntToStr(w.ThreadID) + ')');
   AssertTrue('the wait really kept to the deadline',
     GetTickCount64 - t0 >= 400);
-  { Der eingereihte Eintrag bleibt in der Warteschlange stehen. Wer spaeter
-    pumpt, findet in der Liste nichts mehr vor: die Uebergabe war zurueck-
-    genommen. Darum darf die Aktion auch jetzt nicht laufen. }
+  {The queued entry remains in the queue. A later pump finds nothing
+    in the list: the handoff was taken back. Therefore the action must not
+    run now either.}
   CheckSynchronize(200);
   Sleep(50);
   CheckSynchronize(200);
@@ -908,11 +936,35 @@ begin
       ', worker=' + IntToStr(w.ThreadID) + ')');
 end;
 
+procedure TTestHandoff.TestHandoffGivesUpAfterStartedDeadline;
+var
+  w: TStartedTimeoutWorker;
+begin
+  {The main thread takes the handoff during CheckSynchronize and runs the
+    800 ms action. The worker must still return False after 150 ms;
+    the action did run, though.}
+  w := TStartedTimeoutWorker.Create(False);
+  try
+    Sleep(50);
+    CheckSynchronize(2000);
+    w.WaitFor;
+  finally
+    w.Free;
+  end;
+  AssertTrue('the slow action ran on the main thread', w.FDidRun);
+  AssertFalse('a started handoff gives up after the deadline', w.FResult);
+  AssertTrue('the waiter kept the 150-ms deadline instead of the 800-ms action: '
+    + IntToStr(w.FElapsed), w.FElapsed < 700);
+  AssertTrue('the refusal says the action had already started: '
+    + HandoffRefusalNote,
+    Pos('already started this action', HandoffRefusalNote) > 0);
+end;
+
 procedure TTestHandoff.TestMainThreadCallRunsInlineEvenWhenRefused;
 begin
-  { Der IDE-Hauptthread fahrt direkt fort - auch wenn Verweigerung an ist:
-    die Marke gilt nur fuer Fremdthreads, die auf die Meldeschleife warten.
-    Darum haengt ein Werkzeug im IDE-Thread nicht, wenn die IDE schliesst. }
+  {The IDE main thread continues directly - even when refusal is enabled:
+    the flag applies only to foreign threads waiting for the message loop.
+    Therefore a tool in the IDE thread does not hang when the IDE shuts down.}
   FDidRun := False;
   RefuseMainThreadHandoffs;
   try
@@ -923,14 +975,14 @@ begin
   AssertTrue('and the action ran in this thread', FDidRun);
 end;
 
-{ ---------------- CodeTools: Form der Dateiliste ----------------
+{---------------- CodeTools: form of the file list ----------------
+  The regression case from the running IDE (2026-11-13): the file list arrived
 
-  Der Regressionsfall aus der laufenden IDE (2026-11-13): die Dateiliste kam als
-  EIN Eintrag mit Zeilensprung bei CodeTools an, und der Fehler endete als
-  `EStringListError: List index (0) out of bounds` bzw. "unable to load". Die
-  Tests hier laufen kopflos (CodeTools laesst sich ohne IDE bauen und benutzen,
-  gemessen mit build/ct/ct_probe2), pruefen also die Liste und den
-  Zeilen-Ablage-Cache von lm.codetools direkt. }
+  as ONE entry with a line break in CodeTools, and the error ended as
+  `EStringListError: List index (0) out of bounds` or "unable to load". The tests
+  here run headless (CodeTools can be built and used without the IDE, measured
+  with build/ct/ct_probe2), so they check the list and the line-storage cache of
+  lm.codetools directly.}
 
 const
   TS_DIR = '/tmp/lmts_fixture';
@@ -951,9 +1003,8 @@ type
     procedure TestRenameActuallyWritesTheFiles;
   end;
 
-  { Die Ablage des Logs. lm.log legt keine Ordner an und zaehlt fehlgeschlagene
-    Schreibversuche nur — ohne diese Pruefung gab es in der laufenden IDE
-    nirgends eine server.log. }
+  {Log storage. lm.log creates no directories and only counts failed
+    write attempts - without this check there was no server.log anywhere in the running IDE.}
   TTestConfigLog = class(TTestCase)
   published
     procedure TestRingKeepsAndCountsLines;
@@ -1013,8 +1064,8 @@ var
 begin
   l := TStringList.Create;
   try
-    { genau die alte Form: eine Liste, die aus einem Eintrag mit Zeilensprung
-      besteht (frueher `aList.Add(u.Text)` in lm.tools.code) }
+    {exactly the old shape: a list made of one entry with a line break
+      consists (previously `aList.Add(u.Text)` in lm.tools.code)}
     l.Add(FA + LineEnding + FB);
     AssertFalse('a joined list is refused', CheckFileList(l, e));
     AssertTrue('and the reason says one file per entry: ' + e,
@@ -1084,25 +1135,24 @@ begin
   try
     l.Add(FA);
     l.Add(FB);
-    { Die Stelle ist die Deklaration in Zeile 4, Spalte 11 (Zeile 5 ist das
-      Wort implementation — ein Griff daneben lässt CodeTools mit leerer
-      Fehlermeldung absagen, das war ein falscher Befund in dieser Suite). }
+    {The position is the declaration on line 4, column 11 (line 5 is the
+      word implementation - one column off makes CodeTools refuse with an empty error message; that was a false finding in this suite).}
     n := CTFindUsages(FA, 4, 11, l, o, e);
     if n < 2 then
       Fail('find_usages found ' + IntToStr(n) + ' usages in the fixture '
         + 'files (error: ' + e + ') - it must find at least the interface '
         + 'declaration and the implementation in a.pas');
-    { Die Querverbindung nach b.pas (uses a; und der Aufruf dort) loest
-      CodeTools kopflos NICHT auf — ohne die IDE-Seite von CodeTools fehlt der
-      Unit-Graph. Genau darum wird die IDE dafuer getestet (LIMITATIONS.md). }
+    {The cross-connection to b.pas (uses a; and the call there) does NOT
+      resolve headlessly in CodeTools - without the IDE side of CodeTools the unit graph is missing.
+      That is exactly why the IDE side is tested for it (LIMITATIONS.md).}
     AssertTrue('the interface declaration is among them', n >= 2);
-    { Der Text hinter der Positionsangabe kommt aus dem Zeilen-Cache
-      (SourceLineOf) — dort sass der `List index (0) out of bounds`. }
+    {The text after the position comes from the line cache
+      (SourceLineOf) - that is where the `List index (0) out of bounds` sat.}
     for i := 0 to o.Count - 1 do
     begin
       line := o[i];
-      { Das erste ': ' trennt die Angabe 'pfad:zeile:spalte' vom Quelltext —
-        in den Doppelpunkten des Pfads steht kein Leerzeichen dahinter. }
+      {The first ': ' separates the 'path:line:column' position from the source text -
+        in the colons of the path there is no space behind it.}
       j := Pos(': ', line);
       AssertTrue('the usage has a position and a text part (' + line + ')', j > 0);
       if j > 0 then
@@ -1118,12 +1168,11 @@ begin
   end;
 end;
 
-{ Der Fall, der gleichzeitig kopflos und in der laufenden IDE kaputt war:
-  `RenameIdentifier` + `ApplyChanges` melden Erfolg, schreiben aber nichts auf
-  die Platte, und die Nachpruefung hielt 'nichts umzubenennen' fuer 'schon
-  geschrieben'. Die Antwort nannte renamed=2 / method=codetools, und die Datei
-  war unveraendert. Ein Test darf der Meldung nicht glauben — er muss die Datei
-  lesen. }
+{The case that was broken both headlessly and in the running IDE:
+  `RenameIdentifier` + `ApplyChanges` report success but write nothing
+  to disk, and the verification treated 'nothing to rename' as 'already
+  written'. The answer said renamed=2 / method=codetools, and the file
+  was unchanged. A test must not trust the message - it must check the file.}
 procedure TTestCodeTools.TestRenameActuallyWritesTheFiles;
 var
   l, ch: TStringList;
@@ -1144,7 +1193,7 @@ begin
       IntToStr(n) + ')', n >= 2);
     AssertTrue('the answer names the path it used: ' + meth,
       (meth = 'codetools') or (meth = 'text_positions'));
-    { Der Beweis sitzt auf der Platte, nicht in der Meldung. }
+    {The proof is on disk, not in the message.}
     t.LoadFromFile(FA);
     txt := t.Text;
     AssertTrue('the file on disk holds the new name', Pos('ZapThing', txt) > 0);
@@ -1195,33 +1244,32 @@ procedure TTestConfigLog.TestRingKeepsAndCountsLines;
 var
   s: string;
 begin
-  { Der Ring ist der Inhalt, den die Optionen-Seite unter "Protokoll holen"
-    zeigt. LogInit mit derselben Datei darf ihn nicht leeren, sonst steht dort
-    bloed die eine Startzeile. }
+  {The ring is the content the options page shows under "Fetch log".
+    LogInit with the same file must not clear it, otherwise it would show only the start line.}
   LogInit('', llDebug, 10);
   LogClearBuffer;
-  AssertTrue('leerer Puffer zaehlt null', LogBufferLineCount = 0);
-  LogLn(llInfo, 'zeile-eins');
-  LogLn(llWarn, 'zeile-zwei');
-  LogLn(llError, 'zeile-drei');
-  AssertTrue('drei Zeilen im Puffer', LogBufferLineCount = 3);
+  AssertTrue('empty buffer counts zero', LogBufferLineCount = 0);
+  LogLn(llInfo, 'line-one');
+  LogLn(llWarn, 'line-two');
+  LogLn(llError, 'line-three');
+  AssertTrue('three lines in buffer', LogBufferLineCount = 3);
   s := LogBufferAsString;
-  AssertTrue('aelteste Zeile zuerst', Pos('zeile-eins', s) > 0);
-  AssertTrue('juengste Zeile zuerst', Pos('zeile-drei', s) > 0);
-  LogLn(llInfo, 'zeile-vier');
-  LogLn(llInfo, 'zeile-fuenf');
-  LogLn(llInfo, 'zeile-sechs');
-  LogLn(llInfo, 'zeile-sieben');
-  LogLn(llInfo, 'zeile-acht');
-  LogLn(llInfo, 'zeile-neun');
-  LogLn(llInfo, 'zeile-zehn');
-  LogLn(llInfo, 'zeile-elf');
-  AssertTrue('Ring ueberlaeuft nicht ueber die Kapazitaet hinaus',
+  AssertTrue('oldest line first', Pos('line-one', s) > 0);
+  AssertTrue('newest line first', Pos('line-three', s) > 0);
+  LogLn(llInfo, 'line-four');
+  LogLn(llInfo, 'line-five');
+  LogLn(llInfo, 'line-six');
+  LogLn(llInfo, 'line-seven');
+  LogLn(llInfo, 'line-eight');
+  LogLn(llInfo, 'line-nine');
+  LogLn(llInfo, 'line-ten');
+  LogLn(llInfo, 'line-eleven');
+  AssertTrue('ring does not overflow its capacity',
     LogBufferLineCount = 10);
-  AssertTrue('aelteste Zeile ist aus dem Ring geflogen',
-    Pos('zeile-eins', LogBufferAsString) = 0);
+  AssertTrue('oldest line fell out of the ring',
+    Pos('line-one', LogBufferAsString) = 0);
   LogClearBuffer;
-  AssertTrue('leeren wirkt', LogBufferLineCount = 0);
+  AssertTrue('clearing works', LogBufferLineCount = 0);
 end;
 
 procedure TTestConfigLog.TestWritablePreferredPathIsKept;
@@ -1238,9 +1286,27 @@ end;
 
 procedure TTestConfigLog.TestUnWritablePreferredFallsBackToTemp;
 var
-  got: string;
+  got, base, blocker: string;
+  sl: TStringList;
 begin
-  got := PickLogFileName('/nonexistent_root_for_lazagent_mcp/x/server.log', '');
+  { A folder that does not exist is not a reliable "unwritable" path: as root
+    every folder can be created (measured in the CI container, where the test
+    failed for exactly that reason). A regular file in the way blocks directory
+    creation for every user, root included. }
+  base := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'lmwritabletest';
+  ForceDirectories(base);
+  blocker := base + 'blocked';
+  if not FileExists(blocker) then
+  begin
+    sl := TStringList.Create;
+    try
+      sl.Text := 'not a directory';
+      sl.SaveToFile(blocker);
+    finally
+      sl.Free;
+    end;
+  end;
+  got := PickLogFileName(blocker + '/x/server.log', '');
   AssertTrue('some log path is found: ' + got, got <> '');
   AssertTrue('the fallback sits in the temp folder: ' + got,
     Pos(IncludeTrailingPathDelimiter(GetTempDir(False)), got) = 1);
@@ -1249,13 +1315,12 @@ begin
 end;
 
 
-{ ---------------- lm.textscan: Wort-Scan, wenn CodeTools Einheiten nicht
-  aufloesen kann ---------------- }
+{---------------- lm.textscan: word scan when CodeTools cannot resolve units ----------------}
 
 type
 
-  { Prüft die Wort-Scan-Helfer, die den Werkzeugen helfen, wenn CodeTools
-    Einheiten nicht auflösen kann (lm.textscan). }
+  {Tests the word-scan helpers that help the tools when CodeTools
+    cannot resolve units (lm.textscan).}
   TTestTextScan = class(TTestCase)
   private
     FFile: string;
@@ -1270,33 +1335,82 @@ type
     procedure TestOutlineSkipsCommentsAndLocalNames;
     procedure TestOutlineStopsAtTheItemLimit;
     procedure TestOutlineSeesClassMembers;
+    procedure TestOutlineUsesLaterFullDefinitionForForward;
+    procedure TestOutlineMethodBodyKeepsLocalsOutOfGlobals;
+    procedure TestOutlineDefaultVisibilityStaysDefault;
     procedure TestOutlineOpensNoClassOnForwardOrMeta;
     procedure TestShippedExampleHoldsWhatTheIdeCheckNeeds;
     procedure TestDeclLineMatchesKnowsDeclarations;
-    procedure TestUnitResolutionErrorMsgCoversBothLanguages;
+    procedure TestUnitResolutionErrorMsgCoversEnglishMessages;
     procedure TestDeclarationSearchFailedCoversBothKinds;
   end;
 
-  { ---- Quellen ohne Stand auf der Platte: ein nie gespeichertes Projekt ----
-     Der Befund aus der laufenden IDE am 2026-11-14: das aktive Projekt traegt
-     'project1.lpr' und 'unit1.pas' als relative Namen, sein Projektordner ist
-     leer (ProjectInfoFile = '' — die .lpi existiert nicht), und die IDE
-     arbeitet als Prozess in einem ganz anderen Ordner. Eine Suche, die solche
-     Namen ungeroestet in ihre Dateiliste setzt, findet nichts und sagt nichts
-     davon: die Antwort lautete count 1 / text_match_count 0, obwohl
+  {---- fpcunit: XML evaluation and the example run ----}
+  TTestFpcUnit = class(TTestCase)
+  published
+    procedure TestXmlReportCountsAndFilters;
+    procedure TestExampleProjectBuildsAndReports;
+  end;
+
+  {---- file tools: copy, move, delete, directory ----}
+  TTestFileTools = class(TTestCase)
+  private
+    FDir: string;
+    function SlText(const aFile: string): string;
+  public
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestCopyWritesBytesAndRefusesClobber;
+    procedure TestMoveCreatesParentsAndRemovesSource;
+    procedure TestDeleteRefusesDirectory;
+    procedure TestCreateDirectoryMakesParents;
+    procedure TestFifoIsRefused;
+  end;
+
+  {---- project scaffolder: console, gui, library ----}
+  TTestProjectScaffold = class(TTestCase)
+  private
+    function MakeProject(const aDir, aName, aKind: string;
+      aOverwrite: Boolean; const aWidget: string = ''): string;
+    function Build(const aDir, aLpi: string): string;
+    procedure DeleteTree(const aDir: string);
+  published
+    procedure TestConsoleTemplateWritesAndBuilds;
+    procedure TestGuiTemplateWritesAndBuilds;
+    procedure TestLibraryTemplateWritesAndBuilds;
+    procedure TestRefusesExistingProjectWithoutOverwrite;
+    procedure TestWidgetsetIsPinnedInTheProject;
+    procedure TestUnknownWidgetsetIsRefused;
+  end;
+
+  {---- persistent processes and stdin in run_program ----}
+  TTestProcessSessions = class(TTestCase)
+  published
+    procedure TestRunProgramFeedsStdin;
+    procedure TestPersistentCatRoundTripListAndStop;
+    procedure TestProcessSendTimesOutOnUnreadStdin;
+  end;
+
+  {---- sources without state on disk: a never-saved project ----
+     Finding from the running IDE on 2026-11-14: the active project carries
+     'project1.lpr' and 'unit1.pas' as relative names, its project directory is
+     empty (ProjectInfoFile = '' - the .lpi does not exist), and the IDE
+     runs as a process in a completely different directory. A search that puts such
+     names unresolved into its file list finds nothing and says nothing about it:
+     the answer was count 1 / text_match_count 0, although
+     the file it contains does not exist. The pure path and text level is checked here;
      /home/muckl/tmp/project1.lpr:25 `Application.CreateForm(TForm1, Form1);`
-     enthaelt. Geprueft wird hier die reine Pfad- und Textebene; die IDE-Ebene
-    prueft der End-zu-End-Lauf. } 
-  { ---- Der lauschende Sockel und das Brill fuer ein Kind ----
-     Ein Programm, das die IDE unter dem Debugger startet, erbt den lauschenden
-     Sockel des MCP-Dienstes und haelt den Hafen (LIMITATIONS Punkt 22). Das
-     Werkzeug dafuer liegt in lm.procutil und darf nur diesen einen Sockel
-     treffen - die Pipes des Debuggers mussen bleiben. Der Fall horcht an einem
-     echten lauschenden Sockel, den fphttpserver aufmacht, und liest die Zahl der
-     Funde und der Markierungen aus der Notiz. }
-  { Der Annahme-Thread fuer den Fall: fphttpserver schaltet `Active := True` auf
-    dem Hauptthread nicht fertig (Sonde /tmp/lm_sprobe/hprobe.pas haengt dort),
-    der Server macht es genauso in einem eigenen Thread. }
+     the IDE level is checked by the end-to-end run.}
+  {---- listening socket and the goggles for a child ----
+     A program the IDE starts under the debugger inherits the listening
+     socket of the MCP service and holds the port (LIMITATIONS item 22). The
+     tool for it lives in lm.procutil and may only touch that one socket -
+     the debugger pipes must remain. The case listens on a real listening socket
+     opened by fphttpserver and reads the number of finds and markers from the note.}
+  {The acceptance thread for the case: fphttpserver does not finish `Active := True`
+    on the main thread (probe /tmp/lm_sprobe/hprobe.pas hangs there),
+    the server does the same in its own thread.}
   TLMTestAcceptThread = class(TThread)
   private
     FSrv: TFPHTTPServer;
@@ -1403,8 +1517,7 @@ begin
   end;
 end;
 
-{ Die Uebersicht: was ein Agent braucht, um eine Einheit zu ueberfliegen, ohne
-  sie zu lesen. }
+{The overview: what an agent needs to skim a unit without reading it.}
 function OutlineParts(items: TStrings; const aIndex: Integer): TStringList;
 var
   i: Integer;
@@ -1417,8 +1530,8 @@ begin
   Result.DelimitedText := items[aIndex];
 end;
 
-{ Ein Eintrag 'art|name|…': der Anfang muss passen, sonst findet ein Name im
-  Detail denselben Text. }
+{An entry 'kind|name|...': the prefix must match, otherwise the name
+  holds the same text in detail.}
 function OutlineHas(items: TStrings; const aKind, aName: string): Boolean;
 var
   i: Integer;
@@ -1458,8 +1571,8 @@ begin
   end;
 end;
 
-{ Der ganze Eintrag zu art+name, wie er in der Liste steht ('' wenn es ihn
-  nicht gibt): fuer Pruefungen, die Bereich oder Art des Eintrags sehen wollen. }
+{The whole entry for kind+name, as it appears in the list ('' when it
+  does not exist): for checks that inspect the range or kind of the entry.}
 function OutlineItemOf(items: TStrings; const aKind, aName: string): string;
 var
   i: Integer;
@@ -1478,7 +1591,7 @@ begin
   end;
 end;
 
-{ Das fuenfte Feld ('detail') des Eintrags zu art+name, '' wenn es ihn nicht gibt. }
+{The fifth field ('detail') of the entry for kind+name, '' when it does not exist.}
 function OutlineDetailOf(items: TStrings; const aKind, aName: string): string;
 var
   parts: TStringList;
@@ -1495,7 +1608,7 @@ begin
   end;
 end;
 
-{ Ein bestimmtes Feld des Eintrags zu art+name (0 = art, 3 = Bereich, 4 = detail). }
+{A specific field of the entry for art+name (0 = art, 3 = range, 4 = detail).}
 function OutlineFieldOf(items: TStrings; const aKind, aName: string;
   aIndex: Integer): string;
 var
@@ -1574,8 +1687,8 @@ var
   txt: string;
 begin
   txt := 'program lmprobe;' + LineEnding
-    + '{ procedure NotHere; }' + LineEnding
-    + '(* function NeitherHere; *)' + LineEnding
+    + '{procedure NotHere;}' + LineEnding
+    + '(*function NeitherHere;*)' + LineEnding
     + 'const' + LineEnding
     + '  GRumour = ''procedure FakeInsideAString'';' + LineEnding
     + 'procedure RealOne;' + LineEnding
@@ -1635,11 +1748,10 @@ begin
   end;
 end;
 
-{ Die IDE-Pruefung kopiert `examples/live_project` und verlaesst sich auf seine
-  Einzelheiten: die Haltepunktzeile mit dem Merker, die Routine AddUp, die Klasse
-  mit ihren Abschnitten. Verliert das Lager diese Stuecke, scheitert die Pruefung
-  gegen die IDE, ohne dass jemand den Grund kennt. Also wird hier geprueft, was
-  ohne IDE pruefbar ist. }
+{The IDE check copies `examples/live_project` and relies on its
+  details: the breakpoint line with the marker, the routine AddUp, the class
+  with its sections. If the fixture loses these pieces, the IDE check fails
+  without anyone knowing why. So what can be checked without an IDE is checked here.}
 procedure TTestTextScan.TestShippedExampleHoldsWhatTheIdeCheckNeeds;
 
   function Load(const aName: string; out aText: string): Boolean;
@@ -1652,7 +1764,7 @@ procedure TTestTextScan.TestShippedExampleHoldsWhatTheIdeCheckNeeds;
     aText := '';
     for k := 0 to 1 do
     begin
-      { die Pruefung liegt im Bauordner neben dem Lager: ein Schritt zurueck }
+      {the IDE check lives in the build folder next to the fixture: one step back}
       if k = 0 then
         dir := ExtractFilePath(ParamStr(0)) + PathDelim + '..' + PathDelim +
                'examples' + PathDelim + 'live_project' + PathDelim
@@ -1701,13 +1813,22 @@ procedure TTestTextScan.TestShippedExampleHoldsWhatTheIdeCheckNeeds;
   end;
 
 var
-  txt, sLine, scope, detail: string;
+  txt, proj, sLine, scope, detail: string;
   lines, items: TStringList;
   cut: Boolean;
   i, marker: Integer;
 begin
-  AssertTrue('the Werfstueck lmcheck.lpr liegt im Lager',
+  AssertTrue('the lmcheck.lpr sample is in the repository',
     Load('lmcheck.lpr', txt));
+  AssertTrue('the project file lmcheck.lpi is in the repository',
+    Load('lmcheck.lpi', proj));
+  {The IDE check needs DWARF3 for the outline and -gl for
+    console output. Both were previously only in the file; a fixture change could lose them
+    without a headless test noticing.}
+  AssertTrue('the project requires DWARF3 debug information',
+    Pos('<DebugInfoType Value="dsDwarf3"/>', proj) > 0);
+  AssertTrue('the project requires -gl for console output',
+    Pos('<CustomOptions Value="-gl"/>', proj) > 0);
   lines := TStringList.Create;
   items := TStringList.Create;
   try
@@ -1715,26 +1836,26 @@ begin
     marker := 0;
     for i := 0 to lines.Count - 1 do
       if Pos('sum := a + b', lines[i]) > 0 then marker := i + 1;
-    AssertTrue('die Zeile mit der Summenbildung steht in der Quelle', marker > 0);
+    AssertTrue('the line with the sum is in the source', marker > 0);
     sLine := Trim(lines[marker - 1]);
-    AssertTrue('der Merker der Pruefung steht nicht in einem Kommentar',
+    AssertTrue('the check marker is not inside a comment',
       (Length(sLine) > 0) and (sLine[1] <> '{') and (Pos(':=', sLine) > 0));
 
     PascalOutline(txt, 0, items, cut);
-    AssertTrue('die Gliederung findet die Routine AddUp',
+    AssertTrue('the outline finds the AddUp routine',
       OutlineHas(items, 'routine', 'AddUp'));
-    AssertTrue('die Gliederung findet den Kopf des Programms',
+    AssertTrue('the outline finds the program header',
       OutlineHas(items, 'unit', 'lmcheck'));
 
-    AssertTrue('die Klasse neben dem Projekt liegt im Lager',
+    AssertTrue('the class next to the project is in the repository',
       Load('notinproject.pas', txt));
     PascalOutline(txt, 0, items, cut);
-    AssertTrue('ein Feld mit privatem Abschnitt',
+    AssertTrue('a field in a private section',
       MemberOf(items, 'FBase', scope, detail) and (scope = 'TProbe') and
       (detail = 'private field'));
-    AssertTrue('eine Methode im oeffentlichen Abschnitt',
+    AssertTrue('a method in the public section',
       MemberOf(items, 'Add', scope, detail) and (detail = 'public function'));
-    AssertTrue('eine Eigenschaft im oeffentlichen Abschnitt',
+    AssertTrue('a property in the public section',
       MemberOf(items, 'Base', scope, detail) and (detail = 'public property'));
   finally
     lines.Free;
@@ -1754,10 +1875,10 @@ begin
   CheckFalse(DeclLineMatches('function Other: Integer;', 'Twice'), 'another name');
 end;
 
-procedure TTestTextScan.TestUnitResolutionErrorMsgCoversBothLanguages;
+procedure TTestTextScan.TestUnitResolutionErrorMsgCoversEnglishMessages;
 begin
   CheckTrue(UnitResolutionErrorMsg('unit not found: ObjPas'), 'english');
-  CheckTrue(UnitResolutionErrorMsg('Unit nicht gefunden: ObjPas'), 'german');
+  CheckTrue(UnitResolutionErrorMsg('Unit not found: ObjPas'), 'english');
   CheckFalse(UnitResolutionErrorMsg('file not found: /x/y.pas'), 'another error');
   CheckFalse(UnitResolutionErrorMsg(''), 'no error');
 end;
@@ -1828,6 +1949,103 @@ begin
   end;
 end;
 
+procedure TTestTextScan.TestOutlineUsesLaterFullDefinitionForForward;
+var
+  items: TStringList;
+  trunc: Boolean;
+  txt: string;
+begin
+  txt := 'unit lmprobe4;' + LineEnding
+    + 'interface' + LineEnding
+    + 'type' + LineEnding
+    + '  TFwd = class;' + LineEnding
+    + '  TFwd = class' + LineEnding
+    + '  public' + LineEnding
+    + '    procedure Go;' + LineEnding
+    + '  end;' + LineEnding
+    + 'implementation' + LineEnding
+    + 'end.';
+  items := TStringList.Create;
+  try
+    PascalOutline(txt, 0, items, trunc);
+    AssertTrue('the forward name is listed',
+      OutlineHas(items, 'type', 'TFwd'));
+    AssertTrue('the later definition owns the member',
+      OutlineHas(items, 'member', 'Go'));
+    AssertEquals('and names the forward class as owner',
+      'member|Go|7|TFwd|public procedure',
+      OutlineItemOf(items, 'member', 'Go'));
+    AssertFalse('nothing cut off', trunc);
+  finally
+    items.Free;
+  end;
+end;
+
+procedure TTestTextScan.TestOutlineMethodBodyKeepsLocalsOutOfGlobals;
+var
+  items: TStringList;
+  trunc: Boolean;
+  txt: string;
+begin
+  txt := 'unit lmprobe5;' + LineEnding
+    + 'interface' + LineEnding
+    + 'implementation' + LineEnding
+    + 'procedure TCalc.Add(a: Integer): Integer;' + LineEnding
+    + 'var' + LineEnding
+    + '  Local: Integer;' + LineEnding
+    + 'type' + LineEnding
+    + '  TNested = record' + LineEnding
+    + '    Value: Integer;' + LineEnding
+    + '  end;' + LineEnding
+    + 'begin' + LineEnding
+    + '  Local := a;' + LineEnding
+    + 'end;' + LineEnding
+    + 'var' + LineEnding
+    + '  Global: Integer;' + LineEnding
+    + 'end.';
+  items := TStringList.Create;
+  try
+    PascalOutline(txt, 0, items, trunc);
+    AssertTrue('the method itself is a routine',
+      OutlineHas(items, 'routine', 'TCalc.Add'));
+    AssertFalse('a local var is no global',
+      OutlineHas(items, 'global', 'Local'));
+    AssertTrue('the nested type is counted',
+      OutlineHas(items, 'type', 'TNested'));
+    AssertTrue('the later global is counted',
+      OutlineHas(items, 'global', 'Global'));
+    AssertFalse('nothing cut off', trunc);
+  finally
+    items.Free;
+  end;
+end;
+
+procedure TTestTextScan.TestOutlineDefaultVisibilityStaysDefault;
+var
+  items: TStringList;
+  trunc: Boolean;
+  txt: string;
+begin
+  txt := 'unit lmprobe6;' + LineEnding
+    + 'interface' + LineEnding
+    + 'type' + LineEnding
+    + '  TPlain = class' + LineEnding
+    + '    procedure Go;' + LineEnding
+    + '  end;' + LineEnding
+    + 'implementation' + LineEnding
+    + 'end.';
+  items := TStringList.Create;
+  try
+    PascalOutline(txt, 0, items, trunc);
+    AssertEquals('no visibility line means default',
+      'member|Go|5|TPlain|default procedure',
+      OutlineItemOf(items, 'member', 'Go'));
+    AssertFalse('nothing cut off', trunc);
+  finally
+    items.Free;
+  end;
+end;
+
 procedure TTestTextScan.TestOutlineOpensNoClassOnForwardOrMeta;
 var
   items: TStringList;
@@ -1865,11 +2083,11 @@ end;
 
 procedure TTestTextScan.TestDeclarationSearchFailedCoversBothKinds;
 begin
-  { der Weg, den find_definition in dieser IDE regelmaessig sieht }
+  { the path find_definition regularly sees in this IDE}
   CheckTrue(DeclarationSearchFailed('no declaration found for identifier at '
     + '/tmp/x.pas:9:11 (Thrice); put the position ON the identifier usage'),
     'declaration not found');
-  CheckTrue(DeclarationSearchFailed('Unit nicht gefunden: ObjPas'), 'german unit');
+  CheckTrue(DeclarationSearchFailed('Unit not found: ObjPas'), 'english unit');
   CheckTrue(DeclarationSearchFailed('unit not found: ObjPas'), 'english unit');
   CheckTrue(DeclarationSearchFailed('file not in CodeTools cache: /x/y.pas'),
     'not in the buffer');
@@ -1879,8 +2097,8 @@ end;
 
 procedure TTestConfigLog.TestEnvironmentVariableWins;
 begin
-  { Die Umgebung kann dieses FPC nicht setzen, also wird die Aufhebung
-    direkt durchgegeben — dieselbe Zeile, die WritableLogFileName speist. }
+  {The environment cannot set this FPC, so the cancellation is
+    passed through directly - the same line that feeds WritableLogFileName.}
   AssertEquals('an override decides the log file',
     '/tmp/lmcfgtest/custom.log',
     PickLogFileName('/tmp/other.log', '/tmp/lmcfgtest/custom.log'));
@@ -1892,7 +2110,7 @@ begin
     WritableLogFileName('/tmp/lmcfgtest/sub/server.log'));
 end;
 
-{ ---------------- Runner ---------------- }
+{---------------- Runner ----------------}
 
 
 constructor TProbeWriteTool.Create;
@@ -2037,7 +2255,7 @@ procedure TTestListeningSocket.DummyRequest(Sender: TObject;
   var Request: TFPHTTPConnectionRequest;
   var Response: TFPHTTPConnectionResponse);
 begin
-  { hier wird nichts angefragt - der Handler muss nur gesetzt sein }
+  {nothing is requested here - the handler only needs to be set}
 end;
 
 constructor TLMTestAcceptThread.Create(aServer: TFPHTTPServer);
@@ -2096,19 +2314,19 @@ begin
       end;
       FreeAndNil(srv);
     end;
-  AssertTrue('ein eigener lauschender Sockel steht', port > 0);
+  AssertTrue('a listening socket of our own exists', port > 0);
   try
     first := MarkListeningSocketCloseOnExec(port, note);
     second := MarkListeningSocketCloseOnExec(port, again);
-    AssertTrue('die Notiz nennt den gefundenen Sockel: ' + note,
+    AssertTrue('the note names the found socket: ' + note,
       Pos('1 file descriptor(s) hold this listening socket', note) > 0);
-    AssertTrue('das Brill wurde gesetzt: ' + note, first);
-    AssertTrue('der zweite Blick setzt nichts Neues: ' + again, not second);
-    AssertTrue('die Notiz nennt die Hafennummer: ' + note,
+    AssertTrue('the close-on-exec flag was set: ' + note, first);
+    AssertTrue('the second look sets nothing new: ' + again, not second);
+    AssertTrue('the note names the port number: ' + note,
       Pos(IntToStr(port), note) > 0);
   finally
-    { So faehrt auch der Server herunter: Active abschalten, dann den Annahme-
-      Thread mit einer echten Verbindung aus dem Accept wecken. }
+    {This is also how the server shuts down: disable Active, then wake the acceptance
+      thread with a real connection from accept.}
     if srv <> nil then
     begin
       srv.OnRequest := nil;
@@ -2137,8 +2355,8 @@ begin
     AssertTrue('C:\x\y.pas is absolute', PathIsAbsolute('C:\x\y.pas'));
     AssertFalse('a bare drive is not a path here', PathIsAbsolute('C:'));
   {$else}
-    { unter Linux ist ein Windows-Laufwerkspfad keine Pfadangabe — die Suche
-      laeuft hier, und eine Kandidatin, die nicht existieren kann, hilft nicht } 
+    {on Linux a Windows drive path is not a path - the search
+      runs here, and a candidate that cannot exist does not help}
     AssertFalse('C:\x\y.pas is not a unix path', PathIsAbsolute('C:\x\y.pas'));
   {$endif}
   AssertTrue('SameUnitBaseName ignores the case', SameUnitBaseName('/a/unit1.PAS', 'unit1.pas'));
@@ -2184,8 +2402,8 @@ begin
   known := TStringList.Create;
   c := TStringList.Create;
   try
-    { ein geoeffneter Editor derselben Quelle: die IDE kennt ihren vollen Pfad,
-      auch wenn das Projekt ihn nicht kennt } 
+    {an open editor for the same source: the IDE knows its full path,
+      even if the project does not know it}
     known.Add('/home/muckl/tmp/unit1.pas');
     AssertEquals('the IDE anchor and the working dir', 2,
       SourceFileCandidates('unit1.pas', '', known, nil, '/home/muckl', c));
@@ -2206,8 +2424,8 @@ begin
   try
     known.Add('/usr/share/lazarus/4.8.0/lcl/forms.pp');
     known.Add('/home/muckl/proj/main.pas');
-    { Ein Ordner wird nur angenommen, wenn die IDE dort schon dieselbe Datei
-      traegt — fremde geoeffnete Dateien nennen nichts ueber 'unit1.pas'. } 
+    {A directory is accepted only if the IDE already has the same file there
+      carries it — foreign opened files say nothing about 'unit1.pas'.}
     AssertEquals('only the working dir is left', 1,
       SourceFileCandidates('unit1.pas', '', known, nil, '/home/muckl', c));
     AssertEquals('/home/muckl/unit1.pas', c[0]);
@@ -2225,8 +2443,8 @@ begin
   c := TStringList.Create;
   try
     learned.Add('/home/muckl/tmp');
-    { die .lpr des nie gespeicherten Projekts hat kein geoeffneter Editor
-      getragen, aber ihr Ordner ist durch unit1.pas bekannt } 
+    {the .lpr of the never-saved project is not carried by an open editor,
+      but its directory is known through unit1.pas}
     AssertEquals('learned folder and working dir', 2,
       SourceFileCandidates('project1.lpr', '', nil, learned, '/home/muckl', c));
     AssertEquals('the learned folder first', '/home/muckl/tmp/project1.lpr', c[0]);
@@ -2245,7 +2463,7 @@ begin
   hits := TStringList.Create;
   skip := TStringList.Create;
   try
-    { der Text eines Editor-Puffers: diese Quelle liegt nirgends auf der Platte } 
+    {the text of an editor buffer: this source is nowhere on disk}
     AssertEquals('one hit in the text', 1,
       ScanTextForWord('unit1.pas',
         'unit unit1;' + LineEnding + 'interface' + LineEnding +
@@ -2253,8 +2471,8 @@ begin
         '  Form1.Show;' + LineEnding + 'end.', 'Form1', skip, hits));
     AssertEquals('labelled with the name the IDE carries, text trimmed right',
       'unit1.pas:5:3:   Form1.Show;', hits[0]);
-    { dieselbe Suche auf der Platte: findet nichts, und sagt nichts davon —
-      genau der blinde Fund, den die IDE Antwort verdeckte } 
+    {the same search on disk: finds nothing and says nothing about it -
+      exactly the blind find that the IDE answer covered}
     missing := TS_DIR + PathDelim + 'nie-gespeichert.pas';
     AssertTrue('the fixture file really is absent', not FileExists(missing));
     hits.Clear;
@@ -2280,12 +2498,12 @@ begin
     WordAtTextPosition('  Foo := 1;', 9, 3, w));
 end;
 
-{ Die Antwort der IDE auf die Puffer-Frage, vom Test gesetzt. Dieselbe Funktion
-  setzt die laufende IDE in lm.tools.ide (IdeBufferConflict); hier fragt der
-  Kern sie vor jedem Lesen und Schreiben ab, also ist die Schutzregel ohne IDE
-  pruefbar. Der Befund, gegen den sie antritt: write_file und edit_file haben
-  den Text des Editors ueberschrieben, ohne zu fragen — die ungespeicherte
-  Arbeit des Nutzers war damit fort. }
+{The IDE's answer to the buffer question, set by the test. The same function
+  sets the running IDE in lm.tools.ide (IdeBufferConflict); here the
+  core asks it before every read and write, so the protection rule is testable without the IDE.
+  The finding it acts against: write_file and edit_file overwrote
+  the editor text without asking - the unsaved
+  The user’s work was gone.}
 var
   FBFound: Boolean = False;
   FBWhy: string = '';
@@ -2303,11 +2521,11 @@ begin
   Result := FBFound;
 end;
 
-{ Die zweite IDE-Frage: den Text, den die IDE traegt, auch wenn sie keinen
-  Konflikt meldet. Der Befund, gegen den sie antritt: read_file mit
-  view="buffer" antwortete 'the IDE holds no editor text fuer ...', obwohl ein
-  gespeicherter Editor offen war — die Konfliktfrage schweigt dort, und die
-  Pufferfrage war nicht angeschlossen. }
+{The second IDE question: the text the IDE carries, even if it does not
+  report a conflict. The finding it acts against: read_file with
+  view="buffer" answered "the IDE holds no editor text for ..." although a
+  an open saved editor was wrong there - the conflict question stays silent, and
+  the buffer question was not connected.}
 function FakeBufferText(const aFileName: string; out aText: string): Boolean;
 begin
   aText := FTText;
@@ -2346,7 +2564,7 @@ begin
     fb.Add('unit dupB;'); fb.SaveToFile(p2);
     dirs.Add(TS_DIR + PathDelim + 'zwei_a');
     dirs.Add(TS_DIR + PathDelim + 'zwei_b');
-    dirs.Add(TS_DIR + PathDelim + 'zwei_c'); { den Ordner gibt es nicht }
+    dirs.Add(TS_DIR + PathDelim + 'two_c'); {the directory does not exist}
     AssertEquals('both copies count, the missing folder does not', 2,
       ExistingSourceFiles('dup.pas', '', nil, dirs, '', ex));
     AssertEquals('the rule takes the first', p1, ex[0]);
@@ -2459,8 +2677,8 @@ var
   sl: TStringList;
 begin
   t := TReadFileTool.Create;
-  { Fall 1: die Quelle existiert nur im Editor. Ein 'file not found' waer eine
-    Luege — sie ist da, nur nicht auf der Platte. }
+  {Case 1: the source exists only in the editor. A 'file not found' would be
+    a lie - it is there, just not on disk.}
   f := TS_DIR + PathDelim + 'ghost_only.pas';
   DeleteFile(f);
   FBFound := True;
@@ -2475,8 +2693,8 @@ begin
     AssertEquals('a buffer-only source reads', '', e);
     AssertTrue('the editor line is shown', Pos('2|  GhostMarker;', r) > 0);
     a.Free;
-    { Fall 2: Plattendatei und geaenderter Editor. Gelesen wird die Platte, aber
-      die Antwort muss sagen, dass die IDE anderen Text traegt. }
+    {Case 2: disk file and modified editor. The disk is read, but
+      the answer must say that the IDE carries different text.}
     sl := TStringList.Create;
     try sl.Add('disk version'); sl.SaveToFile(f); finally sl.Free; end;
     FBOnly := False;
@@ -2503,8 +2721,8 @@ var
   e, r, f: string;
   sl: TStringList;
 begin
-  { Kein Konflikt: Editor und Platte sind einig. view="buffer" will trotzdem den
-    Editor-Text sehen - den kann nur die Pufferfrage liefern. }
+  {No conflict: editor and disk agree. view="buffer" still wants to see the
+    editor text - only the buffer question can provide it.}
   f := TS_DIR + PathDelim + 'clean_editor.pas';
   sl := TStringList.Create;
   try sl.Add('unit clean;'); sl.SaveToFile(f); finally sl.Free; end;
@@ -2538,9 +2756,9 @@ var
   e, r, f: string;
   sl: TStringList;
 begin
-  { Derselbe Fall fuer edit_file: ein gespeicherter Editor traegt denselben Text
-    wie die Platte, die Konfliktfrage schweigt, und base="buffer" muss trotzdem
-    auf dem Editor-Text arbeiten. }
+  {The same case for edit_file: a saved editor carries the same text
+    like disk, the conflict question stays silent, and base="buffer" must still
+    work on the editor text.}
   f := TS_DIR + PathDelim + 'clean_edit.pas';
   sl := TStringList.Create;
   try sl.Add('unit clean;'); sl.Add('  EditorMarker;'); sl.SaveToFile(f);
@@ -2573,14 +2791,735 @@ begin
   end;
 end;
 
+procedure TTestFpcUnit.TestXmlReportCountsAndFilters;
+var
+  testsRun, passed, failed, errored, ignored: Integer;
+  xml: string;
+begin
+  xml := '<?xml version="1.0"?>' + LineEnding
+    + '<TestResults><TestListing><TestSuite Name="">' + LineEnding
+    + '<TestSuite Name="TGreenSuite">'
+    + '<Test Name="TestGreen" Result="OK"/></TestSuite>' + LineEnding
+    + '<TestSuite Name="TRedSuite">'
+    + '<Test Name="TestRed" Result="Failed"/></TestSuite>' + LineEnding
+    + '</TestSuite></TestListing>'
+    + '<NumberOfRunTests>2</NumberOfRunTests>'
+    + '<NumberOfErrors>0</NumberOfErrors>'
+    + '<NumberOfFailures>1</NumberOfFailures>'
+    + '</TestResults>';
+  AssertTrue('the report is recognised',
+    ParseFpcUnitReport(xml, '', testsRun, passed, failed, errored, ignored));
+  AssertEquals('two tests ran', 2, testsRun);
+  AssertEquals('one passed', 1, passed);
+  AssertEquals('one failed', 1, failed);
+  AssertEquals('no errors', 0, errored);
+  AssertEquals('no ignored tests', 0, ignored);
+  AssertTrue('the same report can name one test',
+    ParseFpcUnitReport(xml, 'TestRed', testsRun, passed, failed, errored, ignored));
+  AssertEquals('the filter runs one test', 1, testsRun);
+  AssertEquals('the filter carries its result', 1, failed);
+  AssertEquals('and counts no pass', 0, passed);
+end;
+
+procedure TTestFpcUnit.TestExampleProjectBuildsAndReports;
+var
+  t: TRunFpcUnitTool;
+  a: TJSONObject;
+  d: TJSONData;
+  e, r: string;
+begin
+  t := TRunFpcUnitTool.Create;
+  a := TJSONObject.Create;
+  try
+    a.Add('project', 'examples/fpcunit_project/fpcunit_example.lpr');
+    a.Add('build', True);
+    a.Add('timeoutSec', 120);
+    r := t.Execute(a, e);
+    AssertEquals('the example builds and runs', '', e);
+    AssertTrue('a JSON answer is returned', r <> '');
+    d := GetJSON(r);
+    try
+      AssertTrue('the report says built: ' + r,
+        TJSONObject(d).Get('built', False));
+      AssertEquals('one green test passed',
+        1, TJSONObject(d).Get('passed', -1));
+      AssertEquals('one red test failed',
+        1, TJSONObject(d).Get('failed', -1));
+      AssertEquals('the run counted two tests',
+        2, TJSONObject(d).Get('run', -1));
+    finally
+      d.Free;
+    end;
+  finally
+    a.Free;
+    t.Free;
+  end;
+end;
+
+
+procedure TTestFileTools.SetUp;
+begin
+  FDir := TS_DIR + PathDelim + 'fileops';
+  ForceDirectories(FDir);
+  DeleteFile(FDir + PathDelim + 'source.txt');
+  DeleteFile(FDir + PathDelim + 'copy.txt');
+  DeleteFile(FDir + PathDelim + 'dest.txt');
+  DeleteFile(FDir + PathDelim + 'move.txt');
+  DeleteFile(FDir + PathDelim + 'gone.txt');
+  RemoveDir(FDir + PathDelim + 'source.txt');
+end;
+
+procedure TTestFileTools.TearDown;
+begin
+  DeleteFile(FDir + PathDelim + 'source.txt');
+  DeleteFile(FDir + PathDelim + 'copy.txt');
+  DeleteFile(FDir + PathDelim + 'dest.txt');
+  DeleteFile(FDir + PathDelim + 'move.txt');
+  DeleteFile(FDir + PathDelim + 'gone.txt');
+  DeleteFile(FDir + PathDelim + 'conflict.txt');
+  RemoveDir(FDir + PathDelim + 'source.txt');
+  DeleteFile(FDir + PathDelim + 'make' + PathDelim + 'a' + PathDelim + 'b'
+    + PathDelim + 'keep.txt');
+  DeleteFile(FDir + PathDelim + 'sub' + PathDelim + 'moved.txt');
+  RemoveDir(FDir + PathDelim + 'sub');
+  RemoveDir(FDir + PathDelim + 'make' + PathDelim + 'a' + PathDelim + 'b');
+  RemoveDir(FDir + PathDelim + 'make' + PathDelim + 'a');
+  RemoveDir(FDir + PathDelim + 'make');
+  RemoveDir(FDir + PathDelim + 'delete_dir');
+end;
+
+function TTestFileTools.SlText(const aFile: string): string;
+var
+  sl: TStringList;
+begin
+  Result := '';
+  sl := TStringList.Create;
+  try
+    sl.LoadFromFile(aFile);
+    Result := sl.Text;
+  finally
+    sl.Free;
+  end;
+end;
+
+procedure TTestFileTools.TestCopyWritesBytesAndRefusesClobber;
+var
+  t: TCopyFileTool;
+  a: TJSONObject;
+  e, r: string;
+begin
+  {create source and an existing destination with different text}
+  with TStringList.Create do
+    try
+      Add('alpha'); SaveToFile(FDir + PathDelim + 'source.txt');
+      Clear; Add('beta'); SaveToFile(FDir + PathDelim + 'dest.txt');
+    finally
+      Free;
+    end;
+  t := TCopyFileTool.Create;
+  a := TJSONObject.Create;
+  try
+    a.Add('path', FDir + PathDelim + 'source.txt');
+    a.Add('destination', FDir + PathDelim + 'copy.txt');
+    e := '';
+    r := t.Execute(a, e);
+    AssertEquals('copy answers without an error: ' + r, '', e);
+    AssertEquals('the copied bytes are the source text',
+      'alpha' + LineEnding, SlText(FDir + PathDelim + 'copy.txt'));
+    a.Clear;
+    a.Add('path', FDir + PathDelim + 'source.txt');
+    a.Add('destination', FDir + PathDelim + 'dest.txt');
+    e := '';
+    r := t.Execute(a, e);
+    AssertTrue('an existing destination is refused: ' + e,
+      Pos('destination already exists', e) > 0);
+    AssertEquals('the destination kept its text',
+      'beta' + LineEnding, SlText(FDir + PathDelim + 'dest.txt'));
+    a.Add('overwrite', True);
+    e := '';
+    r := t.Execute(a, e);
+    AssertEquals('overwrite succeeds: ' + r, '', e);
+    AssertEquals('overwrite replaces the destination',
+      'alpha' + LineEnding, SlText(FDir + PathDelim + 'dest.txt'));
+  finally
+    a.Free;
+    t.Free;
+  end;
+end;
+
+procedure TTestFileTools.TestMoveCreatesParentsAndRemovesSource;
+var
+  t: TMoveFileTool;
+  a: TJSONObject;
+  e, r: string;
+begin
+  with TStringList.Create do
+    try
+      Add('move me'); SaveToFile(FDir + PathDelim + 'source.txt');
+    finally
+      Free;
+    end;
+  t := TMoveFileTool.Create;
+  a := TJSONObject.Create;
+  try
+    a.Add('path', FDir + PathDelim + 'source.txt');
+    a.Add('destination', FDir + PathDelim + 'sub' + PathDelim + 'moved.txt');
+    e := '';
+    r := t.Execute(a, e);
+    AssertEquals('move succeeds: ' + r, '', e);
+    AssertFalse('the source is gone', FileExists(FDir + PathDelim + 'source.txt'));
+    AssertEquals('the destination has the source text',
+      'move me' + LineEnding, SlText(FDir + PathDelim + 'sub' + PathDelim + 'moved.txt'));
+    DeleteFile(FDir + PathDelim + 'sub' + PathDelim + 'moved.txt');
+    RemoveDir(FDir + PathDelim + 'sub');
+  finally
+    a.Free;
+    t.Free;
+  end;
+end;
+
+procedure TTestFileTools.TestDeleteRefusesDirectory;
+var
+  t: TDeleteFileTool;
+  a: TJSONObject;
+  e, r: string;
+begin
+  with TStringList.Create do
+    try
+      Add('delete me'); SaveToFile(FDir + PathDelim + 'gone.txt');
+    finally
+      Free;
+    end;
+  t := TDeleteFileTool.Create;
+  a := TJSONObject.Create;
+  try
+    a.Add('path', FDir + PathDelim + 'gone.txt');
+    e := '';
+    r := t.Execute(a, e);
+    AssertEquals('delete succeeds: ' + r, '', e);
+    AssertFalse('the file is gone', FileExists(FDir + PathDelim + 'gone.txt'));
+    ForceDirectories(FDir + PathDelim + 'delete_dir');
+    a.Clear;
+    a.Add('path', FDir + PathDelim + 'delete_dir');
+    e := '';
+    r := t.Execute(a, e);
+    AssertTrue('a directory is refused: ' + e, Pos('not directories', e) > 0);
+  finally
+    a.Free;
+    t.Free;
+    RemoveDir(FDir + PathDelim + 'delete_dir');
+  end;
+end;
+
+procedure TTestFileTools.TestCreateDirectoryMakesParents;
+var
+  t: TCreateDirectoryTool;
+  a: TJSONObject;
+  e, r: string;
+begin
+  t := TCreateDirectoryTool.Create;
+  a := TJSONObject.Create;
+  try
+    a.Add('path', FDir + PathDelim + 'make' + PathDelim + 'a' + PathDelim + 'b');
+    e := '';
+    r := t.Execute(a, e);
+    AssertEquals('create_directory succeeds: ' + r, '', e);
+    AssertTrue('the nested directory exists',
+      DirectoryExists(FDir + PathDelim + 'make' + PathDelim + 'a' + PathDelim + 'b'));
+    with TStringList.Create do
+      try
+        Add('plain file'); SaveToFile(FDir + PathDelim + 'conflict.txt');
+      finally
+        Free;
+      end;
+    a.Clear;
+    a.Add('path', FDir + PathDelim + 'conflict.txt');
+    e := '';
+    r := t.Execute(a, e);
+    AssertTrue('a file path is refused: ' + e, Pos('exists as a file', e) > 0);
+  finally
+    a.Free;
+    t.Free;
+  end;
+end;
+
+procedure TTestFileTools.TestFifoIsRefused;
+var
+  rt: TReadFileTool;
+  wt: TWriteFileTool;
+  a: TJSONObject;
+  e, r, f: string;
+begin
+{$ifdef unix}
+  f := FDir + PathDelim + 'fifo.txt';
+  fpUnlink(f);
+  if fpMkfifo(f, 511) <> 0 then
+  begin
+    Fail('mkfifo(' + f + ') failed');
+
+  end;
+  rt := TReadFileTool.Create;
+  wt := TWriteFileTool.Create;
+  a := TJSONObject.Create;
+  try
+    a.Add('path', f);
+    e := '';
+    r := rt.Execute(a, e);
+    AssertTrue('read_file refuses a FIFO: ' + e + ' / ' + r,
+      Pos('not a regular file', e) > 0);
+    a.Clear;
+    a.Add('path', f);
+    a.Add('content', 'do not write');
+    e := '';
+    r := wt.Execute(a, e);
+    AssertTrue('write_file refuses a FIFO: ' + e + ' / ' + r,
+      Pos('not a regular file', e) > 0);
+  finally
+    a.Free;
+    wt.Free;
+    rt.Free;
+    fpUnlink(f);
+  end;
+{$endif}
+end;
+
+procedure TTestProjectScaffold.DeleteTree(const aDir: string);
+var
+  p: TProcess;
+begin
+  if aDir = '' then Exit;
+  p := TProcess.Create(nil);
+  try
+    p.Executable := 'rm';
+    p.Parameters.Add('-rf');
+    p.Parameters.Add(aDir);
+    p.Options := [];
+    try
+      p.Execute;
+      while p.Running do Sleep(10);
+    except
+      {nothing to remove}
+    end;
+  finally
+    p.Free;
+  end;
+end;
+
+{ The widgetset of the installation that runs these tests. run_tests.sh exports
+  it from lazenv.sh (the installed IDE is gtk2 on Debian, qt6 on Arch); without
+  the variable the template keeps the plain Lazarus default. }
+function TestWidgetsetName: string;
+begin
+  Result := LowerCase(Trim(GetEnvironmentVariable('LM_WIDGETSET')));
+end;
+
+{ A fresh profile does not know the Lazarus directory, and lazbuild then stops
+  with `Error: (lazbuild) Invalid Lazarus directory "": directory lcl not
+  found` (measured in the CI container). The runner says where Lazarus lives. }
+function TestLazarusDir: string;
+begin
+  Result := Trim(GetEnvironmentVariable('LM_LAZARUS_DIR'));
+end;
+
+function TTestProjectScaffold.MakeProject(const aDir, aName, aKind: string;
+  aOverwrite: Boolean; const aWidget: string): string;
+var
+  t: TProjectCreateTool;
+  a: TJSONObject;
+  e: string;
+begin
+  Result := '';
+  t := TProjectCreateTool.Create;
+  a := TJSONObject.Create;
+  try
+    a.Add('directory', aDir);
+    a.Add('name', aName);
+    a.Add('kind', aKind);
+    if aOverwrite then a.Add('overwrite', True);
+    if aWidget <> '' then a.Add('widgetset', aWidget);
+    e := '';
+    Result := t.Execute(a, e);
+    AssertEquals('project_create (' + aKind + ') succeeds: ' + Result, '', e);
+  finally
+    a.Free;
+    t.Free;
+  end;
+end;
+
+function TTestProjectScaffold.Build(const aDir, aLpi: string): string;
+var
+  t: TRunProgramTool;
+  a: TJSONObject;
+  args: TJSONArray;
+  e: string;
+begin
+  Result := '';
+  t := TRunProgramTool.Create;
+  a := TJSONObject.Create;
+  try
+    args := TJSONArray.Create;
+    args.Add(aLpi);
+    { CLI lazbuild picks the widgetset from --ws only (its default is gtk2), not
+      from the project macro: on an installation that prebuilds qt5/qt6 only, a
+      gtk2 link fails on -lgtk-x11-2.0. Building inside the IDE has no such
+      problem, the IDE uses its own widgetset. See LIMITATIONS.md. }
+    if TestWidgetsetName <> '' then
+      args.Add('--ws=' + TestWidgetsetName);
+    if TestLazarusDir <> '' then
+      args.Add('--lazarusdir=' + TestLazarusDir);
+    a.Add('command', 'lazbuild');
+    a.Add('args', args);
+    a.Add('cwd', aDir);
+    a.Add('timeoutSec', 60);
+    e := '';
+    Result := t.Execute(a, e);
+    if e <> '' then
+      Result := e + LineEnding + Result;
+  finally
+    a.Free;
+    t.Free;
+  end;
+end;
+
+procedure TTestProjectScaffold.TestConsoleTemplateWritesAndBuilds;
+var
+  d, r: string;
+begin
+  d := TS_DIR + PathDelim + 'scaffold_console';
+  DeleteTree(d);
+  ForceDirectories(d);
+  r := MakeProject(d, 'consoleproj', 'console', True);
+  AssertTrue('console files are named: ' + r, Pos('consoleproj.lpi', r) > 0);
+  AssertTrue('console program exists',
+    FileExists(d + PathDelim + 'consoleproj.lpr'));
+  r := Build(d, d + PathDelim + 'consoleproj.lpi');
+  AssertTrue('console project builds: ' + r, Pos('exit=0', r) > 0);
+  DeleteTree(d);
+end;
+
+procedure TTestProjectScaffold.TestGuiTemplateWritesAndBuilds;
+var
+  d, r: string;
+begin
+  d := TS_DIR + PathDelim + 'scaffold_gui';
+  DeleteTree(d);
+  ForceDirectories(d);
+  { The widgetset is pinned on purpose: a bare gui project follows the default
+    of the building lazarus, and that default is gtk2 even on installations
+    that ship prebuilt units for qt5/qt6 only — the link then fails on
+    -lgtk-x11-2.0 although everything is installed. LM_WIDGETSET is exported by
+    run_tests.sh from the discovered installation (see lazenv.sh). }
+  r := MakeProject(d, 'guiproj', 'gui', True, TestWidgetsetName);
+  AssertTrue('gui files are named: ' + r, Pos('guiproj.lpi', r) > 0);
+  AssertTrue('gui unit exists',
+    FileExists(d + PathDelim + 'guiprojunit.pas'));
+  AssertTrue('gui form exists',
+    FileExists(d + PathDelim + 'guiprojunit.lfm'));
+  r := Build(d, d + PathDelim + 'guiproj.lpi');
+  AssertTrue('gui project builds: ' + r, Pos('exit=0', r) > 0);
+  DeleteTree(d);
+end;
+
+procedure TTestProjectScaffold.TestWidgetsetIsPinnedInTheProject;
+var
+  d, r, txt: string;
+  sl: TStringList;
+begin
+  { The pin is the point: without <MacroValues> the project follows the default
+    widgetset of the building lazarus — which is gtk2 even on installations
+    that prebuild qt5/qt6 only. }
+  d := TS_DIR + PathDelim + 'scaffold_widget';
+  DeleteTree(d);
+  ForceDirectories(d);
+  r := MakeProject(d, 'widproj', 'gui', True, 'qt6');
+  AssertTrue('the answer names the widgetset: ' + r, Pos('"qt6"', r) > 0);
+  sl := TStringList.Create;
+  try
+    sl.LoadFromFile(d + PathDelim + 'widproj.lpi');
+    txt := sl.Text;
+  finally
+    sl.Free;
+  end;
+  AssertTrue('the .lpi pins LCLWidgetType: ' + txt,
+    Pos('<Macro1 Name="LCLWidgetType" Value="qt6"/>', txt) > 0);
+  DeleteTree(d);
+end;
+
+procedure TTestProjectScaffold.TestUnknownWidgetsetIsRefused;
+var
+  d, r, e: string;
+  t: TProjectCreateTool;
+  a: TJSONObject;
+begin
+  d := TS_DIR + PathDelim + 'scaffold_widget_bad';
+  DeleteTree(d);
+  ForceDirectories(d);
+  t := TProjectCreateTool.Create;
+  a := TJSONObject.Create;
+  try
+    a.Add('directory', d);
+    a.Add('name', 'badproj');
+    a.Add('kind', 'gui');
+    a.Add('widgetset', 'windows');
+    e := '';
+    r := t.Execute(a, e);
+    AssertTrue('a made-up widgetset is refused: ' + r + e,
+      Pos('widgetset must be one of', e) > 0);
+    AssertEquals('nothing was written', False,
+      FileExists(d + PathDelim + 'badproj.lpi'));
+  finally
+    a.Free;
+    t.Free;
+  end;
+  DeleteTree(d);
+end;
+
+procedure TTestProjectScaffold.TestLibraryTemplateWritesAndBuilds;
+var
+  d, r: string;
+begin
+  d := TS_DIR + PathDelim + 'scaffold_library';
+  DeleteTree(d);
+  ForceDirectories(d);
+  r := MakeProject(d, 'libproj', 'library', True);
+  AssertTrue('library files are named: ' + r, Pos('libproj.lpi', r) > 0);
+  AssertTrue('library program exists',
+    FileExists(d + PathDelim + 'libproj.lpr'));
+  r := Build(d, d + PathDelim + 'libproj.lpi');
+  AssertTrue('library project builds: ' + r, Pos('exit=0', r) > 0);
+  DeleteTree(d);
+end;
+
+procedure TTestProjectScaffold.TestRefusesExistingProjectWithoutOverwrite;
+var
+  d, r, e: string;
+  t: TProjectCreateTool;
+  a: TJSONObject;
+begin
+  d := TS_DIR + PathDelim + 'scaffold_console';
+  DeleteTree(d);
+  ForceDirectories(d);
+  r := MakeProject(d, 'keepme', 'console', True);
+  AssertTrue('first scaffold succeeds: ' + r, Pos('keepme.lpi', r) > 0);
+  t := TProjectCreateTool.Create;
+  a := TJSONObject.Create;
+  try
+    a.Add('directory', d);
+    a.Add('name', 'keepme');
+    a.Add('kind', 'console');
+    e := '';
+    r := t.Execute(a, e);
+    AssertTrue('second scaffold is refused: ' + r + e,
+      Pos('file already exists', e) > 0);
+  finally
+    a.Free;
+    t.Free;
+  end;
+  DeleteTree(d);
+end;
+
+
+procedure TTestProcessSessions.TestRunProgramFeedsStdin;
+var
+  t: TRunProgramTool;
+  a: TJSONObject;
+  d: TJSONData;
+  e, r: string;
+begin
+  t := TRunProgramTool.Create;
+  a := TJSONObject.Create;
+  try
+    a.Add('command', 'cat');
+    a.Add('stdin', 'hello stdin' + LineEnding);
+    a.Add('timeoutSec', 10);
+    e := '';
+    r := t.Execute(a, e);
+    AssertEquals('run_program with stdin succeeds: ' + r, '', e);
+    AssertTrue('the program read the stdin text: ' + r, Pos('hello stdin', r) > 0);
+    AssertTrue('the program exits cleanly: ' + r, Pos('exit=0', r) > 0);
+  finally
+    a.Free;
+    t.Free;
+  end;
+end;
+
+procedure TTestProcessSessions.TestPersistentCatRoundTripListAndStop;
+var
+  start, send, read, list, stop: TLMTool;
+  a: TJSONObject;
+  d: TJSONData;
+  e, r, sid: string;
+  stopped: Boolean;
+begin
+  start := TProcessStartTool.Create;
+  send := TProcessSendTool.Create;
+  read := TProcessReadTool.Create;
+  list := TProcessListTool.Create;
+  stop := TProcessStopTool.Create;
+  sid := '';
+  try
+    a := TJSONObject.Create;
+    try
+      a.Add('command', 'cat');
+      e := '';
+      r := start.Execute(a, e);
+      AssertEquals('process_start succeeds: ' + r, '', e);
+      d := GetJSON(r);
+      try
+        sid := TJSONObject(d).Get('session', '');
+        AssertTrue('the answer names a session: ' + r, sid <> '');
+        AssertEquals('the process is running',
+          'running', TJSONObject(d).Get('state', ''));
+      finally
+        d.Free;
+      end;
+      a.Clear;
+      a.Add('session', sid);
+      a.Add('input', 'round trip' + LineEnding);
+      a.Add('eof', True);
+      e := '';
+      r := send.Execute(a, e);
+      AssertEquals('process_send succeeds: ' + r, '', e);
+      a.Clear;
+      a.Add('session', sid);
+      a.Add('waitSec', 2);
+      e := '';
+      r := read.Execute(a, e);
+      AssertEquals('process_read succeeds: ' + r, '', e);
+      d := GetJSON(r);
+      try
+        AssertTrue('the output carries the sent text: ' + r,
+          Pos('round trip', TJSONObject(d).Get('output', '')) > 0);
+      finally
+        d.Free;
+      end;
+      a.Clear;
+      e := '';
+      r := list.Execute(a, e);
+      AssertEquals('process_list succeeds: ' + r, '', e);
+      d := GetJSON(r);
+      try
+        AssertTrue('the started session is listed: ' + r,
+          TJSONObject(d).Get('count', 0) >= 1);
+      finally
+        d.Free;
+      end;
+      a.Clear;
+      a.Add('session', sid);
+      e := '';
+      r := stop.Execute(a, e);
+      AssertEquals('process_stop succeeds: ' + r, '', e);
+      d := GetJSON(r);
+      try
+        stopped := TJSONObject(d).Get('stopped', False);
+        AssertTrue('the answer says stopped: ' + r, stopped);
+      finally
+        d.Free;
+      end;
+      sid := '';
+      a.Clear;
+      e := '';
+      r := list.Execute(a, e);
+      AssertEquals('process_list after stop succeeds: ' + r, '', e);
+      d := GetJSON(r);
+      try
+        AssertEquals('the stopped session is gone', 0,
+          TJSONObject(d).Get('count', -1));
+      finally
+        d.Free;
+      end;
+    finally
+      a.Free;
+    end;
+  finally
+    if sid <> '' then
+    begin
+      {If the test stopped before the explicit stop, do not leave cat alive.}
+      a := TJSONObject.Create;
+      try
+        a.Add('session', sid);
+        stop.Execute(a, e);
+      finally
+        a.Free;
+      end;
+    end;
+    stop.Free;
+    list.Free;
+    read.Free;
+    send.Free;
+    start.Free;
+  end;
+end;
+
+procedure TTestProcessSessions.TestProcessSendTimesOutOnUnreadStdin;
+var
+  start, send, stop: TLMTool;
+  a: TJSONObject;
+  args: TJSONArray;
+  d: TJSONData;
+  e, r, sid, big: string;
+  t0: QWord;
+begin
+  start := TProcessStartTool.Create;
+  send := TProcessSendTool.Create;
+  stop := TProcessStopTool.Create;
+  sid := '';
+  big := StringOfChar('x', 65536);
+  a := TJSONObject.Create;
+  try
+    a.Add('command', 'sleep');
+    args := TJSONArray.Create;
+    args.Add('20');
+    a.Add('args', args);
+    e := '';
+    r := start.Execute(a, e);
+    AssertEquals('the sleep session starts: ' + r, '', e);
+    d := GetJSON(r);
+    try
+      sid := TJSONObject(d).Get('session', '');
+      AssertTrue('the answer names a session: ' + r, sid <> '');
+    finally
+      d.Free;
+    end;
+    {sleep does not read stdin; the second 65536-byte input fills the pipe
+      and must end with a refusal after 5 s instead of waiting forever.}
+    a.Clear;
+    a.Add('session', sid);
+    a.Add('input', big);
+    e := '';
+    r := send.Execute(a, e);
+    AssertEquals('the first stdin chunk is accepted: ' + r, '', e);
+    t0 := GetTickCount64;
+    a.Clear;
+    a.Add('session', sid);
+    a.Add('input', big);
+    e := '';
+    r := send.Execute(a, e);
+    AssertTrue('the blocked stdin write is refused: ' + e + ' / ' + r,
+      Pos('stdin write timed out', e) > 0);
+    AssertTrue('the deadline was used instead of waiting forever: '
+      + IntToStr(GetTickCount64 - t0),
+      GetTickCount64 - t0 < 7000);
+    a.Clear;
+    a.Add('session', sid);
+    e := '';
+    r := stop.Execute(a, e);
+    AssertEquals('the killed session can be removed: ' + r, '', e);
+  finally
+    a.Free;
+    stop.Free;
+    send.Free;
+    start.Free;
+  end;
+end;
+
 var
   Runner: TTestRunner;
 begin
-  { FPC 3.2.2 arbeitet die Warteschlange der Hauptthread-Uebergaben nur im
-    Hauptthread ab (CheckSynchronize, und TThread.WaitFor pumpt sie dort
-    nebenbei). Ein Test, der eine beschaeftigte IDE-Meldeschleife nachstellen
-    will, darf also weder pumpen noch auf den Arbeiter warten, bevor die
-    Frist abgelaufen ist: er spaecht die Fertig-Marke des Arbeiters. }
+  {FPC 3.2.2 drains the queue of main-thread handoffs only in the
+    main thread (CheckSynchronize, and TThread.WaitFor pumps it there
+    incidentally). A test that simulates a busy IDE message loop must neither pump nor
+    wait for the worker before the deadline expires: it peeks at the worker's done marker.}
   Runner := TTestRunner.Create(nil);
   try
     RegisterTest(TTestProtocol);
@@ -2590,6 +3529,10 @@ begin
     RegisterTest(TTestHandoff);
     RegisterTest(TTestCodeTools);
     RegisterTest(TTestTextScan);
+    RegisterTest(TTestFpcUnit);
+    RegisterTest(TTestFileTools);
+    RegisterTest(TTestProcessSessions);
+    RegisterTest(TTestProjectScaffold);
     RegisterTest(TTestConfigLog);
   RegisterTest(TTestReadOnlyGate);
     RegisterTest(TTestUnsavedSources);

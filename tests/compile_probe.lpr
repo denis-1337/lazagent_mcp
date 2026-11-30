@@ -1,9 +1,9 @@
-{ lazagent_mcp — Compilier-Sonde.
-  Benutzt jede IDE-abhaengige Unit des Pakets. Sie kompiliert durch die
-  vorgebauten .ppu-Pfade von Lazarus 4.8.0 durchzulaufen, ohne die IDE zu
-  starten, ist der Nachweis, dass die IDE-API-Kette dicht ist (Signaturen,
-  Field-Namen, Export des Pakets). Ausfuehren kann man dieses Programm nicht:
-  ohne laufende IDE ist `LazarusIDE` nil. }
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp — compile probe.
+  Uses every IDE-dependent unit of the package. Compiling through the pre-built
+  .ppu path of Lazarus 4.8.0 without starting the IDE proves that the IDE-API
+  chain is tight (signatures, field names, package exports). The program cannot
+  be run: without a running IDE, LazarusIDE is nil.}
 program compile_probe;
 {$mode objfpc}{$H+}
 uses
@@ -23,9 +23,9 @@ begin
   RegisterIdeTools(reg);
   RegisterCodeTools(reg);
   RegisterProjTools(reg);
-  { Die IDE-Anmeldungseinheiten kommen in den uses, aber nicht zum Aufruf:
-    ohne laufende IDE gibt es keine IDECommandList und keinen Optionen-Baum.
-    Ihr Nachweis ist, dass sie kompilieren. }
+  {The IDE registration units come in the uses, but not to the call:
+    Without a running IDE, there is no IDECommandList and no options tree.
+    Their proof is that they compile.}
   if Cfg = nil then WriteLn('probe: no config object');
   WriteLn('probe ok: ', reg.Count, ' tools');
   reg.Free;

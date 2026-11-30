@@ -1,26 +1,27 @@
-{ lazagent_mcp – lm.codetools (Ebene 4)
-  Der direkte Zugang zu CodeTools (`CodeToolBoss`) fuer die drei Werkzeuge
-  find_usages, rename_symbol und hover_info. Alles hier laeuft im IDE-Hauptthread
-  (der Aufrufer uebergibt per lm.maintread), denn CodeTools kennt keine eigenen
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.codetools (Level 4)
+  Direct access to CodeTools (CodeToolBoss) for the three tools
+  find usages, rename symbol and hover info. Everything here is in the IDE main thread
+  (the caller passes via lm.maintread), because CodeTools knows no own
   Threads.
 
-  Nachgemessen mit einer Compilier- und Laufzeitsonde (build/ct/ct_probe2,
-  Fixtures /tmp/ctfix/a.pas und b.pas, 2026-11-13):
-   - `FindSmartHint(Code, X, Y)` liefert den Typ eines Bezeichners
-     (z. B. 'var GlobalThing: integer'); X = Spalte, Y = Zeile, beide ab 1.
+  re-measured with a compilation and transit time probe (build/ct/ct probe2),
+  Fixtures /tmp/ctfix/a.pas and b.pas, 2026-11-13:
+   - `FindSmartHint(Code, X, Y)` returns the type of an identifier
+     (e.g. 'var GlobalThing: integer'); X = column, Y = line, both 1-based.
    - `FindReferencesInFiles(Files, DeclCode, DeclCaretXY, SearchInComments, Tree)`
-     arbeitet und haelt die Fundstellen in einem TAVLTree aus `PCodeXYPosition`
-     (Felde `.Code`, `.X`, `.Y`).
-   - `RenameIdentifier(Tree, Alt, Neu, DeclCode, @DeclCaretXY, DottedIdents)`
-     und `ApplyChanges` laufen durch und melden Fehler ueber `ErrorMessage`
-     (gemessen: 'expected FooBar, but ZzzRenamed found'). OHNE laufende IDE
-     schreiben sie die Dateien aber NICHT zurueck (apply=True, Datei unveraendert)
-     - ohne die IDE-Plugin-Seite von CodeTools fehlt das Halten der Puffer.
-     Darum prueft `CTRenameSymbol` nach dem Schreiben nach und faellt auf ein
-     nachpruefbares Umbenennen an den gefundenen Stellen zurueck; die Antwort
-     nennt, welcher Weg benutzt wurde. In der laufenden IDE (dem echten Einsatz)
-     ist der CodeTools-Weg der richtige: er erhaelt Undo-Stapel und
-     "geaendert"-Markierung der Editoren. }
+     works and holds the locations in a TAVLTree from `PCodeXYPosition `
+     (fields `.Code`, `.X`, `.Y`).
+   - `RenameIdentifier(Tree, Old, New, DeclCode, @DeclCaretXY, DottedIdents)`
+     and `ApplyChanges` go through and report errors about `ErrorMessage `
+     (measured: 'expected FooBar, but ZzzRenamed found'). Without an ongoing IDE
+     Write the files but NOT back (apply=True, file unmodified)
+     - without the IDE plugin page of CodeTools, the holding of the buffers is missing.
+     This is why `CTRenameSymbol` checks after writing and turns to a
+     renaming at the locations found; the answer
+     It tells you which way was used. In the ongoing IDE (real use)
+     the CodeTools way is the right one: it gets undo stack and
+     "modified" marking of the editors.}
 unit lm.codetools;
 
 {$mode objfpc}{$H+}
@@ -31,27 +32,27 @@ uses
   Classes, SysUtils, Types, AVL_Tree, fpjson,
   CodeToolManager, CodeCache, CodeTree, CTUnitGraph;
 
-{ Die Fundstelle als Textzeile: 'pfad:zeile:spalte: text'. }
+{The reference as text line: 'path:line:column: text'.}
 function CTFindUsages(const aDeclFile: string; aLine, aCol: Integer;
   aFiles: TStrings; aOut: TStrings; out aErr: string): Integer;
 
-{ Prueft die Form einer Dateiliste (eine Datei pro Eintrag, kein Eintrag mit
-  Zeilensprung) — schaue sich die Begruendung bei der Implementation an. }
+{Checks the form of a file list (one file per entry, no entry with
+  Line jump) — look at the welcome on implementation.}
 function CheckFileList(aList: TStrings; out aErr: string): Boolean;
 
-{ Liefert den Typ/die Deklaration des Bezeichners an der Stelle. }
+{Provides the type/declaration of the identifier in place.}
 function CTHoverInfo(const aUnitFile: string; aLine, aCol: Integer;
   out aText, aErr: string): Boolean;
 
-{ Benennt den Bezeichner an der Stelle um. aFiles = die Dateien, die durchsucht
-  werden (Projektdateien und offene Editoren). aChanged nennt die Dateien, die
-  wirklich anders sind; aMethod nennt den benutzten Weg ('codetools' oder
-  'text_positions'). }
+{Renames the identifier at the location. aFiles = the files searched
+  become (project files and open editors). aChanged calls the files that
+  are really different; aMethod refers to the path used ('codetools') or
+  'text_positions').}
 function CTRenameSymbol(const aDeclFile: string; aLine, aCol: Integer;
   const aOldName, aNewName: string; aFiles: TStrings;
   aChanged, aBufferOnly: TStrings; out aMethod, aErr: string): Integer;
 
-{ Ein gueltiger Pascal-Bezeichner? (Pruefung, bevor CodeTools gefragt wird.) }
+{A gullous Pascal identifier? (Check before CodeTools is asked.)}
 function IsPascalIdent(const aName: string): Boolean;
 
 implementation
@@ -59,9 +60,9 @@ implementation
 uses
   lm.log;
 
-{ Datei-Inhalt byte-genau lesen und schreiben - dieselbe Regel wie in
-  lm.tools.fs: Zeilenenden und das fehlende Newline am Dateiende bleiben
-  erhalten. }
+{File content byte-read and write exactly - same rule as in
+  lm.tools.fs: line ending and missing newline remaining at the file end
+  preserved.}
 function CTReadText(const aPath: string; out aText: string): Boolean;
 var
   s: TFileStream;
@@ -117,14 +118,14 @@ begin
   end;
 end;
 
-{ Die Zeile einer Fundstelle, entkernt — und zwar aus dem Text, den die IDE fuer
-  die Quelle sieht: der Puffer von CodeTools zuerst (er traegt ungespeicherte
-  Editor-Aenderungen und die Quellen eines nie gespeicherten Projekts), sonst
-  die Plattendatei. Waehlte man nur die Platte, stuende zu einer Fundstelle in
-  einer nie gespeicherten oder geaenderten Quelle kein oder ein falscher Text
-  da. Die Zeilen pro Quelle bleiben in aCache stehen (Strings[i] = Name der
-  Quelle, Objects[i] = ihre Zeilen), damit mehrere Fundstellen derselben Quelle
-  nicht mehrfach dieselbe Datei holen. }
+{The line of a reference, gutted — from the text that the IDE for
+  sees the source: the buffer of CodeTools first (it carries unstored)
+  Editor changes and the sources of a never saved project, otherwise
+  the plate file. If you only picked the plate, you would find a place in
+  a never stored or modified source no or a false text
+  there. The lines per source remain in aCache (Strings[i] = name of the
+  Source, Objects[i] = their lines, so that several references of the same source
+  Do not get the same file several times.}
 function SourceLineOf(aCode: TCodeBuffer; const aFile: string; aLine: Integer;
   aCache: TStrings): string;
 var
@@ -152,8 +153,8 @@ begin
   Result := Trim(lines[aLine - 1]);
 end;
 
-{ Die Zeilen-Ablage entleeren — die Listen haengen als Objects an der Liste und
-  sonst bleiben sie haengen. }
+{Empty the row space — the lists hang as objects on the list and
+  Otherwise they will stay.}
 procedure FreeLineCache(aCache: TStrings);
 var
   i: Integer;
@@ -163,7 +164,7 @@ begin
   aCache.Clear;
 end;
 
-{ Der TAVLTree von CodeToolBoss in eine flache Liste von Fundstellen wenden. }
+{Turn the TAVLTree from CodeToolBoss into a flat list of references.}
 type
   TPosList = array of TCodeXYPosition;
 
@@ -205,12 +206,12 @@ begin
   Result := True;
 end;
 
-{ Prueft die Form einer Dateiliste, bevor CodeTools sie bekommt: eine Datei pro
-  Eintrag, kein leerer Eintrag, kein Eintrag mit Zeilensprung. Der Befund aus
-  der laufenden IDE war `TCodeToolManager.FindReferencesInFiles unable to load
-  "…/project1.lpr\n…/umain.pas"` — die Liste war als EIN Eintrag mit
-  Zeilensprung angekommen (frueher `aList.Add(u.Text)` in lm.tools.code) und
-  endete tief in CodeTools als `EStringListError: List index (0) out of bounds`. }
+{Check the form of a file list before CodeTools gets it: one file per
+  Entry, no empty entry, no entry with line jump. The findings of:
+  The current IDE was `TCodeToolManager.FindReferencesInFiles unable to load
+  ".../project1.lpr\n.../umain.pas"` — the list was as ONE entry with
+  line jump arrived (earlier `aList.Add(u.Text)` in lm.tools.code) and
+  It ended deep in CodeTools as `EStringListError: List index (0) out of bounds`.}
 function CheckFileList(aList: TStrings; out aErr: string): Boolean;
 var
   i: Integer;
@@ -292,10 +293,10 @@ begin
     end;
   finally
     if tree <> nil then CodeToolBoss.FreeTreeOfPCodeXYPosition(tree);
-    { Die Abbruchpfade (fehlgeschlagene Suche, schlechte Liste) liegen VOR dem
-      Anlegen der Ablage: ohne diese Zahl-Pruefung warf das Auraeumen selbst
-      `EStringListError: List index (0) out of bounds` und ueberdeckte damit
-      die ehrliche Fehlermeldung — genau der Befund aus der laufenden IDE. }
+    {The paths (failed search, bad list) are before the
+      Creation of the filing: without this number test, the auraeum threw itself
+      EStringListError: List index (0) out of bounds
+      the honest error message — exactly the result from the ongoing IDE.}
     FreeLineCache(cache);
     found.Free;
     cache.Free;
@@ -303,12 +304,12 @@ begin
   end;
 end;
 
-{ Zehn Stellen hintereinander im Text: Ist dort ein ganzes Wort? }
-{ Ist aWord an der Stelle aPos (ab 1) ein eigenes Wort? Der Buchstabe VOR dem
-  Wort und der Buchstabe NACH DEM ENDE des Wortes duerfen kein Bezeichnerzeichen
-  sein. (Ein frueherer Assistent pruefte `aPos + 1` — das ist der zweite Buchstabe
-  des gesuchten Wortes selbst, darum schlug die Pruefung IMMER fehl und das
-  Umbenennen auf den Fundstellen wurde nie ausgefuehrt.) }
+{Ten points in a row in the text: Is there a whole word?}
+{Is aWord aPos (from 1) its own word? The letter before the
+  The word and the letter AFTER the end of the word may not be an identifier
+  be. (An earlier assistant checked `aPos + 1` — this is the second letter)
+  of the sought word itself, therefore the judgment always failed and the
+  Renaming on the sites was never carried out.}
 function WordBoundary(const aText: string; aPos: Integer;
   const aWord: string): Boolean;
   function IsIdentChar(c: Char): Boolean;
@@ -328,9 +329,9 @@ begin
   Result := True;
 end;
 
-{ Zaehlt, wie viele der Fundstellen in aText bereits aName tragen. Das ist der
-  Nachweis, dass CodeTools wirklich geschrieben hat — ein fehlender Treffer ist
-  kein Erfolg. }
+{Counts how many of the references in aText already have aName. This is the
+  Proof that CodeTools really wrote — a missing hit is
+  no success.}
 function NameAtPositions(const aText, aName: string; aPositions: TList): Integer;
 var
   lines: TStringList;
@@ -358,9 +359,9 @@ begin
   end;
 end;
 
-{ Umbenennen an den gefundenen Stellen: Zeile fuer Zeile von hinten nach vorne,
-  damit die vorderen Stellen gueltige Nummern behalten. Zaehlt die Stellen, die
-  wirklich das alte Wort tragen. }
+{renaming at the points found: line for line from back to front,
+  so that the front digits retain gullible numbers. Numbers of entities that
+  It really does carry the old word.}
 function RenameInText(const aText, aOld, aNew: string; aPositions: TList;
   out aOutText: string): Integer;
 var
@@ -408,8 +409,8 @@ var
   p: PCodeXYPosition;
   caret: TPoint;
   ok: Boolean;
-  perFile: TStrings;      { datei -> zahl der funde }
-  byFile: TList;          { datei -> TList der Fundstellen }
+  perFile: TStrings;      {File -> Number of Finds}
+  byFile: TList;          {file -> TList of references}
   j: Integer;
   fn, txt, newtxt: String;
   done, changed, already, missed: Integer;
@@ -441,8 +442,8 @@ begin
     Exit;
   end;
 
-  { Schritt 1: die Fundstellen einsammeln. Der Tree gehoert CodeToolBoss und
-    wird beim Umbenennen verbraucht, deshalb die Positionen vorher sichern. }
+  {Step 1: collect the references. The tree belongs to CodeToolBoss and
+    is consumed when renaming, therefore secure the positions beforehand.}
   files := TStringList.Create;
   tree := nil;
   found := TList.Create;
@@ -468,8 +469,8 @@ begin
       Exit;
     end;
 
-    { Schritt 2: der Weg ueber CodeTools - er erhaelt Undo-Stapel und
-      Editor-Markierung. }
+    {Step 2: the way over CodeTools - it gets Undo stack and
+      editor mark.}
     ok := CodeToolBoss.RenameIdentifier(tree, aOldName, aNewName, decl, @caret, False);
     if not ok then
     begin
@@ -482,9 +483,9 @@ begin
     if not ok then
       LogLn(llWarn, 'codetools ApplyChanges said false: ' + CodeToolBoss.ErrorMessage);
 
-    { Schritt 3: nachpruefen, ob die Dateien wirklich anders sind. Ohne die
-      IDE-Seite von CodeTools schreibt ApplyChanges nichts (gemessen); dann
-      bleibt der Weg ueber die gefundenen Stellen. }
+    {Step 3: Check if the files are really different. Without the
+      CodeTools IDE page does not write anything to ApplyChanges (measured); then
+      The path remains over the found places.}
     for i := 0 to found.Count - 1 do
     begin
       p := PCodeXYPosition(found.Items[i]);
@@ -516,12 +517,12 @@ begin
       end
       else
       begin
-        { Kein Stand auf der Platte: die Quelle lebt nur im Puffer der IDE — ein
-          nie gespeichertes Projekt oder eine nie gespeicherte Einheit (Befund
-          2026-11-14: ein Projekt ohne .lpi traegt 'unit1.pas'). Nachzupruefen
-          geht hier nur in dem Puffer, den CodeTools selbst bearbeitet hat;
-          geschrieben wird nichts, denn eine Datei gibt es nicht. Der Aufrufer
-          erfahrt es ueber aBufferOnly. }
+        {No stand on the plate: the source lives only in the buffer of the IDE — a
+          never saved project or unit (finding)
+          2026-11-14: a project without .lpi wears 'unit1.pas'. To be checked
+          only in the buffer that CodeTools itself has edited;
+          Nothing is written, because there is no file. The caller
+          Find out about aBufferOnly.}
         cb := CodeToolBoss.FindFile(ExpandFileName(fn));
         if cb = nil then
         begin
@@ -534,13 +535,13 @@ begin
       changed := RenameInText(txt, aOldName, aNewName, list, newtxt);
       if changed = 0 then
       begin
-        { Der einzige Nachweis dafuer, dass der CodeTools-Weg geschrieben hat:
-          der neue Name steht an den Fundstellen. Gemessen in dieser Sitzung
-          (2026-11-14): ohne die IDE-Seite von CodeTools melden
-          `RenameIdentifier` und `ApplyChanges` Erfolg, aber die Datei auf der
-          Platte bleibt unveraendert — das als Erfolg zu zaehlen war ein Fehler
-          (die Antwort nannte renamed=2, method=codetools, und nichts war
-          geschehen). }
+        {The only proof that the CodeTools path has written:
+          The new name appears at the sites. Measured in this session
+          (2026-11-14): without reporting the IDE page of CodeTools
+          `RenameIdentifier` and `ApplyChanges` Success, but the file on the
+          Plate remains unchanged — counting as success was a mistake
+          (the answer was called renamed=2, method=codetools, and nothing was
+          happened).}
         already := NameAtPositions(txt, aNewName, list);
         if already = list.Count then
         begin
@@ -553,7 +554,7 @@ begin
         Inc(missed, list.Count - already);
         Continue;
       end;
-      { Der CodeTools-Weg hat nichts geschrieben (oder nur teilweise). }
+      {The CodeTools way did not write anything (or only partially).}
       if aMethod = 'codetools' then
       begin
         LogLn(llWarn, 'codetools rename left ' + fn + ' unchanged; ' +
@@ -562,9 +563,9 @@ begin
       end;
       if not onDisk then
       begin
-        { Es gibt keine Datei, in die man schreiben koennte: die Stelle bleibt,
-          wie CodeTools ihren Puffer hinterlassen hat, und der Aufrufer muss es
-          sagen koennen (Projekt speichern oder editor_edit benutzen). }
+        {There is no file to write into: the place remains,
+          how CodeTools left their buffer, and the caller must
+          say (save project or use editor edit).}
         Inc(missed, list.Count - already);
         Continue;
       end;

@@ -1,210 +1,114 @@
 #!/bin/bash
-# lazagent_mcp — Compilier-Nachweis fuer alle IDE-abhaengigen Einheiten.
-# Baut jede Unit gegen die vorgebauten .ppu-Pfade von Lazarus 4.8.0 (gtk2),
-# ohne die IDE zu starten. Exit 0 = alle Einheiten kompilieren.
-# Vorbild: compile_ide.sh aus lazagent (dieselbe PPU-Liste).
+# lazagent_mcp — compile proof for all IDE-dependent units.
+# Builds every unit against the prebuilt .ppu files of the installed Lazarus,
+# without starting the IDE. Exit 0 = all units compile.
+#
+# The unit search paths come from lazenv.sh (discovery), not from a written-out
+# list: the same Lazarus lives in /usr/share/lazarus/4.8.0 on Debian and in
+# /usr/lib/lazarus on Arch, and its prebuilt units are built for gtk2 there,
+# for qt5/qt6 here. A fixed list is wrong everywhere but one machine.
 set -u
 cd "$(dirname "$0")"
 mkdir -p build/ide
 
-PPU_IDE=(
-  -Fu/usr/share/lazarus/4.8.0/components/virtualtreeview/lib/x86_64-linux-gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/lclextensions/lib/x86_64-linux-gtk2
+. ./lazenv.sh
+LAZ="$(lm_laz_dir)" || { echo "ERROR: no Lazarus installation found (set LAZARUS_DIR)"; exit 1; }
+TRI="$(lm_triple)"
+W="$(lm_widgetset)"
+FPCU="$(lm_fpc_units)"
+FPCV="$(fpc -iV 2>/dev/null || echo 3.2.2)"
+[ -n "$FPCU" ] || { echo "ERROR: no FPC unit dir for $TRI (fpc -iV=$(fpc -iV 2>/dev/null))"; exit 1; }
 
-  -Fu/usr/share/lazarus/4.8.0/components/anchordocking/design/units/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/anchordocking/design/units/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/anchordocking/units/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/anchordocking/units/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/buildintf/units/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/cairocanvas/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/cairocanvas/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/charactermap/design/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/charactermap/design/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/charactermap/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/charactermap/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/chmhelp/lhelp/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/chmhelp/packages/help/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/chmhelp/packages/help/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/chmhelp/packages/idehelp/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/chmhelp/packages/idehelp/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/codetools/units/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/datetimectrls/design/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/datetimectrls/design/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/datetimectrls/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/datetimectrls/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/debuggerintf/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/dockedformeditor/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/dockedformeditor/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/exampleswindow/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/exampleswindow/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/externhelp/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/externhelp/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/fpcunit/ide/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/fpcunit/ide/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/fpcunit/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/fpcunit/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/fpcunit/testinsight/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/fpdebug/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/freetype/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/ideintf/units/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/ideintf/units/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/instantfpc/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/instantfpc/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/jcf2/IdePlugin/lazarus/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/jcf2/IdePlugin/lazarus/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/jcf2/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/lazcontrols/design/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/lazcontrols/design/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/lazcontrols/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/lazcontrols/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/lazdebuggergdbmi/units/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/lazdebuggergdbmi/units/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/lazdebuggers/cmdlinedebuggerbase/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/lazdebuggers/cmdlinedebuggerbase/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/lazdebuggers/lazdebuggerfp/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/lazdebuggers/lazdebuggerfp/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/lazdebuggers/lazdebuggerfplldb/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/lazdebuggers/lazdebuggerfplldb/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/lazdebuggers/lazdebuggerintf/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/lazdebuggers/lazdebuggerlldb/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/lazdebuggers/lazdebuggerlldb/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/lazedit/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/lazutils/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/leakview/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/leakview/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/macroscript/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/memds/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/memds/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/mouseandkeyinput/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/mouseandkeyinput/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/onlinepackagemanager/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/onlinepackagemanager/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/PascalScript/Source/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/printers/design/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/printers/design/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/printers/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/printers/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/projectgroups/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/projectgroups/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/projecttemplates/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/projecttemplates/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/rtticontrols/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/rtticontrols/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/sdf/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/sdf/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/simplewebservergui/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/simplewebservergui/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/sqldb/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/sqldb/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/synedit/design/units/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/synedit/design/units/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/synedit/units/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/synedit/units/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/tachart/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/tachart/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/tdbf/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/tdbf/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/todolist/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/todolist/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/turbopower_ipro/design/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/turbopower_ipro/design/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/components/turbopower_ipro/units/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/components/turbopower_ipro/units/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/ide/packages/ideconfig/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/ide/packages/ideconfig/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/ide/packages/idedebugger/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/ide/packages/idedebugger/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/ide/packages/idepackager/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/ide/packages/idepackager/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/ide/packages/ideproject/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/ide/packages/ideproject/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/ide/packages/ideutils/lib/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/ide/packages/ideutils/lib/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/lcl/units/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/lcl/units/x86_64-linux/gtk2
-  -Fu/usr/share/lazarus/4.8.0/packager/units/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/units/x86_64-linux
-  -Fu/usr/share/lazarus/4.8.0/units/x86_64-linux/gtk2
-)
+echo "== lazagent_mcp compile proof (compilation only, no linking) =="
+echo "Lazarus:   $LAZ ($(lm_laz_version))"
+echo "target:    $TRI, widgetset $W"
 
-# Die IDE-internen Projektobjekte (unit `Project`, `ProjectDefs` aus
-# ide/packages/ideproject, und die IDE-Einheiten unter units/) liefert ein
-# installiertes Lazarus mit: /usr/share/lazarus/4.8.0/{ide/packages/*/lib,units}/
-# x86_64-linux/gtk2 enthaelt die fertigen .ppu. lm.projops braucht sie, weil nur
-# sie ein nie gespeichertes Projekt an einen Zielordner binden koennen, ohne den
-# Speichern-unter-Dialog zu oeffnen. Standard ist deshalb die Installation; wer
-# einen eigenen Lazarus gebaut hat, sagt es mit LAZARUS_BUILD_DIR.
-LAZBUILD_DIR="${LAZARUS_BUILD_DIR:-${LAZARUS_DIR:-/usr/share/lazarus/4.8.0}}"
-TRI="${LAZTRIPLE:-x86_64-linux}"
-IDEPK_UNITS="$LAZBUILD_DIR/ide/packages/ideproject/lib/$TRI/gtk2"
-IDE_UNITS="$LAZBUILD_DIR/units/$TRI/gtk2"
+PPU_IDE=()
+while read -r d; do PPU_IDE+=( -Fu"$d" ); done < <(lm_ppu_dirs "$LAZ" "$TRI" "$W")
+[ ${#PPU_IDE[@]} -gt 0 ] || { echo "ERROR: no prebuilt .ppu dirs under $LAZ"; exit 1; }
+
+# rtl-objpas: unit System.UITypes (mrNone/mrOk ...) lives there in FPC 3.2.2,
+# not in the rtl branch; without this path it says "Can't find unit".
+BASE=(-Cn -Fu"$FPCU/rtl-objpas" -Fusrc/core -Fusrc/ide -Fusrc/mcp -Fu.)
+
+# The IDE-internal project objects (unit `Project`, `ProjectDefs` from
+# ide/packages/ideproject, and the IDE units under units/) are supplied by an
+# installed Lazarus: {ide/packages/*/lib,units}/<triple>/<widget> holds the
+# finished .ppu files. lm.projops needs them because only those units can bind
+# a never-saved project to a target directory without opening the save-as
+# dialog. The installation is the default; a custom Lazarus build is selected
+# with LAZARUS_BUILD_DIR.
+LAZBUILD_DIR="${LAZARUS_BUILD_DIR:-$LAZ}"
+IDEPK_UNITS="$LAZBUILD_DIR/ide/packages/ideproject/lib/$TRI/$W"
+IDE_UNITS="$LAZBUILD_DIR/units/$TRI/$W"
+if [ ! -d "$IDEPK_UNITS" ] && [ -d "$LAZBUILD_DIR/ide/packages/ideproject/lib/$TRI" ]; then
+  # some installations keep these units without a widget subdirectory
+  IDEPK_UNITS="$LAZBUILD_DIR/ide/packages/ideproject/lib/$TRI"
+  IDE_UNITS="$LAZBUILD_DIR/units/$TRI"
+fi
 if [ -d "$IDEPK_UNITS" ]; then
   for p in ideproject ideutils ideconfig idedebugger idepackager; do
-    d="$LAZBUILD_DIR/ide/packages/$p/lib/$TRI/gtk2"
-    [ -d "$d" ] && PPU_IDE+=( -Fu"$d" )
+    for d in "$LAZBUILD_DIR/ide/packages/$p/lib/$TRI/$W" "$LAZBUILD_DIR/ide/packages/$p/lib/$TRI"; do
+      [ -d "$d" ] && PPU_IDE+=( -Fu"$d" )
+    done
   done
   PPU_IDE+=( -Fu"$IDEPK_UNITS" -Fu"$IDE_UNITS" )
-  # lm.dbg spricht den IDE-eigenen Debugger-Manager an. Nötig sind die Kopf-
-  # Einheiten (DbgIntfDebuggerBase aus components/debuggerintf,
-  # LazDebuggerIntfBaseTypes aus components/lazdebuggers/lazdebuggerintf) und
-  # die Kette, die das IDE-Paket idedebugger mitbringt
-  # (fpdebugconvdebugforjson aus lazdebuggerfp - dort in einem nogui-Zweig
-  # gebaut). Alles normale Komponenten-Pakete; die Installation liefert die
-  # fertigen .ppu.
+  # lm.dbg talks to the IDE's own debugger manager. The head units are needed
+  # (DbgIntfDebuggerBase from components/debuggerintf,
+  # LazDebuggerIntfBaseTypes from components/lazdebuggers/lazdebuggerintf) and
+  # the chain supplied by the IDE package idedebugger
+  # (fpdebugconvdebugforjson from lazdebuggerfp - built there in a nogui branch).
+  # These are normal component packages; the installation supplies the finished
+  # .ppu files.
   for d in "$LAZBUILD_DIR/components/debuggerintf/lib/$TRI" \
            "$LAZBUILD_DIR/components/lazdebuggers/lazdebuggerintf/lib/$TRI" \
            "$LAZBUILD_DIR/components/lazdebuggers/lazdebuggerfp/lib/$TRI/nogui" \
+           "$LAZBUILD_DIR/components/lazdebuggers/lazdebuggerfp/lib/$TRI/$W" \
            "$LAZBUILD_DIR/components/fpdebug/lib/$TRI"; do
     [ -d "$d" ] && PPU_IDE+=( -Fu"$d" )
   done
-  # lm.projops schuetzt seinen IDE-internen Teil mit diesem Schalter; ohne ihn
-  # baut die Einheit mit einer ehrlichen Absage statt zu fehlen.
+  # lm.projops guards its IDE-internal part with this switch; without it the
+  # unit builds with an honest refusal instead of missing.
   PPU_IDE+=( -dLM_HAS_IDEPROJECT )
   HAS_IDEPROJECT=1
 else
   HAS_IDEPROJECT=0
-  echo "HINWEIS: kein Lazarus-Bau mit IdePackager-Einheiten gefunden ($IDEPK_UNITS);"
-  echo "         lm.projops kann ohne sie nicht gepueft werden."
+  echo "NOTE: no Lazarus build with IdePackager units found ($IDEPK_UNITS);"
+  echo "      lm.projops cannot be checked without them."
 fi
 
-# Die Sonde (tests/compile_probe.lpr) benutzt jede IDE-abhaengige Unit:
-# kompiliert sie, ist die API-Kette gegen Lazarus 4.8.0 dicht.
+# The probe (tests/compile_probe.lpr) uses every IDE-dependent unit:
+# if it compiles, the API chain of this Lazarus is closed.
 PROBE=tests/compile_probe.lpr
-if [ ! -f "$PROBE" ]; then echo "FEHLER: Sonde fehlt: $PROBE"; exit 1; fi
+if [ ! -f "$PROBE" ]; then echo "ERROR: probe missing: $PROBE"; exit 1; fi
 
 RC=0
-echo "== lazagent_mcp Compilier-Nachweis (nur Compilierung, ohne Bindung) == "
 
-# Stille Fehler, die der Compiler durchlaesst — beide haben schon die IDE
-# gestoert, einer hat sie zum Absturz gebracht, einer hat leer geantwortet.
-# Stille Fehler, die der Compiler durchlaesst — siehe check_sources.sh.
+# Silent errors that the compiler lets through — both have already disturbed
+# the IDE, one crashed it, one answered empty. See check_sources.sh.
 ./check_sources.sh src || exit 1
-# rtl-objpas: die Unit System.UITypes (mrNone/mrOk ...) liegt in FPC 3.2.2 dort,
-# nicht im rtl-Zweig; ohne diesen Pfad heisst es "Can't find unit".
+
 if timeout "${TIMEOUT_BUILD:-900}" \
-   fpc -Cn -Fu/usr/lib/fpc/3.2.2/units/x86_64-linux/rtl-objpas \
-       -Fusrc/core -Fusrc/ide -Fusrc/mcp -Fu. \
-     "${PPU_IDE[@]}" -FUbuild/ide -FEbuild "$PROBE" > build/compile_mcp.log 2>&1; then
-  echo "OK: alle Einheiten kompilieren (build/compile_mcp.log)"
+   fpc "${BASE[@]}" "${PPU_IDE[@]}" -FUbuild/ide -FEbuild "$PROBE" > build/compile_mcp.log 2>&1; then
+  echo "OK: all units compile (build/compile_mcp.log)"
 else
-  echo "FEHLER: Compilierung (build/compile_mcp.log)"
+  echo "ERROR: compilation (build/compile_mcp.log)"
   grep -E "Fatal:|Error:" build/compile_mcp.log | head -30
   RC=1
 fi
 
-# Zweiter Nachweis: dieselben Einheiten ohne die IDE-internen Projektobjekte.
-# Eine Installation ohne ide/packages-.ppu oder ein Bau ohne den Schalter muss
-# trotzdem durchlaufen - lm.projops sagt dann absage statt zu fehlen.
+# Second proof: the same units without the IDE-internal project objects.
+# An installation without ide/packages .ppu or a build without the switch must
+# still run - lm.projops then says refusal instead of missing. -u comes last,
+# so it undoes the -dLM_HAS_IDEPROJECT from the list above.
 if [ "${HAS_IDEPROJECT:-0}" = "1" ]; then
   mkdir -p build/ide_plain
   if timeout "${TIMEOUT_BUILD:-900}" \
-       fpc -Cn -Fu/usr/lib/fpc/3.2.2/units/x86_64-linux/rtl-objpas \
-           -Fusrc/core -Fusrc/ide -Fusrc/mcp -Fu. \
-         "${PPU_IDE[@]}" -uLM_HAS_IDEPROJECT -FUbuild/ide_plain -FEbuild \
-         "$PROBE" > build/compile_mcp_plain.log 2>&1; then
-    echo "OK: derselbe Nachweis ohne die IDE-internen Einheiten (build/compile_mcp_plain.log)"
+       fpc "${BASE[@]}" "${PPU_IDE[@]}" -uLM_HAS_IDEPROJECT -FUbuild/ide_plain -FEbuild \
+       "$PROBE" > build/compile_mcp_plain.log 2>&1; then
+    echo "OK: same proof without the IDE-internal units (build/compile_mcp_plain.log)"
   else
-    echo "FEHLER: Compilierung ohne die IDE-internen Einheiten (build/compile_mcp_plain.log)"
+    echo "ERROR: compilation without the IDE-internal units (build/compile_mcp_plain.log)"
     grep -E "Fatal:|Error:" build/compile_mcp_plain.log | head -30
     RC=1
   fi

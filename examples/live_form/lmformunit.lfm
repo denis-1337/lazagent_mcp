@@ -1,0 +1,15 @@
+object Form1: TForm1
+  Left = 300
+  Height = 200
+  Top = 200
+  Width = 400
+  Caption = 'lmform'
+  ClientHeight = 200
+  ClientWidth = 400
+  Color = clBtnFace
+  Font.Charset = DEFAULT_CHARSET
+  Font.Color = clWindowText
+  Font.Height = -12
+  Font.Name = 'DejaVu Sans'
+  Font.Style = []
+end

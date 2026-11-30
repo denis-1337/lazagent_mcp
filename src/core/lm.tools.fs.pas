@@ -1,9 +1,10 @@
-{ lazagent_mcp – lm.tools.fs
-  Datesystem-Tools: read_file, write_file, edit_file (old/new, eindeutig),
-  list_dir, search_files. Pfade werden gegen Config-FSRoots geprüft
-  (Policy), hier zusätzlich: Pfadnormalisierung + Größenlimits.
-  based on pi tools (read/edit/write, MIT) — eigene Pascal-Implementierung.
-  Ebene 2 (ohne IDE), headless testbar. }
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.tools.fs
+  Filesystem tools: read_file, write_file, edit_file (old/new, unambiguous),
+  list dir, search files. Paths are tested against Config-FSRoots
+  (Policy), here additionally: path normalization + size limits.
+  based on pi tools (read/edit/write, MIT) — own Pascal implementation.
+  Level 2 (without IDE), headless testable.}
 unit lm.tools.fs;
 
 {$mode objfpc}{$H+}
@@ -15,44 +16,44 @@ uses
   lazfileutils, lm.tools, lm.jsonrpc, lm.procutil;
 
 type
-  { Schreib-Uebernahme: die IDE setzt diese Funktion, sobald sie das Paket
-    laedt. write_file und edit_file fragen sie vor ihrem eigenen Schreiben
-    an. Hat die IDE fuer die Datei einen offenen Editor, schreibt sie durch
-    den Editor-Puffer und speichert selbst; dann sieht die IDE die Aenderung
-    nicht als fremd auf der Platte und fragt nicht nach "Datei neu laden?".
-    True = die IDE hat den Text in ihren offenen Editor genommen und dabei
-    NICHTS gespeichert: der Editor steht auf geaendert, die Plattendatei bleibt
-    wie sie ist, und im Editor laesst es sich rueckgaengig machen.
-    False = das Werkzeug schreibt wie bisher selbst auf die Platte. }
+  {Write transfer: the IDE sets this function as soon as it receives the package
+    Laedt. write file and edit file ask before writing your own
+    an. If the IDE for the file has an open editor, write it through
+    the editor buffer and stores itself; Then the IDE sees the change.
+    not as a stranger on the plate and does not ask for "Reload file?".
+    True = the IDE has taken the text into its open editor and
+    NOTHING saved: the editor is changed, the disk file remains
+    As it is, and in the editor it can be backwards.
+    False = the tool itself writes on the plate as before.}
   TLMFSExternalWriter = function (const aFileName: string;
     const aNewText: string): Boolean;
 
-  { Nach einem eigenen Platten-Schreibvorgang meldet sich das Werkzeug hier.
-    Die IDE haelt dann ihren Code-Puffer fuer die Datei frisch; sonst gilt ihr
-    die Datei als fremd auf der Platte geaendert, und sie fragt vor dem
-    naechsten Bauen modal nach, ob neu geladen werden soll. }
+  {After a separate plate writing process, the tool reports here.
+    The IDE then keeps its code buffer fresh for the file; Otherwise it is
+    the file is changed as foreign on the disk, and it asks before the
+    Build modally whether to reload.}
   TLMFSAfterDiskWrite = procedure (const aFileName: string);
 
-  { Vor jedem Lesen und Schreiben fragt das Werkzeug die IDE nach dem Stand
-    ihres Puffers. True heisst: die IDE traegt anderen Text als die Platte.
-      aWhy        - was die IDE traegt (englisch, fuer die Antwort an das Modell)
-      aBufferText - der Text, den die IDE traegt
-      aBufferOnly - es gibt keine Plattendatei; die Quelle lebt nur im Editor
-                    (ein nie gespeichertes Projekt, eine nie gespeicherte
-                    Einheit, eine nach dem Oeffnen geloeschte Datei)
-    False = IDE und Platte sind einig, oder die IDE kennt die Datei nicht.
-    Ohne diese Frage ueberschriebe write_file die ungespeicherte Arbeit des
-    Nutzers in seinem Editor, und edit_file suchte oldText in der Plattenfassung
-    einer Datei, deren Editor laengst anderen Text haelt. }
+  {Before each reading and writing, the tool asks the IDE for the status
+    their buffer. True means: the IDE carries different text than the record.
+      aWhy - what the IDE wears (English, for the answer to the model)
+      aBufferText - the text that the IDE wears
+      aBufferOnly - there is no disk file; The source lives only in the editor
+                    (a never saved project, a never saved project)
+                    unit, a file removed after opening
+    False = IDE and disk agree, or the IDE does not know the file.
+    Without this question, write file wrote the unstored work of the
+    User in his editor, and edit file searched oldText in the disk version
+    a file whose editor contains different text.}
   TLMFSBufferConflict = function (const aFileName: string; out aWhy: string;
     out aBufferText: string; out aBufferOnly: Boolean): Boolean;
 
-  { Zweite Frage an die IDE: den Text, den sie fuer eine Datei traegt - auch
-    dann, wenn er der Platte nichts voraus hat. read_file mit view="buffer" und
-    edit_file mit base="buffer" wollen den Editor-Text, egal ob er gespeichert
-    ist; die Konfliktfrage allein liefert ihn nur, wenn er von der Platte
-    abweicht. True = die IDE kennt die Datei (Editor oder CodeTools-Puffer) und
-    aText traegt ihren Text. }
+  {Second question for the IDE: the text it wears for a file - also
+    If he has nothing ahead of the record. read file with view="buffer" and
+    edit file with base="buffer" want the editor text, regardless of whether it is saved
+    is; The question of conflict alone delivers him only when he is off the plate
+    differs. True = the IDE knows the file (editor or CodeTools buffer) and
+    aText carries their text.}
   TLMFSBufferText = function (const aFileName: string; out aText: string): Boolean;
 
 procedure SetExternalWriter(aWriter: TLMFSExternalWriter);
@@ -81,49 +82,81 @@ type
     function Execute(aArgs: TJSONObject; out aErr: string): string; override;
   end;
 
+  TDeleteFileTool = class(TLMTool)
+  public
+    constructor Create;
+    function Execute(aArgs: TJSONObject; out aErr: string): string; override;
+  end;
 
+  TMoveFileTool = class(TLMTool)
+  public
+    constructor Create;
+    function Execute(aArgs: TJSONObject; out aErr: string): string; override;
+  end;
 
-{ Alle Datei-Werkzeuge registrieren (read_file, write_file, edit_file,
-  list_dir, search_files). }
+  TCopyFileTool = class(TLMTool)
+  public
+    constructor Create;
+    function Execute(aArgs: TJSONObject; out aErr: string): string; override;
+  end;
+
+  TCreateDirectoryTool = class(TLMTool)
+  public
+    constructor Create;
+    function Execute(aArgs: TJSONObject; out aErr: string): string; override;
+  end;
+
+  {Creates an on-going FPC/Lazarus project from a small template:
+    console, gui (form with .lfm) or library. Writes only files, opens
+    No project and does not need an IDE concept.}
+  TProjectCreateTool = class(TLMTool)
+  public
+    constructor Create;
+    function Execute(aArgs: TJSONObject; out aErr: string): string; override;
+  end;
+
+{Register all file tools (read_file, write_file, edit_file, list_dir,
+  search_files, delete_file, move_file, copy_file, create_directory,
+  project_create).}
 procedure RegisterFileTools(reg: TLMToolRegistry);
 implementation
 
 uses
   lm.tools.fsread;
 
-{ Sieht eine Datei nach Binary: ein NUL-Byte in den ersten 512 Bytes.
-  read_file und edit_file lehnen solche Dateien ab, und search_files
-  ueberspringt sie - sonst liefert die Suche Zeilen voller Steuerzeichen,
-  die das Modell nicht lesen kann und die sein Kontextbudget bezahlen darf.
-  Laesst sich die Datei nicht oeffnen, gilt sie nicht als Binary: die
-  aufrufende Stelle meldet den Oeffnungsfehler. }
+{Looks a file after Binary: one NUL byte in the first 512 bytes.
+  read file and edit file reject such files, and search files
+  jump over it - otherwise the search provides lines full of control characters,
+  which the model cannot read and which can pay its context budget.
+  If the file cannot be opened, it is not considered a binary:
+  the calling site reports the open error.}
 
-{ Lazarus legt von selbst Kopien an: der backup-Ordner neben der Quelle, dazu
-  .bak-Reste und der Editor-Zustand .lps. Dieselbe Zeile steht dort ein zweites
-  Mal. Mitzuchen bleibt richtig - manchmal ist die Kopie das einzige Vorkommen -,
-  aber sie kommen zuletzt: sonst fuellen Kopien die hundert Plaetze und die
-  echte Datei faellt ganz unter den Schnitt. An einer echten Sitzung gemessen:
-  230 Treffer in 149 Dateien, davon 77 echte; in Geh-Reihenfolge waren nur 40
-  echte zu sehen, weil 60 Plaetze von Kopien besetzt waren. }
+{Lazarus creates copies by itself: the backup folder next to the source,
+  .bak remains and the editor state .lps. The same line there is a second
+  time. Copy hits remain valid - sometimes the copy is the only occurrence -,
+  but they come last: otherwise copied hits flood the hundred places and the
+  The real file falls below the cut. Measured by a real session:
+  230 hits in 149 files, of which 77 are real; In Go order there were only 40
+  real, because 60 places of copies were occupied.}
 
-{ Eine Datei mit hundert Treffern darf die hundert Plaetze nicht allein
-  fuellen: was darueber liegt, meldet sie nur noch als Zahl. }
+{A file with a hundred hits may not alone the hundred places
+  flood: what lies behind it is only reported as a number.}
 
-{ Dieselbe Zahl in der richtigen Einzahl/Mehrzahl, damit der Hinweis nicht
-  grammatikalisch zwischen zwei Sprachen haengt. }
+{The same number in the correct number/multiplicity so that the note does not
+  grammatical between two languages.}
 
-{ Das Zeichenbudget ist erreicht, bevor alle Fundstellen dastehen. Die Meldung
-  nennt beide Zahlen, damit das Modell weiss, dass es enger suchen kann, statt
-  zu glauben, es haette alles gesehen. }
+{The drawing budget is reached before all references are available. The notification shall:
+  Gives both numbers so that the model knows that it can search more closely instead of
+  To believe it had seen everything.}
 
 
-{ Regex-Helfer (regexpr-Unit ist FPC-Builtin). Compile-Fehler einer vom
-  LLM gelieferten Regex wird als 'kein Treffer' behandelt; die Aufrufstelle
-  prueft die Regex einmal vorab und meldet sie als Fehler. }
+{Regex helper (regexpr unit is FPC-Builtin). Compile error of one of the
+  LLM delivered regex is treated as 'no hit'; the call point;
+  check the regex once in advance and report it as an error.}
 
-{ Datei-Inhalt byte-genau lesen und schreiben. edit_file und write_file
-  arbeiten auf den rohen Bytes: Zeilenenden und das fehlende Newline am
-  Dateiende bleiben erhalten, eine Datei wird nicht umgeschrieben. }
+{Read and write file content byte-accurately. edit file and write file
+  work on the raw bytes: line endings and the missing newline on
+  File ends remain, a file is not rewritten.}
 function ReadFileBytes(const aPath: string; out aText: string): Boolean;
 var
   s: TFileStream;
@@ -144,9 +177,9 @@ begin
   end;
 end;
 
-{ Der Inhalt einer Datei fuer die Aenderungs-Meldung. Eine unlesbare, binare
-  oder zu grosse Datei meldet nichts: die Oberflaeche zeigt dann keinen Diff,
-  statt halbe Inhalte zu zeigen. }
+{The contents of a file for the change message. An unreadable, binary
+  or too large a file does not report anything: the surface shows no diff,
+  Instead of showing half content.}
 function EditReportText(const aPath: string; out aText: string): Boolean;
 var
   s: TFileStream;
@@ -194,11 +227,11 @@ begin
   end;
 end;
 
-{ Das Pfad-Argument, so wie das Modell es gemeint hat. Die Argument-Pruefung
-  der Registry prueft Typ und Vorhandensein, nicht den Inhalt: path:'' kommt
-  durch. Mit leerem Pfad meldet read_file 'file not found: ' (ohne Pfad), und
-  write_file wirft 'Cannot create empty directory' - beides hilft dem Modell
-  nicht weiter. }
+{The path argument, as the model meant. The argument test
+  the registry checks type and presence, not the content: path:''
+  through. With an empty path, read file reports 'file not found:' (without path), and
+  write file throws 'Cannot create empty directory' - both help the model
+  No more.}
 
 
 procedure RegisterFileTools(reg: TLMToolRegistry);
@@ -208,6 +241,11 @@ begin
   reg.Add(TEditFileTool.Create);
   reg.Add(TListDirTool.Create);
   reg.Add(TSearchFilesTool.Create);
+  reg.Add(TDeleteFileTool.Create);
+  reg.Add(TMoveFileTool.Create);
+  reg.Add(TCopyFileTool.Create);
+  reg.Add(TCreateDirectoryTool.Create);
+  reg.Add(TProjectCreateTool.Create);
 end;
 
 var
@@ -256,8 +294,8 @@ begin
   Result := FBufferText;
 end;
 
-{ Ein Platten-Schreibvorgang des Werkzeugs ist fertig. Die IDE fuehrt hier den
-  Code-Puffer nach, den sie fuer die Datei liegen hat. }
+{A plate writing process of the tool is completed. The IDE leads the
+  code buffer that it has for the file.}
 procedure NoteDiskWrite(const aFileName: string);
 var
   h: TLMFSAfterDiskWrite;
@@ -267,7 +305,7 @@ begin
     h(aFileName);
 end;
 
-{ ---- write_file -------------------------------------------------------- }
+{---- write_file --------------------------------------------------------}
 
 constructor TWriteFileTool.Create;
 begin
@@ -286,7 +324,7 @@ end;
 
 function TWriteFileTool.Execute(aArgs: TJSONObject; out aErr: string): string;
 var
-  path, content, alt, why, btxt: string;
+  path, content, alt, why, btxt, regErr: string;
   existed, altOK, bonly, conflict, throughEditor: Boolean;
   w: TLMFSExternalWriter;
   q: TLMFSBufferConflict;
@@ -295,10 +333,10 @@ begin
   path := PathArg(aArgs, 'write_file', aErr);
   if path = '' then Exit('');
   content := aArgs.Get('content', '');
-  { Was die IDE fuer die Datei traegt, geht der Platte vor: ohne diese Frage
-    schriebe das Werkzeug ueber die ungespeicherte Arbeit hinweg, die der Nutzer
-    gerade in seinem Editor hat, und ein nie gespeichertes Projekt bekaeme eine
-    Plattendatei, die seinem Editor-Wort widerspricht. }
+  {What the IDE wears for the file goes before the plate: without this question
+    wrote the tool over the unstored work that the user
+    just in its editor, and a never saved project got a
+    Disk file that contradicts its editor word.}
   conflict := False;
   why := ''; btxt := ''; bonly := False;
   q := BufferConflictQuery;
@@ -312,21 +350,26 @@ begin
     Exit('');
   end;
   existed := FileExists(path);
-  { Der alte Inhalt kommt in die Aenderungs-Meldung (Diff fuer die
-    Oberflaeche), wenn er sich dafuer eignet. }
+  if existed and not DiskFileIsRegular(path, regErr) then
+  begin
+    aErr := regErr;
+    Exit('');
+  end;
+  {The old content comes into the change message (diff for the
+    surface), if it is suitable for this.}
   alt := '';
   altOK := True;
   if existed then
     altOK := EditReportText(path, alt);
   ForceDirectories(ExtractFileDir(path));
-  { Bytes direkt schreiben: TStringList.Text wuerde Zeilenenden auf das
-    Plattform-Format normalisieren und das trailing Newline aendern ->
-    ganze Datei 'geaendert' statt exakt wie vom Agenten gesendet. }
+  {Write bytes directly: TStringList.Text would end lines on the
+    Normalize platform format and change the trailing Newline ->
+    whole file 'modified' instead of exactly as sent by the agent.}
   w := ExternalWriter;
   throughEditor := (w <> nil) and w(path, content);
   if throughEditor then
   begin
-    { die IDE hat den Text in ihren offenen Editor genommen, ohne zu speichern }
+    {the IDE has put the text in its open editor without saving}
   end
   else if not WriteFileBytes(path, content) then
   begin
@@ -334,7 +377,7 @@ begin
     Exit('');
   end
   else
-    { eigenes Platten-Schreiben: die IDE soll ihren Puffer nachladen }
+    {own plate writing: the IDE should reload its buffer}
     NoteDiskWrite(path);
   if altOK and (Length(content) <= EDIT_REPORT_MAX) and (Pos(#0, content) = 0) then
     NoteEdit(path, alt, content);
@@ -353,7 +396,7 @@ begin
       + 'it back.)';
 end;
 
-{ ---- edit_file --------------------------------------------------------- }
+{---- edit_file ---------------------------------------------------------}
 
 constructor TEditFileTool.Create;
 begin
@@ -375,7 +418,7 @@ end;
 
 function TEditFileTool.Execute(aArgs: TJSONObject; out aErr: string): string;
 var
-  path, oldT, newT, content, vor, why, btxt, base: string;
+  path, oldT, newT, content, before, why, btxt, base, regErr: string;
   count, p: Integer;
   hadCRLF: Boolean;
   bonly, conflict, throughEditor: Boolean;
@@ -396,18 +439,18 @@ begin
     aErr := 'oldText must not be empty';
     Exit('');
   end;
-  { Eine Quelle ohne Plattendatei existiert nur im IDE-Editor. Sie ist nicht
-    'not found', sondern da - der Editor ist ihr Traeger, und edit_file arbeitet
-    auf seinem Text. } 
+  {A source without a disk file exists only in the IDE editor. It is not
+    'not found', but there - the editor is your carrier, and edit file works
+    on his text.}
   conflict := False;
   why := ''; btxt := ''; bonly := False; usedBuffer := False;
   q := BufferConflictQuery;
   if q <> nil then conflict := q(path, why, btxt, bonly);
   if base = 'buffer' then
   begin
-    { Ein gespeicherter Editor haelt denselben Text wie die Platte: die
-      Konfliktfrage schweigt dann, aber base="buffer" will trotzdem seine
-      Fassung. Also direkt nach dem Text fragen. }
+    {A saved editor holds the same text as the disk:
+      Conflict issue is then silent, but base="buffer" still wants its
+      Version. So ask directly for the text.}
     bt := BufferTextQuery;
     if (bt <> nil) and bt(path, t2) and (t2 <> '') then
     begin
@@ -432,9 +475,9 @@ begin
   end
   else if conflict and (base = '') then
   begin
-    { Hier entscheidet der Aufrufer, nicht das Werkzeug: Platte und IDE tragen
-      verschiedenen Text, und jede Bearbeitung schreibt eine der beiden Fassungen
-      fest. Ohne die Aussage, welche gemeint ist, waere jede Wahl ein Verlust. } 
+    {Here the caller decides, not the tool: plate and IDE carry
+      different text, and each edit writes one of the two versions
+      fixed. Without the statement that is meant, any election would be a loss.}
     aErr := 'refused: ' + path + ' - ' + why + '. Say which text to edit: '
       + 'base="buffer" edits what the IDE editor shows (its unsaved changes stay '
       + 'and are saved), base="disk" edits the file on the disk and writes it '
@@ -452,15 +495,20 @@ begin
     content := btxt;
     usedBuffer := True;
   end
+  else if not DiskFileIsRegular(path, regErr) then
+  begin
+    aErr := regErr;
+    Exit('');
+  end
   else if not ReadFileBytes(path, content) then
   begin
     aErr := 'read failed: cannot open ' + path;
     Exit('');
   end;
-  vor := content;   { Rohtext vor der Zeilenenden-Normalisierung }
-  { edit_file arbeitet auf den rohen Bytes. Ueber TStringList wuerde die ganze
-    Datei umgeschrieben: CRLF wurde zu LF, und eine Datei ohne Newline am Ende
-    bekam eines. Ein kleiner Edit zeigte dann einen Diff ueber alle Zeilen. }
+  before := content;   {Raw text before line end normalization}
+  {edit file works on the raw bytes. About TStringList would be the whole
+    File rewritten: CRLF became LF, and a file without a newline at the end
+    I got one. A small edit then showed a diff over all the lines.}
   if Pos(#0, content) > 0 then
   begin
     aErr := 'file appears to be binary (NUL byte found): ' + path;
@@ -500,11 +548,16 @@ begin
   content := StringReplace(content, oldT, newT, []);
   if hadCRLF then
     content := StringReplace(content, #10, #13#10, [rfReplaceAll]);
+  if FileExists(path) and not DiskFileIsRegular(path, regErr) then
+  begin
+    aErr := regErr;
+    Exit('');
+  end;
   w := ExternalWriter;
   throughEditor := (w <> nil) and w(path, content);
   if throughEditor then
   begin
-    { die IDE hat den Text in ihren offenen Editor genommen, ohne zu speichern }
+    {the IDE has put the text in its open editor without saving}
   end
   else if not WriteFileBytes(path, content) then
   begin
@@ -513,8 +566,8 @@ begin
   end
   else
     NoteDiskWrite(path);
-  if (Length(vor) <= EDIT_REPORT_MAX) and (Length(content) <= EDIT_REPORT_MAX) then
-    NoteEdit(path, vor, content);
+  if (Length(before) <= EDIT_REPORT_MAX) and (Length(content) <= EDIT_REPORT_MAX) then
+    NoteEdit(path, before, content);
   Result := 'edited ' + path;
   if bonly then
   begin
@@ -535,5 +588,706 @@ begin
       + 'it back.)';
 end;
 
+
+
+{---- delete_file -------------------------------------------------------}
+
+{Copies a file byte-accurately. The file on the target is first opened,
+  if the source is legible; Therefore, a termination leaves no half
+  Copy if the source was not open. A Mistake in Writing
+  is reported, but the target may have already partly arisen.}
+function CopyFileBytes(const aSource, aDestination: string): Boolean;
+var
+  src, dst: TFileStream;
+  buf: array[0..65535] of Byte;
+  n, total: Int64;
+begin
+  Result := False;
+  src := nil;
+  dst := nil;
+  try
+    try
+      src := TFileStream.Create(aSource, fmOpenRead or fmShareDenyNone);
+      dst := TFileStream.Create(aDestination, fmCreate);
+      total := src.Size;
+      while total > 0 do
+      begin
+        n := total;
+        if n > SizeOf(buf) then n := SizeOf(buf);
+        src.ReadBuffer(buf, n);
+        dst.WriteBuffer(buf, n);
+        Dec(total, n);
+      end;
+      Result := True;
+    except
+      Result := False;
+    end;
+  finally
+    if dst <> nil then dst.Free;
+    if src <> nil then src.Free;
+  end;
+end;
+
+constructor TDeleteFileTool.Create;
+begin
+  inherited Create('delete_file',
+    'Delete one file from the disk. Refuses when the IDE editor holds unsaved '
+    + 'changes unless force=true is passed.');
+  Writing := True;
+  SetLength(Spec, 2);
+  Spec[0].Name := 'path'; Spec[0].Typ := ptWritePath; Spec[0].Required := True;
+  Spec[0].Description := 'file to delete';
+  Spec[1].Name := 'force'; Spec[1].Typ := ptBoolean; Spec[1].Required := False;
+  Spec[1].Description := 'true deletes even when the IDE editor holds unsaved '
+    + 'changes for this file';
+end;
+
+function TDeleteFileTool.Execute(aArgs: TJSONObject; out aErr: string): string;
+var
+  path, why, btxt: string;
+  conflict, bonly: Boolean;
+  q: TLMFSBufferConflict;
+begin
+  aErr := '';
+  path := PathArg(aArgs, 'delete_file', aErr);
+  if path = '' then Exit('');
+  if DirectoryExists(path) then
+  begin
+    aErr := 'delete_file removes files, not directories: ' + path;
+    Exit('');
+  end;
+  if not FileExists(path) then
+  begin
+    aErr := 'file not found: ' + path;
+    Exit('');
+  end;
+  conflict := False;
+  why := ''; btxt := ''; bonly := False;
+  q := BufferConflictQuery;
+  if q <> nil then conflict := q(path, why, btxt, bonly);
+  if conflict and not aArgs.Get('force', False) then
+  begin
+    aErr := 'refused: ' + path + ' - ' + why + '. delete_file would remove the '
+      + 'file whose open IDE editor holds unsaved work. Pass force=true to delete '
+      + 'the disk copy anyway, or settle the editor first.';
+    Exit('');
+  end;
+  if not DeleteFile(path) then
+  begin
+    aErr := 'delete failed: cannot remove ' + path;
+    Exit('');
+  end;
+  Result := 'deleted ' + path;
+  if conflict then
+    Result := Result + ' (the IDE editor had unsaved text for this file; '
+      + 'its buffer is now stale)';
+end;
+
+{---- move_file ---------------------------------------------------------}
+
+constructor TMoveFileTool.Create;
+begin
+  inherited Create('move_file',
+    'Move or rename one file. Missing parent directories of the destination '
+    + 'are created; an existing destination is only replaced with overwrite=true.');
+  Writing := True;
+  SetLength(Spec, 4);
+  Spec[0].Name := 'path'; Spec[0].Typ := ptPath; Spec[0].Required := True;
+  Spec[0].Description := 'source file';
+  Spec[1].Name := 'destination'; Spec[1].Typ := ptWritePath;
+  Spec[1].Required := True;
+  Spec[1].Description := 'target file; parent directories are created';
+  Spec[2].Name := 'overwrite'; Spec[2].Typ := ptBoolean;
+  Spec[2].Required := False;
+  Spec[2].Description := 'replace an existing destination (default false)';
+  Spec[3].Name := 'force'; Spec[3].Typ := ptBoolean; Spec[3].Required := False;
+  Spec[3].Description := 'move even when the IDE editor holds unsaved changes '
+    + 'for the source';
+end;
+
+function TMoveFileTool.Execute(aArgs: TJSONObject; out aErr: string): string;
+var
+  src, dst, why, btxt: string;
+  conflict, bonly, moved: Boolean;
+  q: TLMFSBufferConflict;
+begin
+  aErr := '';
+  src := PathArg(aArgs, 'move_file', aErr);
+  if src = '' then Exit('');
+  dst := ExpandUserHome(aArgs.Get('destination', ''));
+  if Trim(dst) = '' then
+  begin
+    aErr := 'move_file: destination is required';
+    Exit('');
+  end;
+  if not FileExists(src) then
+  begin
+    aErr := 'file not found: ' + src;
+    Exit('');
+  end;
+  if not DiskFileIsRegular(src, aErr) then Exit('');
+  if DirectoryExists(dst) then
+  begin
+    aErr := 'destination is a directory: ' + dst;
+    Exit('');
+  end;
+  if SameText(ExpandFileName(src), ExpandFileName(dst)) then
+  begin
+    aErr := 'source and destination are the same file: ' + src;
+    Exit('');
+  end;
+  conflict := False;
+  why := ''; btxt := ''; bonly := False;
+  q := BufferConflictQuery;
+  if q <> nil then conflict := q(src, why, btxt, bonly);
+  if conflict and not aArgs.Get('force', False) then
+  begin
+    aErr := 'refused: ' + src + ' - ' + why + '. move_file would move the file '
+      + 'whose open IDE editor holds unsaved work. Pass force=true to move the '
+      + 'disk copy anyway, or settle the editor first.';
+    Exit('');
+  end;
+  if FileExists(dst) then
+  begin
+    if not DiskFileIsRegular(dst, aErr) then Exit('');
+    if not aArgs.Get('overwrite', False) then
+    begin
+      aErr := 'destination already exists: ' + dst +
+        ' (pass overwrite=true to replace it)';
+      Exit('');
+    end;
+  end;
+  if not ForceDirectories(ExtractFileDir(dst)) then
+  begin
+    aErr := 'cannot create the destination folder: ' + ExtractFileDir(dst);
+    Exit('');
+  end;
+  moved := RenameFile(src, dst);
+  if not moved then
+  begin
+    {Other drives make RenameFile fail; Then copy and first
+      Delete if the copy is complete.}
+    if CopyFileBytes(src, dst) and DeleteFile(src) then
+      moved := True;
+  end;
+  if not moved then
+  begin
+    if FileExists(dst) and (not aArgs.Get('overwrite', False)) then
+      aErr := 'move failed: destination already exists: ' + dst
+    else
+      aErr := 'move failed: cannot move ' + src + ' to ' + dst;
+    Exit('');
+  end;
+  NoteDiskWrite(dst);
+  Result := 'moved ' + src + ' to ' + dst;
+  if conflict then
+    Result := Result + ' (the source editor had unsaved text; its buffer is now '
+      + 'stale)';
+end;
+
+{---- copy_file ---------------------------------------------------------}
+
+constructor TCopyFileTool.Create;
+begin
+  inherited Create('copy_file',
+    'Copy one file byte-for-byte. Missing parent directories of the '
+    + 'destination are created; an existing destination is only replaced with '
+    + 'overwrite=true.');
+  Writing := True;
+  SetLength(Spec, 3);
+  Spec[0].Name := 'path'; Spec[0].Typ := ptPath; Spec[0].Required := True;
+  Spec[0].Description := 'source file';
+  Spec[1].Name := 'destination'; Spec[1].Typ := ptWritePath;
+  Spec[1].Required := True;
+  Spec[1].Description := 'target file; parent directories are created';
+  Spec[2].Name := 'overwrite'; Spec[2].Typ := ptBoolean;
+  Spec[2].Required := False;
+  Spec[2].Description := 'replace an existing destination (default false)';
+end;
+
+function TCopyFileTool.Execute(aArgs: TJSONObject; out aErr: string): string;
+var
+  src, dst: string;
+begin
+  aErr := '';
+  src := PathArg(aArgs, 'copy_file', aErr);
+  if src = '' then Exit('');
+  dst := ExpandUserHome(aArgs.Get('destination', ''));
+  if Trim(dst) = '' then
+  begin
+    aErr := 'copy_file: destination is required';
+    Exit('');
+  end;
+  if not FileExists(src) then
+  begin
+    aErr := 'file not found: ' + src;
+    Exit('');
+  end;
+  if not DiskFileIsRegular(src, aErr) then Exit('');
+  if DirectoryExists(dst) then
+  begin
+    aErr := 'destination is a directory: ' + dst;
+    Exit('');
+  end;
+  if SameText(ExpandFileName(src), ExpandFileName(dst)) then
+  begin
+    aErr := 'source and destination are the same file: ' + src;
+    Exit('');
+  end;
+  if FileExists(dst) then
+  begin
+    if not DiskFileIsRegular(dst, aErr) then Exit('');
+    if not aArgs.Get('overwrite', False) then
+    begin
+      aErr := 'destination already exists: ' + dst +
+        ' (pass overwrite=true to replace it)';
+      Exit('');
+    end;
+  end;
+  if not ForceDirectories(ExtractFileDir(dst)) then
+  begin
+    aErr := 'cannot create the destination folder: ' + ExtractFileDir(dst);
+    Exit('');
+  end;
+  if not CopyFileBytes(src, dst) then
+  begin
+    aErr := 'copy failed: cannot copy ' + src + ' to ' + dst;
+    Exit('');
+  end;
+  NoteDiskWrite(dst);
+  Result := 'copied ' + src + ' to ' + dst;
+end;
+
+{---- create_directory --------------------------------------------------}
+
+constructor TCreateDirectoryTool.Create;
+begin
+  inherited Create('create_directory',
+    'Create a directory. Parent directories are created by default; an '
+    + 'existing directory is reported without changing anything.');
+  Writing := True;
+  SetLength(Spec, 2);
+  Spec[0].Name := 'path'; Spec[0].Typ := ptWritePath; Spec[0].Required := True;
+  Spec[0].Description := 'directory to create';
+  Spec[1].Name := 'recursive'; Spec[1].Typ := ptBoolean;
+  Spec[1].Required := False;
+  Spec[1].Description := 'create missing parents (default true); false creates '
+    + 'only the last level';
+end;
+
+function TCreateDirectoryTool.Execute(aArgs: TJSONObject; out aErr: string): string;
+var
+  path: string;
+  recursive, made: Boolean;
+begin
+  aErr := '';
+  path := PathArg(aArgs, 'create_directory', aErr);
+  if path = '' then Exit('');
+  if FileExists(path) then
+  begin
+    aErr := 'path exists as a file, not a directory: ' + path;
+    Exit('');
+  end;
+  if DirectoryExists(path) then
+    Exit('directory already exists: ' + path);
+  recursive := aArgs.Get('recursive', True);
+  if recursive then
+    made := ForceDirectories(path)
+  else
+    made := CreateDir(path);
+  if not made then
+  begin
+    if recursive then
+      aErr := 'cannot create directory: ' + path
+    else
+      aErr := 'cannot create directory (the parent may not exist): ' + path;
+    Exit('');
+  end;
+  Result := 'created directory ' + path;
+end;
+
+
+{---- project_create -----------------------------------------------------}
+
+{Project names are Pascal identifiers: first character a letter, then letters,
+  digits and underscore. A path or space would not be a name but another
+  target; the tool only accepts names.}
+function ScaffoldNameValid(const aName: string; out aErr: string): Boolean;
+var
+  i: Integer;
+  c: char;
+begin
+  Result := False;
+  aErr := '';
+  if aName = '' then
+  begin
+    aErr := 'project_create: name is required';
+    Exit;
+  end;
+  c := aName[1];
+  if not (c in ['A'..'Z', 'a'..'z']) then
+  begin
+    aErr := 'project_create: name must start with a letter';
+    Exit;
+  end;
+  for i := 1 to Length(aName) do
+    if not (aName[i] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) then
+    begin
+      aErr := 'project_create: name must be a Pascal identifier '
+        + '(letters, digits, underscore; no spaces or slashes): ' + aName;
+      Exit;
+    end;
+  Result := True;
+end;
+
+function ScaffoldWidgetValid(const aWidget: string; out aErr: string): Boolean;
+const
+  Known: array[0..9] of string = ('gtk2', 'gtk3', 'qt5', 'qt6', 'qt2', 'cocoa',
+    'win32', 'win64', 'carbon', 'fpgui');
+var
+  i: Integer;
+  list: string;
+begin
+  { Only widgetsets that can produce a window are accepted: a scaffolded gui
+    project must build, and "nogui" or a misspelling builds a binary that
+    shows nothing or fails late in the linker. }
+  Result := False;
+  aErr := '';
+  list := '';
+  for i := 0 to High(Known) do
+  begin
+    if SameText(Known[i], aWidget) then Exit(True);
+    if list = '' then list := Known[i] else list := list + ', ' + Known[i];
+  end;
+  aErr := 'project_create: widgetset must be one of ' + list + ' (or empty = '
+    + 'the widgetset of the building IDE), not ' + aWidget;
+end;
+
+function ScaffoldLpi(const aName, aKind, aUnit, aWidget: string): string;
+var
+  packages, units, buildmodes, macros: string;
+begin
+  if aKind = 'gui' then
+    packages :=
+      '    <RequiredPackages Count="1">' + LineEnding +
+      '      <Item1>' + LineEnding +
+      '        <PackageName Value="LCL"/>' + LineEnding +
+      '      </Item1>' + LineEnding +
+      '    </RequiredPackages>' + LineEnding
+  else
+    packages := '';
+  if aKind = 'gui' then
+    units :=
+      '    <Units Count="2">' + LineEnding +
+      '      <Unit0>' + LineEnding +
+      '        <Filename Value="' + aName + '.lpr"/>' + LineEnding +
+      '        <IsPartOfProject Value="True"/>' + LineEnding +
+      '        <IsMainUnit Value="True"/>' + LineEnding +
+      '      </Unit0>' + LineEnding +
+      '      <Unit1>' + LineEnding +
+      '        <Filename Value="' + aUnit + '.pas"/>' + LineEnding +
+      '        <IsPartOfProject Value="True"/>' + LineEnding +
+      '        <ComponentName Value="Form1"/>' + LineEnding +
+      '        <HasResources Value="True"/>' + LineEnding +
+      '        <ResourceBaseClass Value="Form"/>' + LineEnding +
+      '        <UnitName Value="' + aUnit + '"/>' + LineEnding +
+      '      </Unit1>' + LineEnding +
+      '    </Units>' + LineEnding
+  else
+    units :=
+      '    <Units>' + LineEnding +
+      '      <Unit>' + LineEnding +
+      '        <Filename Value="' + aName + '.lpr"/>' + LineEnding +
+      '        <IsPartOfProject Value="True"/>' + LineEnding +
+      '      </Unit>' + LineEnding +
+      '    </Units>' + LineEnding;
+  { The widgetset is a project macro, not a compiler option. It names the
+    widgetset the project is meant for, and the IDE shows it under
+    Project Options > Config and Target. Command line lazbuild 4.8 does not use
+    it - there the widgetset comes from --ws and its default is gtk2, so on an
+    installation that prebuilds qt5/qt6 only (Arch and friends) a plain
+    `lazbuild proj.lpi` fails to link on -lgtk-x11-2.0. Documented in
+    LIMITATIONS.md; the tests pass --ws for the same reason. }
+  buildmodes :=
+    '    <BuildModes>' + LineEnding +
+    '      <Item Name="Default" Default="True"/>' + LineEnding +
+    '    </BuildModes>' + LineEnding;
+  if (aKind = 'gui') and (aWidget <> '') then
+  begin
+    macros :=
+      '        <MacroValues Count="1">' + LineEnding +
+      '          <Macro1 Name="LCLWidgetType" Value="' + aWidget + '"/>' + LineEnding +
+      '        </MacroValues>' + LineEnding;
+    buildmodes :=
+      '    <BuildModes>' + LineEnding +
+      '      <Item Name="Default" Default="True">' + LineEnding +
+      macros +
+      '      </Item>' + LineEnding +
+      '    </BuildModes>' + LineEnding;
+  end;
+  Result :=
+    '<?xml version="1.0" encoding="UTF-8"?>' + LineEnding +
+    '<CONFIG>' + LineEnding +
+    '  <ProjectOptions>' + LineEnding +
+    '    <Version Value="12"/>' + LineEnding +
+    '    <General>' + LineEnding +
+    '      <Flags>' + LineEnding +
+    '        <MainUnitHasCreateFormStatements Value="False"/>' + LineEnding +
+    '        <MainUnitHasTitleStatement Value="False"/>' + LineEnding +
+    '        <MainUnitHasScaledStatement Value="False"/>' + LineEnding +
+    '      </Flags>' + LineEnding +
+    '      <SessionStorage Value="InProjectDir"/>' + LineEnding +
+    '      <Title Value="' + aName + '"/>' + LineEnding +
+    '      <UseAppBundle Value="False"/>' + LineEnding +
+    '      <ResourceType Value="res"/>' + LineEnding +
+    '    </General>' + LineEnding +
+    buildmodes +
+    '    <PublishOptions>' + LineEnding +
+    '      <Version Value="2"/>' + LineEnding +
+    '    </PublishOptions>' + LineEnding +
+    '    <RunParams>' + LineEnding +
+    '      <FormatVersion Value="2"/>' + LineEnding +
+    '    </RunParams>' + LineEnding +
+    packages + units +
+    '  </ProjectOptions>' + LineEnding +
+    '  <CompilerOptions>' + LineEnding +
+    '    <Version Value="11"/>' + LineEnding +
+    '    <Target>' + LineEnding +
+    '      <Filename Value="' + aName + '"/>' + LineEnding +
+    '    </Target>' + LineEnding +
+    '    <SearchPaths>' + LineEnding +
+    '      <UnitOutputDirectory Value="lib"/>' + LineEnding +
+    '    </SearchPaths>' + LineEnding +
+    '    <Linking>' + LineEnding +
+    '      <Debugging>' + LineEnding +
+    '        <DebugInfoType Value="dsDwarf3"/>' + LineEnding +
+    '        <UseLineInfoUnit Value="False"/>' + LineEnding +
+    '      </Debugging>' + LineEnding +
+    '    </Linking>' + LineEnding +
+    '    <Other>' + LineEnding +
+    '      <CustomOptions Value="-gl"/>' + LineEnding +
+    '    </Other>' + LineEnding +
+    '  </CompilerOptions>' + LineEnding +
+    '</CONFIG>' + LineEnding;
+end;
+
+function ScaffoldLpr(const aName, aKind, aUnit: string): string;
+begin
+  if aKind = 'gui' then
+    Result :=
+      'program ' + aName + ';' + LineEnding +
+      '{$mode objfpc}{$H+}' + LineEnding +
+      LineEnding +
+      'uses' + LineEnding +
+      '  Forms, Interfaces, ' + aUnit + ';' + LineEnding +
+      LineEnding +
+      'begin' + LineEnding +
+      '  Application.Initialize;' + LineEnding +
+      '  Application.CreateForm(TForm1, Form1);' + LineEnding +
+      '  Application.Run;' + LineEnding +
+      'end.' + LineEnding
+  else if aKind = 'library' then
+    Result :=
+      'library ' + aName + ';' + LineEnding +
+      '{$mode objfpc}{$H+}' + LineEnding +
+      LineEnding +
+      'uses' + LineEnding +
+      '  SysUtils;' + LineEnding +
+      LineEnding +
+      'function ' + aName + 'Add(a, b: Integer): Integer; cdecl;' + LineEnding +
+      'begin' + LineEnding +
+      '  Result := a + b;' + LineEnding +
+      'end;' + LineEnding +
+      LineEnding +
+      'exports ' + aName + 'Add;' + LineEnding +
+      LineEnding +
+      'begin' + LineEnding +
+      'end.' + LineEnding
+  else
+    Result :=
+      'program ' + aName + ';' + LineEnding +
+      '{$mode objfpc}{$H+}' + LineEnding +
+      LineEnding +
+      'uses' + LineEnding +
+      '  SysUtils;' + LineEnding +
+      LineEnding +
+      'begin' + LineEnding +
+      '  WriteLn(''hello from a scaffolded project'');' + LineEnding +
+      'end.' + LineEnding;
+end;
+
+function ScaffoldUnit(const aUnit: string): string;
+begin
+  Result :=
+    'unit ' + aUnit + ';' + LineEnding +
+    '{$mode objfpc}{$H+}' + LineEnding +
+    LineEnding +
+    'interface' + LineEnding +
+    LineEnding +
+    'uses' + LineEnding +
+    '  Classes, SysUtils, Forms, Controls, Graphics, Dialogs;' + LineEnding +
+    LineEnding +
+    'type' + LineEnding +
+    '  TForm1 = class(TForm)' + LineEnding +
+    '  private' + LineEnding +
+    '  public' + LineEnding +
+    '  end;' + LineEnding +
+    LineEnding +
+    'var' + LineEnding +
+    '  Form1: TForm1;' + LineEnding +
+    LineEnding +
+    'implementation' + LineEnding +
+    LineEnding +
+    '{$R *.lfm}' + LineEnding +
+    LineEnding +
+    'end.' + LineEnding;
+end;
+
+function ScaffoldForm(const aName: string): string;
+begin
+  Result :=
+    'object Form1: TForm1' + LineEnding +
+    '  Left = 200' + LineEnding +
+    '  Top = 100' + LineEnding +
+    '  Width = 400' + LineEnding +
+    '  Height = 300' + LineEnding +
+    '  Caption = ''' + aName + '''' + LineEnding +
+    'end' + LineEnding;
+end;
+
+function SaveScaffoldFile(const aPath, aText: string): Boolean;
+var
+  sl: TStringList;
+begin
+  Result := False;
+  sl := TStringList.Create;
+  try
+    sl.Text := aText;
+    sl.SaveToFile(aPath);
+    Result := True;
+  except
+    Result := False;
+  end;
+  sl.Free;
+end;
+
+constructor TProjectCreateTool.Create;
+begin
+  inherited Create('project_create',
+    'Create a ready-to-build FPC/Lazarus project in an empty folder: console, '
+    + 'gui (with a form and .lfm) or library. It writes .lpi/.lpr and the '
+    + 'needed source files only; it does not open the project.');
+  Writing := True;
+  SetLength(Spec, 5);
+  Spec[0].Name := 'directory'; Spec[0].Typ := ptWritePath;
+  Spec[0].Required := True;
+  Spec[0].Description := 'folder for the new project; created when missing';
+  Spec[1].Name := 'name'; Spec[1].Typ := ptString; Spec[1].Required := True;
+  Spec[1].Description := 'Pascal project name (letters, digits, underscore)';
+  Spec[2].Name := 'kind'; Spec[2].Typ := ptString; Spec[2].Required := False;
+  Spec[2].Description := 'console (default), gui or library';
+  Spec[3].Name := 'overwrite'; Spec[3].Typ := ptBoolean;
+  Spec[3].Required := False;
+  Spec[3].Description := 'replace existing template files (default false)';
+  Spec[4].Name := 'widgetset'; Spec[4].Typ := ptString;
+  Spec[4].Required := False;
+  Spec[4].Description := 'gui only: LCL widgetset for the project (gtk2, gtk3, '
+    + 'qt5, qt6, qt2, cocoa, win32, win64, carbon, fpgui); empty = widgetset of '
+    + 'the IDE that builds it. Note: command line lazbuild needs --ws=<name>, '
+    + 'it does not read this value.';
+end;
+
+function TProjectCreateTool.Execute(aArgs: TJSONObject; out aErr: string): string;
+var
+  dir, projectName, kind, unitBase, widget: string;
+  i, n: Integer;
+  names: array[0..3] of string;
+  texts: array[0..3] of string;
+  files: TJSONArray;
+  o: TJSONObject;
+begin
+  aErr := '';
+  dir := ExpandUserHome(aArgs.Get('directory', ''));
+  if Trim(dir) = '' then
+  begin
+    aErr := 'project_create: directory is required';
+    Exit('');
+  end;
+  projectName := Trim(aArgs.Get('name', ''));
+  if not ScaffoldNameValid(projectName, aErr) then Exit('');
+  kind := LowerCase(Trim(aArgs.Get('kind', 'console')));
+  if kind = '' then kind := 'console';
+  if (kind <> 'console') and (kind <> 'gui') and (kind <> 'library') then
+  begin
+    aErr := 'project_create: kind must be console, gui or library, not ' + kind;
+    Exit('');
+  end;
+  if kind = 'gui' then
+  begin
+    unitBase := LowerCase(projectName) + 'unit';
+    n := 4;
+    names[0] := projectName + '.lpi';
+    names[1] := projectName + '.lpr';
+    names[2] := unitBase + '.pas';
+    names[3] := unitBase + '.lfm';
+    widget := LowerCase(Trim(aArgs.Get('widgetset', '')));
+    if widget <> '' then
+      if not ScaffoldWidgetValid(widget, aErr) then Exit('');
+    texts[0] := ScaffoldLpi(projectName, kind, unitBase, widget);
+    texts[1] := ScaffoldLpr(projectName, kind, unitBase);
+    texts[2] := ScaffoldUnit(unitBase);
+    texts[3] := ScaffoldForm(projectName);
+  end
+  else
+  begin
+    unitBase := '';
+    n := 2;
+    names[0] := projectName + '.lpi';
+    names[1] := projectName + '.lpr';
+    texts[0] := ScaffoldLpi(projectName, kind, unitBase, '');
+    texts[1] := ScaffoldLpr(projectName, kind, unitBase);
+  end;
+  for i := 0 to n - 1 do
+    names[i] := ExpandFileName(IncludeTrailingPathDelimiter(dir) + names[i]);
+  for i := 0 to n - 1 do
+    if FileExists(names[i]) then
+    begin
+      if not DiskFileIsRegular(names[i], aErr) then Exit('');
+      if not aArgs.Get('overwrite', False) then
+      begin
+        aErr := 'project_create: file already exists: ' + names[i]
+          + ' (pass overwrite=true to replace the template files)';
+        Exit('');
+      end;
+    end;
+  if not ForceDirectories(dir) then
+  begin
+    aErr := 'project_create: cannot create directory: ' + dir;
+    Exit('');
+  end;
+  for i := 0 to n - 1 do
+    if not SaveScaffoldFile(names[i], texts[i]) then
+    begin
+      aErr := 'project_create: cannot write ' + names[i];
+      Exit('');
+    end;
+  files := TJSONArray.Create;
+  o := TJSONObject.Create;
+  try
+    for i := 0 to n - 1 do
+      files.Add(names[i]);
+    o.Add('directory', ExpandFileName(dir));
+    o.Add('name', projectName);
+    o.Add('kind', kind);
+    o.Add('project_file', names[0]);
+    if (kind = 'gui') and (widget <> '') then
+      o.Add('widgetset', widget);
+    o.Add('files', files);
+    o.Add('count', files.Count);
+    Result := o.FormatJSON;
+  finally
+    o.Free;
+  end;
+end;
 
 end.

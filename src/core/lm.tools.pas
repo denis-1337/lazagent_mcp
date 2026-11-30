@@ -1,11 +1,12 @@
-{ lazagent_mcp – lm.tools
-  Werkzeug-Registry: Basisklasse + Registrierung + JSON-Schema-Erzeugung +
-  Ausführungs-Fassade mit Argument-Validierung (Fehler als String-Feedback
-  ans Modell — pi-Muster). Übernommen aus la.tools (lazagent), aber ohne den
-  Bild- und Diff-Anhang des Panels: MCP kennt beides nicht. Neu:
-  `MCPToolsJSON` liefert das `tools/list`-Array (name + inputSchema), weil MCP
-  kein OpenAI-Hüllenobjekt mit 'type' und 'function' sieht.
-  Ebene 2 (ohne IDE), headless testbar. }
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.tools
+  Tool registry: base class + registration + JSON-schema generation +
+  Execution facade with argument validation (error as string feedback)
+  to the model — pi pattern. Taken from la.tools (lazagent), but without the
+  Panel image and diff attachment: MCP does not know both. New:
+  `MCPToolsJSON` delivers the `tools/list` array (name + inputSchema) because MCP
+  sees no OpenAI case object with 'type' and 'function'.
+  Level 2 (without IDE), headless testable.}
 unit lm.tools;
 
 {$mode objfpc}{$H+}
@@ -15,13 +16,13 @@ interface
 uses
   Classes, SysUtils, fpjson, lm.jsonrpc, lm.config;
 
-{ Obergrenze fuer gemeldete Aenderungen: pro Seite hochstens so viele Zeichen.
-  Darueber meldet das Werkzeug nichts. }
+{Upper bound for reported changes: at most this many characters per page.
+  The tool reports nothing beyond that.}
 const
   EDIT_REPORT_MAX = 200000;
-  { Klare Ansage, wenn die Einstellungen auf Read-only stehen. Dieselbe Meldung
-    in jedem schreibenden Werkzeug — geprueft wird dafuer zentral in
-    TLMToolRegistry.ExecuteTool. }
+  {Clear announcement if the settings are on Read-only. Same message
+    in every writing tool - checked is centrally in
+    TLMToolRegistry.ExecuteTool.}
   READ_ONLY_REFUSAL = 'refused: the server runs in read-only mode '
     + '(Tools > Options > Environment > lazagent_mcp)';
 
@@ -31,70 +32,70 @@ type
     Name: string;
     Description: string;
     Spec: TLMParamSpecArray;
-    { Die Grenze, die der Server einem Werkzeug-Ergebnis zumutet
-      (mcp_max_result_chars), mitgeteilt vor der Ausfuehrung. 0 = keine
-      Grenze. Ein Liste bauendes Werkzeug (search_files) richtet sich danach
-      und beendet seine Liste vor der Grenze, statt dass der Schnitt mitten
-      durch die Liste faellt. }
+    {The limit that the server imposes on a tool result
+      (mcp max result chars) reported before implementation. 0 = none
+      Limit. A list building tool (search files) depends on this
+      and finishes his list before the border instead of the cut in the middle
+      through the list.}
     ResultCharBudget: Integer;
-    { Ein Werkzeug, das eine Datei oder einen Editor-Inhalt aendert, meldet
-      hier die Datei, den Text vorher und den Text danach. MCP nutzt das nur
-      fuer die Rückmeldung ("N lines changed"), ein Verbraucher ist nicht da. }
+    {A tool that changes a file or editor content reports
+      Here is the file, the text before and the text after. MCP only uses that.
+      For the feedback ("N lines changed"), a consumer is not there.}
     EditPath: string;
     EditTextBefore: string;
     EditTextAfter: string;
-    { True (die Default-Rolle) heisst: das Werkzeug kann Dateien, das Projekt,
-      den Bau oder die IDE-Ablaufsteuerung aendern. Der Read-only-Schalter der
-      Einstellungen wird zentral in ExecuteTool geprueft — nicht in jedem
-      Werkzeug einzeln: ein einziger Pruefpunkt kann nicht uebersehen werden,
-      und ein neu hinzugetragenes Werkzeug ist mit True von vornherein
-      zu. Werkzeuge, die nur lesen, setzen Writing := False in ihrem
-      Erbauer; Werkzeuge, deren Wirkung von der Aktion haengt (build_modes,
-      project_options, debug_breakpoint) melden es mit WritesFor nach der
-      Argumentpruefung. }
+    {True (the default role) means: the tool can files, the project,
+      change the construction or the IDE sequence control. The read-only switch of the
+      Settings are checked centrally in ExecuteTool — not in every
+      tool individually: a single point of point cannot be seen,
+      And a new tool has been added with True from the outset.
+      to. Tools that only read, put writing := False in their
+      builders; tools whose effect depends on the action (build modes),
+      project options, debug breakpoint report it with WritesFor after the
+      argument check.}
     Writing: Boolean;
     constructor Create(const aName, aDesc: string);
-    { False nur, wenn der Aufruf nichts aendert (action="list"/"get"). }
+    {False only if the call does not change anything (action="list"/"get").}
     function WritesFor(aArgs: TJSONObject): Boolean; virtual;
     procedure NoteEdit(const aPath, aBefore, aAfter: string);
-    { Ergebnis-String geht als tool-result zurück; aErr gesetzt => IsError. }
+    {Result string returns as tool result; aErr set => IsError.}
     function Execute(aArgs: TJSONObject; out aErr: string): string; virtual; abstract;
-    { Einzeleintrag fuer tools/list: name, description, inputSchema.
-      pi prueft genau diese beiden Felder (isTool in
-      ref/pi/packages/mcp/src/protocol/types.ts). }
+    {Single entry for tools/list: name, description, inputSchema.
+      pi checks exactly these two fields (isTool in
+      ref/pi/packages/mcp/src/protocol/types.ts).}
     function InputSchemaJSON: TJSONObject;
   end;
 
   TLMToolRegistry = class
   private
-    FTools: TList; { TLMTool, besitzt }
-    FHidden: TStringList; { Namen, die dem Modell nicht angeboten werden }
+    FTools: TList; {TLMTool, owns}
+    FHidden: TStringList; {Names that are not offered to the model}
     FResultCharBudget: Integer;
   public
     constructor Create;
     destructor Destroy; override;
     procedure Add(aTool: TLMTool);
-    { Teilt allen Werkzeugen die Zeichen-Grenze mit, die ein Werkzeug-Ergebnis
-      nicht ueberschreiten darf. 0 = keine Grenze. }
+    {Tells all tools the character limit that a tool result
+      Not allowed to cross over. 0 = no limit.}
     procedure SetResultCharBudget(aChars: Integer);
     function Find(const aName: string): TLMTool;
     function Count: Integer;
     function ToolNames: TStringList;
-    { Werkzeuge, die es gibt, die dem Modell aber nicht angeboten werden.
-      Find und ExecuteTool kennen sie weiter: ein Aufruf aus einer veralteten
-      Prompt-Version bekommt die klare Meldung, nicht 'unknown tool'. }
+    {Tools that exist but are not offered to the model.
+      Find and ExecuteTool they know further: a call from an obsolete
+      Prompt version gets the clear message, not 'unknown tool'.}
     property Hidden: TStringList read FHidden;
-    { Das `tools`-Array fuer die Antwort auf `tools/list`. Ausgeblendete
-      Werkzeuge fehlen. }
+    {The `tools` array for the answer to `tools/list`. Hidden
+      tools are missing.}
     function MCPToolsJSON: TJSONArray;
-    { Führt aus inkl. Validierung. nil-Rückgabe bei unbekanntem Tool. }
+    {Performs incl. validation. nil return for unknown tool.}
     function ExecuteTool(const aName: string; aArgs: TJSONObject;
       out aErr: string): string;
   end;
 
 implementation
 
-{ TLMTool }
+{TLMTool}
 
 function TLMTool.WritesFor(aArgs: TJSONObject): Boolean;
 begin
@@ -110,16 +111,16 @@ begin
   EditPath := '';
   EditTextBefore := '';
   EditTextAfter := '';
-  { Default-Rolle: das Werkzeug kann aendern - wer nur liest, setzt in seinem
-    Erbauer Writing := False. So ist ein neu hinzugetragenes Werkzeug nicht
-    versehentlich bei read_only durchgeschluepft. }
+  {Default role: the tool can change - who only reads, puts in his
+    Builder Writing := False. So a newly added tool is not
+    Accidentally slipped through read only.}
   Writing := True;
 end;
 procedure TLMTool.NoteEdit(const aPath, aBefore, aAfter: string);
 begin
   if (Length(aBefore) > EDIT_REPORT_MAX) or (Length(aAfter) > EDIT_REPORT_MAX) then
     begin
-      { Zu gross zum Melden: lieber kein Diff als halbe Inhalte. }
+      {Too big to report: better no diff than half content.}
       EditPath := '';
       EditTextBefore := '';
       EditTextAfter := '';
@@ -141,7 +142,7 @@ begin
   Result := o;
 end;
 
-{ TLMToolRegistry }
+{TLMToolRegistry}
 
 constructor TLMToolRegistry.Create;
 begin
@@ -167,8 +168,8 @@ begin
   if aTool = nil then
     raise Exception.Create('cannot add a tool without an instance');
   if Trim(aTool.Name) = '' then
-    { Ein Werkzeug ohne Namen steht im tools/list als "name": "" da. Clienten
-      lehnen so eine Liste ab, dann ist GAR kein Werkzeugaufruf mehr moeglich. }
+    {A tool without a name appears in the tools/list as "name": ""
+      reject such a list, then GAR is no longer possible tool call.}
     raise Exception.Create('tool without a name');
   if Find(aTool.Name) <> nil then
     raise Exception.Create('duplicate tool: ' + aTool.Name);
@@ -190,8 +191,8 @@ var
   nm: string;
   i: Integer;
 begin
-  { Modelle und Proxies senden Namen schon mal mit Leerzeichen oder
-    Zeilenumbruch am Rand ('read_file '). }
+  {Models and proxies send names with spaces or a line break at the edge
+    ('read_file ').}
   nm := Trim(aName);
   Result := nil;
   if nm = '' then Exit;
@@ -251,17 +252,17 @@ begin
     aErr := 'invalid arguments: ' + verr;
     Exit('');
   end;
-  { Der Read-only-Schalter wirkt hier und nicht in den einzelnen Werkzeugen.
-    Befund 2026-11-14: mit read_only=true schrieb write_file munter weiter —
-    die Prüfung stand nur in wenigen IDE-Werkzeugen. }
+  {The read-only switch works here and not in the individual tools.
+    Finding 2026-11-14: with read only=true wrote write_file anyway —
+    The test was only available in a few IDE tools.}
   if Cfg.ReadOnly and t.WritesFor(aArgs) then
   begin
     aErr := READ_ONLY_REFUSAL;
     Exit('');
   end;
-  { Werkzeug-Ausnahmen (kaputte Datei, fehlende Rechte, IDE-Interna) duerfen
-    den Request-Rahmen nicht verlassen: sie werden zum Werkzeug-Fehler und
-    gehen als Feedback zurueck ans Modell. }
+  {Tool exceptions (broken file, missing rights, IDE internals) may
+    do not leave the request frame: they become a tool error and
+    Go back to the model as feedback.}
   t.EditPath := '';
   t.EditTextBefore := '';
   t.EditTextAfter := '';

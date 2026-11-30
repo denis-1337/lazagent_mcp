@@ -1,34 +1,35 @@
+{ SPDX-License-Identifier: Apache-2.0 }
 unit lm.projops;
 {$mode objfpc}{$H+}
 {
-   Ebene 3 - nur in der IDE baubar.
+   Level 3 - can only be built in the IDE.
 
-   Diese Einheit geht an die Projektobjekte der IDE heran (unit `Project`,
-   `ProjectDefs` aus ide/packages/ideproject). Das sind keine zugesagten
-   Paket-Schnittstellen, deshalb ist dieser Teil mit LM_HAS_IDEPROJECT
-   geschuetzt: das .lpk setzt den Schalter und sucht die fertigen .ppu der
-   Installation ueber Makros; ohne Schalter baut die Einheit weiter und sagt
-   absage statt zu fehlen. So bleibt das Paket auf jeder Installation baubar.
+   This unit approaches the project objects of the IDE (unit `Project`,
+   ProjectDefs from ide/packages/ideproject. These are not promised.
+   Packet interfaces, therefore this part is associated with LM HAS IDEPROJECT
+   protected: the .lpk sets the switch and searches for the finished .ppu of the
+   installation of macros; without a switch, the unit continues to build and says
+   Rejection instead of missing. Thus, the package remains buildable on each installation.
 
-   Warum es sie braucht: ein nie gespeichertes Projekt hat keine Projektdatei,
-   und seine Einheiten laufen unter nackten Namen (unit1.pas). Jede IDE-eigene
-   "Speichern"-Strasse oeffnet dann einen Speichern-unter-Dialog - gemessen am
-   Fenster "Projekt project1 speichern" mit der Endung .lpi, das ein
-   DoSaveEditorFile in so einem Projekt geoeffnet hat. Ein Agent kann den
-   Dialog nicht beantworten, also bleibt der Aufruf stehen und die IDE wartet.
-   Der Weg hier fuehrt an dem Dialog vorbei: erst der Text der Einheiten auf
-   die Platte, dann dieselben Einheiten auf einen echten Pfad umhaengen, dann
-   die Projektdatei schreiben. }
+   Why it needs it: a never saved project does not have a project file,
+   and his units run under naked names (unit1.pas). Each IDE’s own
+   "Store" road then opens a storage-sub-dialogue - measured on
+   Window "Save project1" with the ending .lpi, which is a
+   DoSaveEditorFile has opened in such a project. An agent can
+   Dialogue does not answer, so the call stops and the IDE waits.
+   The path here leads past the dialogue: first the text of the units
+   the plate, then carry the same units on a real path, then
+   write the project file.}
 
 interface
 
 uses
   Classes;
 
-{ Macht aus dem aktiven (nie gespeicherten) Projekt ein echtes Projekt unter
-  aDir/aBaseName.lpi. aWritten bekommt die Dateien, die dabei entstanden sind.
-  Der Rueckgabewert ist '' bei Erfolg, sonst ein Grund, warum nichts geaendert
-  wurde oder ab welchem Punkt abgebrochen werden musste. }
+{Makes the active (never saved) project a real project under
+  aDir/aBaseName.lpi. aWritten gets the files that were created.
+  The return value is '' upon success, otherwise a reason why nothing changes
+  was or at which point had to be aborted.}
 function LMProjectSaveAs(const aDir, aBaseName: string;
   aWritten: TStrings; out aNote: string): string;
 
@@ -97,14 +98,14 @@ begin
   prj := TProject(LazarusIDE.ActiveProject);
   oldnames := TStringList.Create;
 
-  { Schritt 1: was die IDE nur im Kopf hat, kommt erst auf die Platte und
-    bekommt dann einen echten Pfad. Den virtuellen Puffer umbenennen moegte
-    man gern, aber das hat hier schon mit einem Zugriffsfehler geblutet: die
-    Bestandsliste der CodeTools findet einen nackten Namen nicht wieder
-    (TCodeCache.OnBufferSetFileName ruehrt Find(nil) durch, und genau dort
-    steht die Assertio TNameToItemTree.Find(Nil) 10028). Also lädt man die
-    gerade geschriebene Datei als echten Puffer und haengt die Baustein-
-    einheit darauf um. }
+  {Step 1: what the IDE has only in mind, comes first on the plate and
+    Then get a real path. Rename the virtual buffer
+    you like, but that has already bleeded here with an access error: the
+    CodeTools inventory does not find a naked name again
+    (TCodeCache.OnBufferSetFileName runs through Find(nil), and right there
+    Assertio TNameToItemTree.Find(Nil) 10028. So you load the
+    just written file as a real buffer and holds the building block
+    Unit on that.}
   for i := 0 to prj.UnitCount - 1 do
   begin
     ui := prj.Units[i];
@@ -125,13 +126,13 @@ begin
       Exit('refused: the IDE could not take ' + tgt + ' into its source list; '
         + 'the files are written, but the project is still without a file');
     ui.Source := nb;
-    DebugLn(['lm.projops: unit ', ui.Filename, ' nach ', tgt,
-      ' geschrieben und auf den echten Puffer umgehaengt']);
-    { Die Bausteine eines Formulars wohnen im Ressourcen-Puffer derselben
-      Einheit; ohne sie baut das Projekt kein Formular. Der Ressourcen-Puffer
-      wird nicht umgehaengt - ein Formular ohne seine .lfm-Quelle ist nicht
-      vollstaendig, also bleibt er, wo er ist, und die Datei dazu liegt jetzt
-      daneben. }
+    DebugLn(['lm.projops: unit ', ui.Filename, ' written to ', tgt,
+      ' and attached to the real buffer']);
+    {The building blocks of a form reside in the resource buffer of the same
+      Unity; without it, the project does not build a form. The resource buffer
+      is not avoided - a form without its .lfm source is not
+      completely, so it stays where it is, and the file on it is now
+      beside it.}
     res := prj.GetResourceFile(ui, 1);
     if (res <> nil) and (res.Source <> '') then
     begin
@@ -141,12 +142,12 @@ begin
     end;
   end;
 
-  { Schritt 2: die Projektdatei. Die Methode selbst ist in TProject nicht
-    oeffentlich; die Eigenschaft der Elternklasse (TLazProject.ProjectInfoFile,
-    components/buildintf/projectintf.pas:608) fuehrt virtual trotzdem hinein. }
+  {Step 2: The project file. The method itself is not in TProject
+    publicly; the parent property (TLazProject.ProjectInfoFile),
+    components/buildintf/projectintf.pas:608) brings virtual into it anyway.}
   prj.ProjectInfoFile := lpi;
   mr := prj.WriteProject([pwfIgnoreModified], '', nil);
-  DebugLn(['lm.projops: WriteProject Antwort ', IntToStr(Ord(mr))]);
+  DebugLn(['lm.projops: WriteProject response ', IntToStr(Ord(mr))]);
   if mr <> mrOK then
   begin
     Result := 'the unit files were written, but the IDE would not write ' + lpi +
@@ -156,16 +157,16 @@ begin
     Exit;
   end;
 
-  { Ohne diesen Schritt bleibt die eigentliche Falle stehen: der Editor zeigt
-    weiter die alte virtuelle Datei, das Projekt benutzt jetzt die auf der
-    Platte. Wer dann in diesen Editor schreibt, schreibt am Projekt vorbei.
-    Also den alten Editor zumachen - sein Text steht gerade erst auf der
-    Platte, es geht nichts verloren - und die echte Datei wieder aufmachen. }
+  {Without this step, the actual trap remains: the editor shows
+    continue the old virtual file, the project now uses the
+    Plate. Who then writes in this editor, writes past the project.
+    So close the old editor - his text is just on the
+    Plate, nothing is lost - and reopen the real file.}
   for i := 0 to oldnames.Count - 1 do
   begin
-    { Nach dem Namen schliessen kann man hier nicht: die IDE vergleicht den
-     namen den sie selbst fuehrt, und der war bisher nackig. Also die Stelle
-     des Editors nachschlagen und sie schliessen. }
+    {After the name you can not close here: the IDE compares the
+     The name that she herself leads, and it was naked so far. So the place
+     Look up the editor and close it.}
     j := IdeApi.EditorIndexOfFile(oldnames[i]);
     if j >= 0 then
     begin
@@ -187,9 +188,9 @@ begin
   oldnames.Free;
 end;
 {$ELSE}
-{ Ohne die IDE-internen Projektobjekte fehlt jedes Mittel, einem Projekt ohne
-  Plattendatei einen Ordner zu geben, ohne den Speichern-unter-Dialog zu
-  oeffnen. Dann ist die Absage ehrlicher als ein halber Versuch. }
+{Without the IDE-internal project objects, every means is missing, a project without
+  Give disk file a folder without adding the save-sub-dialog
+  open. Then the rejection is more honest than a half attempt.}
 function LMProjectSaveAs(const aDir, aBaseName: string;
   aWritten: TStrings; out aNote: string): string;
 begin

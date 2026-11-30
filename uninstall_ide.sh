@@ -1,33 +1,36 @@
 #!/bin/bash
-# lazagent_mcp — Deinstallation: stellt das Profil-Backup von install_ide.sh
-# wieder her, oder entfernt das Paket aus dem Profil und baut die IDE ohne es
-# neu. Die Config (~/.config/lazarus/lazagent_mcp/config.json) bleibt erhalten.
+# lazagent_mcp — uninstall: restore the profile backup made by install_ide.sh,
+# or remove the package from the profile and rebuild the IDE without it.
+# The config (~/.config/lazarus/lazagent_mcp/config.json) is preserved.
 set -eu
+cd "$(dirname "$0")"
+. ./lazenv.sh
+WS="${LM_WIDGETSET:-$(lm_widgetset)}"
 PCP="${LAZARUS_CONFIG_DIR:-$HOME/.lazarus}"
 LDIR=()
 if [ -n "${LAZARUS_DIR:-}" ]; then LDIR=(--lazarusdir="$LAZARUS_DIR"); fi
 ASSUME_YES=0
 for a in "$@"; do [ "$a" = "--yes" ] && ASSUME_YES=1; done
 
-echo "== lazagent_mcp Deinstallation =="
+echo "== lazagent_mcp uninstall =="
 if [ -d "$PCP.bak" ]; then
-  echo "Backup gefunden: $PCP.bak"
+  echo "Backup found: $PCP.bak"
   ans="n"
-  if [ "$ASSUME_YES" = 1 ]; then ans="j"; else
-    read -p "Profil aus Backup wiederherstellen? [j/N] " ans || ans="n"
+  if [ "$ASSUME_YES" = 1 ]; then ans="y"; else
+    read -p "Restore the profile from backup? [y/N] " ans || ans="n"
   fi
-  if [ "${ans:-}" = "j" ]; then
+  if [ "${ans:-}" = "y" ]; then
     mv "$PCP" "$PCP.removed-$(date +%s)"
     mv "$PCP.bak" "$PCP"
-    echo "Wiederhergestellt. lazagent_mcp ist damit raus."
+    echo "Restored. lazagent_mcp is removed."
     exit 0
   fi
 fi
-echo "Alternativ: Paket aus dem Profil entfernen und IDE neu bauen..."
-# lazbuild 4.8.0 hat **kein** --remove-package (gemessen: `Error: (lazbuild)
-# Invalid option at position 3: "remove-package"`). Das Profil fuehrt das Paket
-# an zwei Stellen: packagefiles.xml (UserPkgLinks) und das daraus gebaute
-# staticpackages.inc. Beide werden hier bearbeitet, die Datei vorher gesichert.
+echo "Alternative: remove the package from the profile and rebuild the IDE..."
+# lazbuild 4.8.0 has **no** --remove-package (measured: `Error: (lazbuild)
+# Invalid option at position 3: "remove-package"`). The profile lists the
+# package in two places: packagefiles.xml (UserPkgLinks) and the derived
+# staticpackages.inc. Both are edited here; the file is backed up first.
 PKG=lazagent_mcp
 if [ -f "$PCP/packagefiles.xml" ]; then
   cp "$PCP/packagefiles.xml" "$PCP/packagefiles.xml.uninstallbak"
@@ -44,7 +47,7 @@ if m:
     s = (s[:m.start()] + '<UserPkgLinks%s>\n%s</UserPkgLinks>'
          % (head, '\n'.join(keep)) + s[m.end():])
 open(pf, 'w', encoding='utf-8').write(s)
-print('packagefiles.xml: UserPkgLinks-Eintraege nach Entfernen von %s: %d'
+print('packagefiles.xml: UserPkgLinks entries after removing %s: %d'
       % (pkg, len(keep)))
 PY
 fi
@@ -52,10 +55,10 @@ if [ -f "$PCP/staticpackages.inc" ]; then
   cp "$PCP/staticpackages.inc" "$PCP/staticpackages.inc.uninstallbak"
   sed -i "/^[[:space:]]*${PKG},\?$/d" "$PCP/staticpackages.inc"
 fi
-# Dritte Stelle, die lazbuild **zwingt**: miscellaneousoptions.xml fuehrt das
-# Paket unter StaticAutoInstallPackages ("Es war zur Installation vorgemerkt"),
-# und ohne diese Korrektur bricht der Neubaue ab mit
-# `Error: (lazbuild) Kann Package nicht laden`. Eintraege werden neu nummeriert.
+# A third place lazbuild **forces**: miscellaneousoptions.xml lists the package
+# under StaticAutoInstallPackages ("it was queued for installation"), and
+# without this correction the rebuild fails with
+# `Error: (lazbuild) Cannot load package`. Entries are renumbered.
 if [ -f "$PCP/miscellaneousoptions.xml" ]; then
   cp "$PCP/miscellaneousoptions.xml" "$PCP/miscellaneousoptions.xml.uninstallbak"
   python3 - "$PCP/miscellaneousoptions.xml" "$PKG" <<'PY'
@@ -74,10 +77,10 @@ if m:
     s = (s[:m.start()] + '<StaticAutoInstallPackages%s>\n%s    '
          '</StaticAutoInstallPackages>' % (head, new) + s[m.end():])
     open(pf, 'w', encoding='utf-8').write(s)
-    print('miscellaneousoptions.xml: StaticAutoInstallPackages ohne %s: %s'
+    print('miscellaneousoptions.xml: StaticAutoInstallPackages without %s: %s'
           % (pkg, keep))
 PY
 fi
-lazbuild --pcp="$PCP" "${LDIR[@]}" --build-ide=
-echo "Fertig. Einstellungen und Protokoll loeschen, wenn gewuenscht:"
+lazbuild --pcp="$PCP" "${LDIR[@]}" --ws="$WS" --build-ide=
+echo "Done. Delete settings and log if desired:"
 echo "  $PCP/lazagent_mcp/"

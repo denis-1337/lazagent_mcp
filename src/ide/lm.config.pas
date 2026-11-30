@@ -1,15 +1,16 @@
-{ lazagent_mcp – lm.config (Ebene 4)
-  Die Einstellungen des MCP-Servers: an, Port, Token, Auto-Start, nur-lesen.
-  Ablage: <Config-Ordner der IDE>/lazagent_mcp/config.json.
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.config (Level 4)
+  The settings of the MCP server: on, port, token, auto-start, read only.
+  File: <Config folder of the IDE>/lazagent mcp/config.json.
 
-  Die IDE selber legt ihre Optionen in einer XML-Ablage der Sitzung ab; ein
-  `GetXMLConfig` ist in Lazarus 4.8.0 **nicht** als oeffentliche Funktion
-  erreichbar (geprueft: kein Treffer im ganzen Lazarus-Baum). Dieselbe Wirkung
-  hier: eine eigene Datei im Config-Ordner der IDE, gelesen und geschrieben mit
-  `GetAppConfigDirUTF8(False)` (~/.lazarus bzw. %LOCALAPPDATA%\lazarus) –
-  dasselbe Muster, das lazagent benutzt. Der Vorteil: die Datei ist von aussen
-  lesbar (Test, Fehlersuche), und ein Paket, das beim IDE-Start laeuft, braucht
-  dafuer keine IDE-interne Ablage. }
+  The IDE itself places its options in an XML file of the session; one
+  `GetXMLConfig` is in Lazarus 4.8.0 **not** as a public function
+  reachable (checked: no hit in the whole Lazarus tree). Same effect
+  here: a separate file in the config folder of the IDE, read and written with
+  `GetAppConfigDirUTF8(False)` (~/.lazarus or %LOCALAPPDATA%\lazarus) –
+  The same pattern that Lazagent uses. The advantage: the file is external
+  readable (test, troubleshooting), and needs a package that is running at IDE start
+  No IDE-internal storage.}
 unit lm.config;
 
 {$mode objfpc}{$H+}
@@ -20,11 +21,11 @@ uses
   Classes, SysUtils, Types, fpjson, jsonparser, LazFileUtils, lm.log;
 
 const
-  { Der Standard-Hafen des Servers. Frei gewaehlt (4571): nicht 4500-4599 im
-    Sinne eines Dienstes, und nicht der Hafen des TestInsight-Servers. }
+  {The standard port of the server. Voted free (4571): not 4500-4599 in
+    Sense of a service, and not the port of the TestInsight server.}
   MCP_DEFAULT_PORT = 4571;
-  { Die Zeichen-Grenze fuer ein Werkzeug-Ergebnis. Der Schnitt durch ein
-    JSON-Ergebnis waer schlimmer als eine kurze Antwort. }
+  {The character limit for a tool result. The cut through an
+    JSON’s result was worse than a short answer.}
   MCP_MAX_RESULT_CHARS = 40000;
   MCP_MIN_PORT = 1024;
   MCP_MAX_PORT = 65535;
@@ -32,57 +33,57 @@ const
 type
   TLMConfig = class
   public
-    Enabled: Boolean;        { der Server darf laufen }
+    Enabled: Boolean;        {The server may run}
     Port: Integer;
-    Token: string;           { '' = keine Anmeldung noetig }
-    AutoStart: Boolean;      { beim IDE-Start an }
-    ReadOnly: Boolean;       { schreibende Werkzeuge verweigern }
-    AllowNonLoopback: Boolean; { Anfragen von ausserhalb 127.0.0.1/::1 zu }
-  { Wie viel die Log-Datei mitschreibt: 'quiet', 'error', 'warn', 'info',
-    'debug'. Der Default ist 'info'. Der Wort 'quiet' fehlt bewusst: lm.log
-    kennt nur die vier Stufen (TLogLevel = (llDebug, llInfo, llWarn, llError))
-    und filtert mit `if aLevel < GLevel then Exit` — die stufe 'error' ist
-    bereits das stillste, was die Einheit kann. Warum das einstellbar sein muss: der
-    Befund von 2026-11-14 in der laufenden IDE war eine IDE-Rueckfrage, die
-    einen Bau festhielt; welche code-Puffer wir nach einem Platten-Schreiben
-    tatsaechlich nachziehen, steht aber nur auf der Stufe DEBUG im Log. }
+    Token: string;           {'' = no login required}
+    AutoStart: Boolean;      {at the IDE start}
+    ReadOnly: Boolean;       {writing tools refuse}
+    AllowNonLoopback: Boolean; {Requests from outside 127.0.0.1/::1 to}
+  {How much the log file writes: 'quiet', 'error', 'warn', 'info',
+    'Debug'. The default is 'info'. The word 'quiet' is deliberately missing: lm.log
+    knows only the four levels (TLogLevel = (llDebug, llInfo, llWarn, llError))
+    and filters with `if aLevel < GLevel then Exit` — the level 'error' is
+    It is already the quietest thing that unity can do. Why this must be adjustable: the
+    Finding 2026-11-14 in the ongoing IDE was an IDE back question that
+    detained a building; which code buffer we write after a plate
+    Actually follow, but is only at the level DEBUG in the log.}
   LogLevel: string;
-    { Pfad der Datei; der Ordner wird angelegt, wenn er fehlt. }
+    {path of the file; The folder is created if it is missing.}
     function ConfigFileName: string;
-    { Liest die Datei. False und der Grund in aErr, wenn sie nicht zu lesen ist
-      (existiert nicht ist kein Fehler: dann gelten die Defaults). }
+    {Read the file. False and the reason in aErr if it is not read
+      (if there is no error: then the defaults apply).}
     function Load(out aErr: string): Boolean;
     function Save(out aErr: string): Boolean;
     function ToJSON: TJSONObject;
     procedure FromJSON(aObj: TJSONObject);
-    { Prueft die Werte und richtet sie ein. Gibt die Korrekturen als Text
-      zurueck ('' = nichts zu korrigieren). }
+    {Test the values and set them up. Gives the corrections as text
+      back ('' = nothing to correct).}
     function Normalize: string;
     constructor Create;
   end;
 
-{ Die eine Instanz der Einstellungen (wird bei der Initialisierung der
-  Paket-Einheit erzeugt und in der Finalization freigegeben). }
+{The one instance of settings (will be at the initialization of the
+  Packet unit generated and released in finalization.}
 function Cfg: TLMConfig;
 
-{ Der Log-Stufen-Text aus der Einstellung als lm.log-Stufe. Unbekannt und leer
-  bedeuten llInfo — derselbe Default, den `TLMConfig.Normalize` einträgt. }
+{The log level text from the setting as lm.log level. Unknown and empty
+  mean llInfo — the same default entered by TLMConfig.Normalize.}
 function CfgLogLevel: TLogLevel;
 
-{ Ein Ladeauftrag fuer den Server nach dem Sparen der Einstellungen. }
+{A charge order for the server after saving the settings.}
 type
   TLMConfigChangedEvent = procedure of object;
 procedure SetOnConfigChanged(aProc: TLMConfigChangedEvent);
 procedure NotifyConfigChanged;
 
-{ Der Ordner fuer config.json (IDE-Profil). Vor dem ersten Laden nennen. }
+{The folder for config.json (IDE profile). Call before the first store.}
 procedure SetConfigBaseDir(const aDir: string);
 
-{ Der beschreibbare Pfad der Log-Datei (aPreferred, sonst Temp-Ordner, sonst
-  ''). lm.log legt keine Ordner an. }
+{The writable path of the log file (aPreferred, otherwise Temp folder, otherwise)
+  ''. lm.log does not create folders.}
 function WritableLogFileName(const aPreferred: string): string;
-{ Dieselbe Wahl mit der Aufhebung durch aOverride — die reine, ohne Umgebung
-  testbare Haelfte. }
+{Same choice with repeal by aOverride — the pure, without environment
+  testable half.}
 function PickLogFileName(const aPreferred, aOverride: string): string;
 
 implementation
@@ -91,7 +92,7 @@ var
   _Cfg: TLMConfig = nil;
   _OnChanged: TLMConfigChangedEvent = nil;
   _ResolvedName: string = '';
-  _BaseDir: string = '';   { vom IDE-Teil genannt: das IDE-Profil (achtet --pcp) }
+  _BaseDir: string = '';   {from the IDE part: the IDE profile (respects --pcp)}
 
 function Cfg: TLMConfig;
 begin
@@ -120,9 +121,9 @@ begin
   if _OnChanged <> nil then _OnChanged();
 end;
 
-{ Der Ordner, in dem lazagent_mcp seine Datei ablegt. Die IDE weiss, wo ihr
-  Profil liegt (sie achtet --pcp); lm.config kennt die IDE nicht und kann sie
-  nicht fragen — der IDE-Teil (lm.controller) sagt den Ordner hier durch. }
+{The folder where lazagent mcp places its file. The IDE knows where you are
+  profile (it respects --pcp); lm.config does not know the IDE and can
+  Do not ask — the IDE part (lm.controller) says the folder through here.}
 procedure SetConfigBaseDir(const aDir: string);
 begin
   _BaseDir := aDir;
@@ -148,22 +149,22 @@ begin
   if _ResolvedName <> '' then Exit(_ResolvedName);
   d := GetEnvironmentVariable('LAZARUS_CONFIG_DIR');
   if d = '' then
-    d := _BaseDir;   { wird von lm.controller gesetzt: das IDE-Profil, achtet --pcp }
+    d := _BaseDir;   {is set by lm.controller: the IDE profile, pay attention to --pcp}
   if d = '' then
     d := GetAppConfigDirUTF8(False);   // Lazarus-ConfigDir: ~/.lazarus
   if (d = '') or not DirectoryExists(d) then
     d := GetEnvironmentVariable('HOME');
   if (d = '') or not DirectoryExists(d) then
-    { Letzte Zuflucht Temp-Ordner: ohne eine beschreibbare Ablage gibt es
-      nirgends eine server.log, und eine haengende IDE-Aktion ist dann nicht
-      zu untersuchen (befund in der laufenden IDE, 2026-11-14). }
+    {Last refuge tem folder: without a describable shelf there is
+      nowhere a server.log, and a hanging IDE action is then not
+      to investigate (finding in the ongoing IDE, 2026-11-14).}
     d := GetTempDir(False);
   Result := IncludeTrailingPathDelimiter(d) + 'lazagent_mcp' + PathDelim + 'config.json';
   _ResolvedName := Result;
 end;
 
-{ Prueft, ob in den Ordner von aFile geschrieben werden kann, ohne die Datei
-  selbst anzufassen: Ordner anlegen, eine Testdatei anlegen und loeschen. }
+{Check if it can be written to the aFile folder without the file
+  Touch yourself: Create folders, create a test file and delete it.}
 function DirIsWritable(const aFile: string): Boolean;
 var
   dir, t: String;
@@ -182,12 +183,12 @@ begin
   Result := True;
 end;
 
-{ Der beschreibbare Pfad der Log-Datei. lm.log legt keine Ordner an und
-  zaehlt fehlgeschlagene Schreibversuche nur (`LogIOErrorCount`) — die Zeilen
-  waren dann weg, ohne dass jemand es merkte. Reihenfolge: ausdrueckliche
-  Umgebung `LAZAGENT_MCP_LOG`, dann der Vorzugspfad, dann der Temp-Ordner.
-  Gibt es nichts Beschreibbares, folgt '' — lm.log fuellt dann immerhin den
-  Ring-Puffer fuer die Optionen-Seite. }
+{The writable path of the log file. lm.log does not create folders and
+  counts failed write attempts only (‘LogIOErrorCount’) — the lines
+  They were gone without anyone noticing. Order: express
+  Environment `LAZAGENT MCP LOG`, then the preferred path, then the tem folder.
+  If there is nothing describable, follow '' - lm.log fuellt then at least the
+  Ring buffer for the options page.}
 function PickLogFileName(const aPreferred, aOverride: string): string;
 var
   alt: String;
@@ -203,12 +204,12 @@ end;
 
 function WritableLogFileName(const aPreferred: string): string;
 begin
-  { Die Umgebung `LAZAGENT_MCP_LOG` zwingt den Pfad auf — ein Knopf fuer die
-    Fehlersuche (dieselbe Umgebung wird im End-zu-End-Lauf gegen die IDE
-    gesetzt). Die reine Auswahl steckt in PickLogFileName, damit sie ohne
-    Umgebung testbar ist: dieses FPC (3.2.2) kann Umgebungsvariablen nicht
-    setzen (weder `SetEnvironmentVariable` in System/SysUtils noch die Einheiten
-    `envvar`/`fpenvvar` vorhanden — mit Compilier-Proben geprueft). }
+  {The environment `LAZAGENT MCP LOG` forces the path open - a button for the
+    Troubleshooting (same environment will run in end-to-end against the IDE)
+    set. The pure selection is in PickLogFileName so that you can
+    environment is testable: this FPC (3.2.2) cannot control environment variables
+    (neither SetEnvironmentVariable in System/SysUtils nor the units)
+    `envvar`/`fpenvvar` present — checked with compiler samples.}
   Result := PickLogFileName(aPreferred, GetEnvironmentVariable('LAZAGENT_MCP_LOG'));
 end;
 
@@ -333,7 +334,7 @@ begin
   begin
     if FileExistsUTF8(ConfigFileName) then
       aErr := 'cannot read ' + ConfigFileName;
-    { Keine Datei: die Defaults gelten, das ist der Normalfall beim ersten Start. }
+    {No file: the defaults apply, this is the normal case at the first start.}
     Exit(True);
   end;
   data := nil;

@@ -4,7 +4,7 @@
     <Name Value="lazagent_mcp"/>
     <Type Value="DesignTime"/>
     <Author Value="muckl"/>
-    <Version Value="0.11"/>
+    <Version Value="0.14.0"/>
     <CompilerOptions>
       <Version Value="11"/>
       <SearchPaths>
@@ -16,7 +16,7 @@
       </Other>
     </CompilerOptions>
     <Description Value="MCP server (Streamable HTTP on 127.0.0.1) inside the running Lazarus IDE: lets an external agent drive the IDE - editor, build, project options, CodeTools lookup, debugger commands."/>
-    <License Value="modified LGPL-2 with the FPC/Lazarus linking exception - see LICENSE"/>
+    <License Value="Apache-2.0 - see LICENSE and NOTICE"/>
     <Files>
       <Item>
         <Filename Value="lazagent_mcp_design.pas"/>
@@ -96,10 +96,6 @@
         <UnitName Value="lm.dbg"/>
       </Item>
       <Item>
-        <Filename Value="src/ide/lm.dbg.pas"/>
-        <UnitName Value="lm.dbg"/>
-      </Item>
-      <Item>
         <Filename Value="src/ide/lm.projops.pas"/>
         <UnitName Value="lm.projops"/>
       </Item>
@@ -148,6 +144,12 @@
       </Item>
       <Item>
         <PackageName Value="FCL"/>
+      </Item>
+      <Item>
+        <PackageName Value="LazDebuggerFp"/>
+      </Item>
+      <Item>
+        <PackageName Value="Idedebugger"/>
       </Item>
     </RequiredPkgs>
     <UsageOptions>

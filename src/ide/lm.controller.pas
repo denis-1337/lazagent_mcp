@@ -1,11 +1,12 @@
-{ lm.controller – der Apparat hinter dem Paket: Werkzeug-Registry, Server,
-  Einstellungs-Anwendung, Auto-Start.
+{ SPDX-License-Identifier: Apache-2.0 }
+{lm.controller – the device behind the package: tool registry, server,
+  settings application, auto-start.
 
-  Der Singleton darf nach der Entladung der Unit nicht wieder erstehen
-  (Muster RG-02 aus lazagent la.register.pas): die Marke _ShuttingDown steht
-  vor der Freigabe, jeder Zugriff danach gibt nil. Sonst baut ein IDE-Aufruf
-  beim Abmelden der Pakete einen Server mit Thread auf, den niemand mehr
-  beendet. }
+  The singleton must not be rebuilt after unloading the unit
+  (Model RG-02 from lazagent la.register.pas): the brand  ShuttingDown is
+  Before sharing, any access thereafter gives nil. Otherwise builds an IDE call
+  When logging out of the packets, open a server with a thread that no one else
+  beendet.}
 
 unit lm.controller;
 
@@ -18,10 +19,10 @@ uses
   lm.tools, lm.config, lm.mcp.server, lm.maintread;
 
 const
-  { dieselbe Nummer wie in CHANGELOG.md und im Paket; install_ide.sh schreibt sie
-    nach dem Einbau zurueck in lazagent_mcp.lpk, weil die IDE das Paket beim
-    Installieren umschreibt und die Versionszeile dabei verschwindet }
-  MCP_SERVER_VERSION = '0.11';
+  {same number as in CHANGELOG.md and in the package; install ide.sh writes them
+    after installation back in lazagent mcp.lpk, because the IDE
+    Install rewrites and the version line disappears}
+  MCP_SERVER_VERSION = '0.14.0';
 
 type
   TLMController = class
@@ -35,29 +36,29 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    { Registry mit allen Werkzeugen bauen (Gruppen A-D). }
+    {Build registry with all tools (groups A-D).}
     function BuildRegistry: TLMToolRegistry;
     function StartServer(out aErr: string): Boolean;
     procedure StopServer;
     function RestartServer(out aErr: string): Boolean;
-    { Einstellungen speichern und den Server neu starten, wenn Port oder
-    Einschalter sich geaendert haben. }
+    {Save settings and restart the server when port or
+    switches have changed.}
     procedure ApplyConfig(aWasEnabled: Boolean; aWasPort: Integer;
       out aErr: string);
     function StatusText: string;
-    { Lauscht, wenn die Einstellung "auto-start" an ist; Antwort = '' oder
-      der Grund, warum es nicht lauscht. }
+    {Listen when the "auto-start" setting is on; Answer = "" or
+      The reason it doesn't listen.}
     function AutoStart(out aErr: string): Boolean;
     function AutoStartError: string;
     property Registry: TLMToolRegistry read FReg;
     property Server: TMCPServer read FServer;
   end;
 
-{ Der Singleton; nil, wenn die Unit entladen ist. }
+{The singleton; nil when the unit is discharged.}
 function MCPController: TLMController;
 
-{ Fahrt herunter: Marke setzen, Server anhalten, Apparat freigeben.
-  Mehrmaliger Aufruf ist ungefaehrlich. }
+{Shut down: set marker, stop server, release device.
+  Repeated calls are inconceivable.}
 procedure ShutdownMCPController;
 
 implementation
@@ -71,12 +72,12 @@ var
   _ShuttingDown: Boolean = False;
   _CfgInitErr: string;
 
-{ --------------- die Uebernahme der IDE-Schreibwege ---------------
-  write_file und edit_file fragen die IDE, ob sie die Datei durch ihren
-  Editor-Puffer schreibt (Undo-Stapel und "geaendert"-Markierung stimmen),
-  und melden nach einem eignen Platten-Schreiben den Code-Puffer zurueck.
-  Beide Hooks laufen im Request-Thread, die IDE-Arbeit gehoert in den
-  IDE-Hauptthread: der Uebertrag tut den Handoff. }
+{-------------------------------------------------------------
+  write file and edit file ask the IDE if they want the file through their
+  editor-buffer writes (undero-stack and "changed" marking vote),
+  and report back the code buffer after writing their own plate.
+  Both hooks run in the request thread, the IDE work belongs in the
+  IDE main thread: the transfer does the handoff.}
 
 type
   TLMIDESync = class
@@ -120,7 +121,7 @@ begin
   try
     _Sync.FFile := aFileName;
     _Sync.FText := aNewText;
-    if not RunOnMainThread(@_Sync.RunWrite) then
+    if not RunOnMainThreadTimeout(@_Sync.RunWrite, ToolHandoffBudgetMs) then
       LogLn(llWarn, 'lm.controller: the editor write for "' + aFileName +
         '" was refused (the IDE did not answer in time or is closing)')
     else
@@ -130,7 +131,7 @@ begin
   end;
 end;
 
-{ ---------------- TLMController ---------------- }
+{---------------- TLMController ----------------}
 
 constructor TLMController.Create;
 begin
@@ -138,24 +139,24 @@ begin
   FLck := TCriticalSection.Create;
   FAutoStartErr := '';
   if _Sync = nil then _Sync := TLMIDESync.Create;
-  { Log: eine Datei neben der Config plus der Ring-Puffer, den die
-    Optionen-Seite zeigt. Ohne diesen Aufruf entstünde keine Log-Datei und die
-    Seiten-Haelfte bliebe leer (lm.log hat ohne LogInit keinen Puffer). } 
-  { Der Log-Pfad wird geprueft, nicht geraten: lm.log legt keine Ordner an und
-    zaehlt fehlgeschlagene Schreibversuche nur (`LogIOErrorCount`). Befund in
-    der laufenden IDE (2026-11-14): es gab nirgends eine server.log, und die
-    haengende IDE-Aktion bei build_project war damit nicht zu untersuchen. }
+  {Log: a file next to the config plus the ring buffer that the
+    Options page shows. Without this call, there would be no log file and the
+    Page half would remain empty (lm.log has no buffer without LogInit).}
+  {The log path is checked, not guessed: lm.log does not create folders and
+    counts failed write attempts only (‘LogIOErrorCount’). Findings in
+    the running IDE (2026-11-14): there was no server.log anywhere, and the
+    The IDE action at build project could not be investigated.}
   LogInit(WritableLogFileName(IncludeTrailingPathDelimiter(
     ExtractFileDir(Cfg.ConfigFileName)) + 'server.log'), CfgLogLevel, 400);
-  { Die erste Zeile nennt den Ort — die Datei weist sich damit selbst aus. }
+  {The first line indicates the location — the file identifies itself.}
   LogLn(llInfo, 'lazagent_mcp: the log file is ' + LogFileForTesting);
   FReg := BuildRegistry;
   WireFileToolHooks;
   FServer := TMCPServer.Create(FReg, Cfg, MCP_SERVER_VERSION);
-  { Kein Idle-Handler, kein Warteln auf "IDE fertig": das Abhoeren auf einem
-    Port braucht nichts von der IDE, und ein Request kommt fruehestens, wenn
-    ein Agent die Adresse kennt. Was die IDE braucht (Handoffs in ihren
-    Hauptthread), stellt sich von selbst her, sobald ihre Meldeschleife laeuft. }
+  {No idle handler, no waiting on "IDE finished": the stopping on one
+    Port does not need anything from the IDE, and a request comes early if
+    An agent knows the address. What the IDE needs (handoffs in their
+    Main thread), turns on itself as soon as its message loop is running.}
   if Cfg.Enabled and Cfg.AutoStart then
     FAutoStartErr := AutoStartOnce;
 end;
@@ -164,8 +165,8 @@ destructor TLMController.Destroy;
 begin
   StopServer;
   FreeAndNil(FServer);
-  { Die Registry fuehrt der Server nicht mit sich: sie bleibt auch nach dem
-    Serverstopp erhalten, damit ein Neustart dieselben Werkzeuge nutzt. }
+  {The registry does not carry the server with it: it remains after the
+    Get server stop so that a restart uses the same tools.}
   FreeAndNil(FReg);
   FreeAndNil(FLck);
   inherited Destroy;
@@ -183,11 +184,11 @@ begin
     ' tools are registered');
 end;
 
-{ Der Haken nach einem eigenen Platten-Schreibvorgang bleibt lm.tools.ide: die
-  Einheit setzt ihn beim Laden der Einheit (initialization) und nimmt ihn beim
-  Entladen wieder ab. Zwei Installationen (hier und dort) hätten zur Folge,
-  dass die Zähler in lm.tools.ide unbewegt blieben und die genaue Ursache
-  (Puffer vorhanden? eigene ungespeicherte Änderungen?) nirgends stünde. }
+{The catch after your own plate writing process remains lm.tools.ide: the
+  Unit sets it when the unit is loaded (initialization) and takes it when
+  Unloading again. Two installations (here and there) would result,
+  that the meters in lm.tools.ide remained unmoved and the exact cause
+  (buffer available? own unstored changes?) would be nowhere.}
 procedure TLMController.WireFileToolHooks;
 begin
   SetExternalWriter(@IDEExternalWrite);
@@ -255,12 +256,12 @@ begin
       LogLn(llInfo, 'lm.controller: the server listens again on port ' +
         IntToStr(Cfg.Port));
   end;
-  { Read-only und Token wirken ohne Neustart: sie werden bei jedem Request
-    und vor jedem schreibenden Werkzeug gelesen. }
-  { Die Log-Stufe wirkt ebenfalls ohne Neustart. Ohne diesen Aufruf bliebe sie
-    bis zum naechsten IDE-Start die alte, und die Fehlersuche in einer laufenden
-    IDE (Befund 2026-11-14: eine IDE-Rueckfrage hielt einen Bau fest) ware nur
-    mit IDE-Neustart moeglich. }
+  {Read-only and tokens work without restart: they are used for every request
+    Read before every writing tool.}
+  {The log stage also works without a restart. Without this appeal, they would remain
+    until the next IDE start the old, and the troubleshooting in an ongoing
+    IDE (finding 2026-11-14: an IDE back question held a construction)
+    with IDE restart possible.}
   LogSetLevel(CfgLogLevel);
 end;
 
@@ -318,14 +319,14 @@ begin
 end;
 
 initialization
-  { Die Einstellungsdatei frueh lesen: die Optionen-Seite und der Auto-Start
-    sollen denselben Stand sehen. Ein Lesefehler stoppt das Paket nicht -
-    die Defaulte gelten dann, und die Optionen-Seite nennt den Grund. }
+  {Read the settings file early: the options page and the auto-start
+    Let us see the same stand. A read error does not stop the package -
+    The defaults apply then, and the options page gives the reason.}
   Cfg.Load(_CfgInitErr);
 
 finalization
-  { Die Marke VOR der Freigabe: was danach den Singleton aufruft, bekommt nil
-    und kein neu aufgebautes Gespann aus Server und Thread. }
+  {The mark BEFORE the release: what then calls the singleton gets nil
+    and no newly built combination of server and thread.}
   ShutdownMCPController;
   FreeAndNil(_Sync);
 

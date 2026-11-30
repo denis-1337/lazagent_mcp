@@ -1,15 +1,16 @@
-{ lazagent_mcp – lm.tools.fsread
-  Die lesenden Datesystem-Werkzeuge: read_file, list_dir, search_files. Sie
-  lesen, zaehlen und suchen, sie aendern nichts. Die Freigabe der Ordner
-  sitzt nicht in dieser Einheit, sondern im Agent-Hang
-  (src/core/lm.agentloop.pas:846); ein Werkzeug, das direkt aufgerufen wird,
-  prueft sie selbst nicht. Eine zu grosse Ausgabe schneiden MAX_READ_BYTES
-  und MAX_READ_LINES ab, und was nach Binary aussieht, lasst die Suche weg - sonst liefert sie Zeilen voller Steuerzeichen, die das
-  Modell nicht lesen kann und die sein Kontextbudget bezahlen darf.
-  Die Helfer dieser drei Werkzeuge stehen hier. Oeffentlich ist davon nur
-  PathArg: die schreibende Haelfte in lm.tools.fs braucht denselben
-  Pfad-Argument-Text und denselben Fehlertext.
-  Ebene 2 (ohne IDE), headless testbar. }
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.tools.fsread
+  Reading date system tools: read file, list dir, search files. See also:
+  Read, count and search, they change nothing. The release of folders
+  is not sitting in this unit, but in the agent hang
+  (src/core/lm.agentloop.pas:846); a tool that is called directly,
+  It does not check itself. Cutting too much output MAX READ BYTES
+  and MAX READ LINES, and what looks like Binary leaves out the search - otherwise it delivers lines full of control characters that the
+  The model cannot read and can pay its context budget.
+  The helpers of these three tools are here. Publicly it is only
+  PathArg: the writing half in lm.tools.fs needs the same
+  Path argument text and the same error text.
+  Level 2 (without IDE), headless testable.}
 unit lm.tools.fsread;
 
 {$mode objfpc}{$H+}
@@ -21,15 +22,20 @@ uses
   baseunix, lm.tools, lm.jsonrpc, lm.procutil, lm.textcut;
 
 const
-  MAX_READ_BYTES = 200000;   { harte Obergrenze pro read }
+  MAX_READ_BYTES = 200000;   {hard upper bound per read}
   MAX_READ_LINES = 2000;
 
-{ Das Pfad-Argument eines Werkzeugs: aus der Argumentmenge holen, die
-  HOME-Kuerzung ausziehen, und ein leerer Pfad ist kein Pfad. Der Fehlertext
-  traegt den Werkzeugnamen, damit das Modell sieht, welches Werkzeug gemeint
-  ist. }
+{The path argument of a tool: from the set of arguments that
+  Take off HOME shortening, and an empty path is not a path. The error text
+  wears the tool name so that the model sees which tool meant
+  is.}
 function PathArg(aArgs: TJSONObject; const aTool: string;
   out aErr: string): string;
+
+{True when aPath points to a more regular file type. FIFOs, Geraete and
+  Sockets are rejected: Open or read can be there without any limit
+  waiting that a tool still sees after returning.}
+function DiskFileIsRegular(const aPath: string; out aErr: string): Boolean;
 
 type
   TReadFileTool = class(TLMTool)
@@ -52,42 +58,42 @@ type
 
 implementation
 
-{ Die Frage nach dem IDE-Puffer steht in lm.tools.fs (dasselbige Ebene, und
-  write_file/edit_file fragen sie schon). Ein Zirkel ist das nicht: beide
-  Einheiten binden einander erst hier, im Implementierungsteil. }
+{The question about the IDE buffer is in lm.tools.fs (the same level, and
+  write file/edit file already ask. This is not a circle: both
+  Units bind each other only here, in the implementation part.}
 uses
   lm.tools.fs;
 
 const
   MAX_HITS_PER_FILE = 5;
-  { Die Zahl der Fundzeilen, die eine Suche zeigt: eine Grenze fuer das
-    Ergebnis, keine Aussage ueber den Baum.  Was darunter faellt, meldet die
-    Suche seit Runde 296 mit SearchStopNote (Sonde build/probe_r296_vorher.log
-    Abschnitt A: 30 Dateien mit je 7 Fundzeilen, gezeigt 100 aus 20 Dateien,
-    10 Dateien blieben ungeoeffnet, gemeldet nur "(stopped at 100 matches)"). }
+  {The number of find lines that a search shows: a limit for the
+    Result, no statement about the tree. Whatever happens under it, they report.
+    Search since round 296 with SearchStopNote (probe build/probe r296 before.log)
+    Section A: 30 files with 7 rows each, shown 100 from 20 files,
+    10 files remained unopened, reported only "(stopped at 100 matches)".}
   MAX_SHOWN_HITS = 100;
-  { Platz, den sich die Fundstellen-Liste fuer ihre eigenen Fusszeilen
-    zurueckhaelt: Abbruchmeldung, Kopie-Meldung, Gezaehlte-Dateien-Zeile. Die
-    Liste endet vor der Zeichen-Grenze, damit diese Zeilen nicht in einem
-    Schnitt des Agent-Hangs landen. }
-  SEARCH_NOTES_RESERVE = 320;
-  { Die Zahl der Dateien, die eine Suche oeffnet und liest.  Gemessen am echten
-    Baum `/home/muckl/.hermes/hermes-agent/node_modules` mit 91 400 Dateien und
-    einer Fundstelle nirgends: **25 074 ms und 20 300 kB mehr** groester Speicher,
-    und die Meldung war dieselbe Zwei-Wort-Auskunft `no matches` wie bei einer
-    einzigen Datei (build/probe_r306_vorher.log Fall D).  Mit einem Muster, das
-    frueh fundig wird, schneidet die Suche bei 4775 geoeffneten Dateien ab und
-    kostet 1299 ms (Fall E) - die Grenze der gezeigten Funde deckelt die Arbeit
-    also **nur, wenn Funde kommen**.  }
+  {Place the list of references for their own footers
+    Recall: cancellation message, copy message, counted file line. The
+    The list ends before the character limit, so that these lines are not
+    do not land in the agent hang cut.}
+  SEARCH_NOTES_RESERVE = 420;
+  {The number of files a search opens and reads. Measured by the real
+    Tree `/home/muckl/.hermes/hermes-agent/node modules` with 91 400 files and
+    a reference nowhere: **25 074 ms and 20 300 kB more** largest memory,
+    and the message was the same two-word information `no matches` as for a
+    only file (build/probe r306 previously.log case D). A sample which:
+    If it is found early, the search for 4775 opened files and
+    costs 1299 ms (case E) - the limit of the shown finds caps the work
+    So **only when finds come**.}
   MAX_SEARCH_OPENS_DEFAULT = 4000;
   MIN_SEARCH_OPENS = 1;
   MAX_SEARCH_OPENS_LIMIT = 20000;
-  { Die Zeit, die der Rundgang insgesamt brauchen darf.  Gemessen am ganzen
-    Hausordner `/home/muckl` (1 655 798 Dateien, 1 875 544 Eintraege weil die
-    Verweis-Ordner mitgangen werden) **234 462 ms** fuer eine Suche, die nichts
-    findet - ohne eine Datei zu oeffnen (build/probe_r306_walk_vorher.log Fall I);
-    der Ordner `/home/muckl/.cache` mit 170 687 Eintraegen kostet dafuer schon
-    2465 ms (Fall H).  }
+  {The time that the tour may take overall. Measured on the whole
+    House folder `/home/muckl` (1 655 798 files, 1 875 544 entries because the
+    Reference folder can be used) **234 462 ms** for a search that does not
+    finds - without opening a file (build/probe r306 walk previously.log case I);
+    the folder `/home/muckl/.cache` with 170 687 entries already costs
+    2465 ms (Case H).}
   SEARCH_TIME_MS_DEFAULT = 10000;
   MIN_SEARCH_TIME_MS = 200;
   MAX_SEARCH_TIME_MS = 60000;
@@ -136,7 +142,7 @@ begin
     Result := '(' + IntToStr(aCount) + ' files skipped: binary or unreadable)';
 end;
 
-{ Dieselbe Zahl mit dem Wort fuer eine oder mehrere Dateien. }
+{Same number with the word for one or more files.}
 function FilesNote(aCount: Integer): string;
 begin
   if aCount = 1 then
@@ -153,14 +159,14 @@ begin
     + 'narrow the path or the fileGlob to see more)';
 end;
 
-{ Was eine Suche, die frueher endet, dem Modell schuldet: die Zahl der gezeigten
-  Fundzeilen, die Zahl der Fundstellen, die sie in den geoeffneten Dateien
-  gesehen hat, und die Zahl der Dateien, die sie nicht mehr geoeffnet hat.  Vor
-  dieser Meldung stand bei einer begrenzten Suche nur "(stopped at 100 matches)":
-  eine Zahl, die das Modell als "die Datei hat hundert Funde" lesen konnte, obgleich
-  die Suche 210 Fundstellen gesehen hatte und zehn Dateien gar nicht geoeffnet
-  hatte (build/probe_r296_vorher.log Abschnitt A).  Eine Werkzeug-Meldung muss die
-  Zahl nennen, die das Modell nach ihr verwendet. }
+{What a search that ends earlier owes the model: the number of
+  Lines of discovery, the number of locations they find in the opened files
+  and the number of files she no longer opened. Before
+  This message was only "(stopped at 100 matches)" in a limited search:
+  a number that the model could read as "the file has a hundred finds", although
+  the search had seen 210 locations and ten files not opened at all
+  had (build/probe r296 previously.log section A). A tool message shall contain:
+  Name number that used the model after her.}
 function SearchStopNote(aShown, aFound, aSearched, aNotSearched: Integer): string;
 begin
   Result := '(stopped: ' + IntToStr(aShown) + ' match lines shown, '
@@ -170,16 +176,16 @@ begin
   Result := Result + ': narrow the path or the fileGlob)';
 end;
 
-{ Ein Eintrag, der ein Verweis auf einen andern Ordner ist.  Der Rundgang von
-  FindFirst meldet ihn als Ordner (Attrib 48, wie ein echter Ordner), erst
-  fpLstat zeigt den Verweis (Sonde build/probe_r306_attr.pas).  Ohne diese
-  Pruefung wird ein Ordner, der auf sich selbst zurickzeigt, bis zur laengsten
-  Pfadlaenge des Betriebes betreten: die Antwort zeigte
-  `/tmp/laz_r306_ring/ring/ring/ring/…/unter/datei.txt` und zahlte 41 Dateien in
-  einem Baum mit **zwei** Dateien (build/probe_r306_ring_vorher.log).  Am Ordner
-  `.cache` war der Unterschied in der Zahl der gangenen Eintraege 110 781 echte
-  Dateien gegen 170 687 gangene (build/probe_r306_vorher.log,
-  build/probe_r306_walk_vorher.log Fall H).  }
+{An entry that is a reference to another folder. The tour of
+  FindFirst reports it as a folder (Attrib 48, like a real folder), first
+  fpLstat shows the reference (probe build/probe r306 attr.pas). Without these
+  It will be a folder that will point to itself until the longest.
+  Entering path length of operation: the answer showed
+  `/tmp/laz r306 ring/ring/ring/ring/.../under/file.txt` and paid 41 files in
+  a tree with **two** files (build/probe r306 ring previously.log). The folder
+  `.cache` was the difference in the number of entries 110,781 real
+  files versus 170,687 entries in the earlier run (build/probe_r306_vorher.log,
+  build/probe_r306_walk_vorher.log Case H).}
 function IsSymlinkEntry(const aPath: string): Boolean;
 var
   st: Stat;
@@ -187,11 +193,31 @@ begin
   Result := (fpLstat(aPath, st) = 0) and fpS_ISLNK(st.st_mode);
 end;
 
-{ Was eine Suche, die an ihrer Arbeit steht, dem Modell schuldet: welche Grenze
-  zuerst kam, was sie gekostet hat und wie viele Dateien sie deshalb nicht
-  angefasst hat.  Die Grenze der gezeigten Funde meldet SearchStopNote; diese
-  Meldung gehoert daneben, weil sie von der **Arbeit** redet, nicht vom
-  Ergebnis.  }
+function DiskFileIsRegular(const aPath: string; out aErr: string): Boolean;
+var
+  st: Stat;
+begin
+  Result := False;
+  if fpStat(aPath, st) <> 0 then
+  begin
+    aErr := 'cannot stat file: ' + aPath;
+    Exit;
+  end;
+  if not fpS_ISREG(st.st_mode) then
+  begin
+    aErr := 'not a regular file: ' + aPath + ' - special files (FIFOs, '
+      + 'devices, sockets) are refused because reading or writing them can '
+      + 'block forever';
+    Exit;
+  end;
+  Result := True;
+end;
+
+{What a search that stands at its work owes the model: what limit
+  First came what it cost and how many files it therefore did not
+  touched. The limit of the displayed finds reports SearchStopNote; those:
+  Message heard because she talks about the **work**, not about the
+  result.}
 function SearchWorkNote(aOpens, aNotOpened, aLinkDirs: Integer;
   aSpentMs: QWord; aOpensUp, aTimeUp: Boolean; aTimeBudget: Integer): string;
 begin
@@ -235,21 +261,22 @@ begin
   Result := ExpandUserHome(aArgs.Get('path', ''));
   if Trim(Result) = '' then
   begin
-    aErr := aTool + ': path fehlt (ein leerer Pfad ist kein Pfad)';
+    aErr := aTool + ': path missing (an empty path is not a path)';
     Result := '';
   end;
 end;
 
 
-{ ---- read_file --------------------------------------------------------- }
+{---- read_file ---------------------------------------------------------}
 
 constructor TReadFileTool.Create;
 begin
   inherited Create('read_file',
     'Read a text file. Returns content with LINE_NUM| prefix. ' +
     'Use offset/limit for large files; reading also stops at the character ' +
-    'limit for one tool result and names the line to continue with.');
-  Writing := False;  { liest nur - bei read_only in den Einstellungen erlaubt }
+    'limit for one tool result and names the line to continue with. '
+    + 'The answer names the file and its root folder.');
+  Writing := False;  {reads only - with read only allowed in the settings}
   SetLength(Spec, 4);
   Spec[0].Name := 'path'; Spec[0].Typ := ptPath; Spec[0].Required := True;
   Spec[0].Description := 'file path';
@@ -264,10 +291,10 @@ begin
     + 'changes';
 end;
 
-{ Zeilen eines Textes, den der Aufrufer schon hat — derselbe Zeilenaufbau mit
-  'zeile|' wie die Platten-Lesung, dasselbe Zeichen- und Zeilenlimit. Fuer den
-  IDE-Puffer einer Quelle ohne Plattendatei (es gibt keine Datei zu oeffnen) und
-  fuer den Editor, der eigene ungespeicherte Aenderungen haelt. }
+{Lines of text that the caller already has — same line structure with
+  'line|' as the plate reading, same character and line limit. For the
+  IDE buffer of a source without disk file (there is no file to open) and
+  for the editor, who holds own unstored changes.}
 function ReadEditTextAsLines(const aText: string; aOffset, aLimit, aBudget: Integer;
   out aMore: Integer): string;
 var
@@ -330,11 +357,11 @@ var
   t2: string;
 const
   MAX_LINE_CHARS = 4000;
-  { Platz, den sich read_file fuer seine eigene Abbruchmeldung zurueckhaelt:
-    endet die Datei an der Zeichen-Grenze eines Werkzeug-Ergebnisses, muss die
-    Fortsetzungszeile stehen bleiben, statt in einem Schnitt des Agent-Hangs zu
-    landen. }
-  READ_NOTE_RESERVE = 320;
+  {Place that read file holds back for its own cancellation message:
+    if the file ends at the character limit of a tool result, the
+    Continuation line to stand instead of in a cut of the agent hang
+    land.}
+  READ_NOTE_RESERVE = 400;
 begin
   aErr := '';
   budget := ResultCharBudget;
@@ -344,10 +371,10 @@ begin
   limit := aArgs.Get('limit', MAX_READ_LINES);
   if offset < 1 then offset := 1;
   if (limit < 1) or (limit > MAX_READ_LINES) then limit := MAX_READ_LINES;
-  { Was die IDE fuer die Datei traegt: eine Quelle ohne Plattendatei hat nichts
-    auf der Platte zu oeffnen, ihr Traeger ist der Editor. Und ein Editor mit
-    eigenen ungespeicherten Aenderungen zeigt etwas anderes als die Platte - beides
-    sagt das Werkzeug, statt zwei Wahrheiten zu verwischen. }
+  {What the IDE wears for the file: a source without disk file has nothing
+    Open on the record, your carrier is the editor. And an editor with
+    own unstored changes shows something different than the plate - both
+    says the tool instead of blurring two truths.}
   conflict := False;
   why := ''; btxt := ''; bonly := False;
   q := BufferConflictQuery;
@@ -357,9 +384,9 @@ begin
   begin
     if btxt = '' then
     begin
-      { view="buffer" will den Editor-Text, auch wenn er der Platte nichts
-        voraus hat: die Konfliktfrage schweigt, wenn Editor und Platte einig
-        sind. Also direkt nach dem Text fragen. }
+      {view="buffer" wants the editor text, even if it does not
+        has ahead: the conflict issue is silent if editor and record agree
+        are. So ask directly for the text.}
       bt := BufferTextQuery;
       if bt <> nil then bt(path, t2);
       if t2 <> '' then
@@ -384,6 +411,8 @@ begin
     else
       Result := Result + LineEnding + '(from the IDE editor, not from the disk: '
         + why + ')';
+    Result := Result + LineEnding + '(file: ' + path + '; root: ' +
+      ExcludeTrailingPathDelimiter(ExtractFileDir(ExpandFileName(path))) + ')';
     Exit;
   end;
   if not FileExists(path) then
@@ -391,15 +420,20 @@ begin
     aErr := 'file not found: ' + path;
     Exit('');
   end;
-  { Binär-Check: dieselbe Regel wie ueberall in dieser Unit (NUL in den
-    ersten 512 Bytes). Fuer eine nicht oeffnetbare Datei sagt spaeter der
-    uebliche Oeffnungsfehler Bescheid. }
+  if not DiskFileIsRegular(path, why) then
+  begin
+    aErr := why;
+    Exit('');
+  end;
+  {Binary check: same rule as everywhere in this unit (NUL in the
+    First 512 bytes. For a non-openable file says later the
+    the usual open error is reported.}
   if FileLooksBinary(path) then
   begin
     aErr := 'file appears to be binary (NUL byte found): ' + path;
     Exit('');
   end;
-  { Streaming: liest nur den benoetigten Bereich, zaehlt Rest zeilenweise }
+  {Streaming: reads only the necessary area, counts the rest line by line}
   AssignFile(f, path);
   {$I-}
   Reset(f);
@@ -420,15 +454,15 @@ begin
       if lineNo < offset + limit then
       begin
         if Length(line) > MAX_LINE_CHARS then
-          { dasselbe wie bei der Fundzeile unten: die Schnittstelle endet auf
-            dem Anfang einer UTF-8-Folge, nicht mitten in ihr (Sonde
-            build/probe_r295a.log Abschnitt 1, Byte um die Grenze
-            `61 61 61 61 61 C3 2E 2E 2E`) }
+          {same as for the find line below: the interface ends on
+            the beginning of a UTF-8 sequence, not in the middle of it (probe)
+            build/probe r295a.log Section 1, byte around the border
+            `61 61 61 61 61 C3 2E 2E 2E`)}
           line := KeepHeadText(line, MAX_LINE_CHARS) + '... (line truncated)';
-        { Die Grenze fuer ein einzelnes Werkzeug-Ergebnis (max_tool_result_chars)
-          wird vor der Ausfuehrung mitgeteilt: eine weitere Zeile passt nicht
-          mehr hinein, also endet das Lesen hier, statt dass der Agent-Hang die
-          Datei mitten durchschneidet. }
+        {The limit for a single tool result (max tool result chars)
+          is communicated before the execution: another line does not fit
+          more into it, so the reading ends here instead of cutting the file
+          in the middle.}
         if (budget > 0) and
            (Length(Result) + Length(line) + Length(IntToStr(lineNo)) + 3 +
             READ_NOTE_RESERVE > budget) then
@@ -439,7 +473,7 @@ begin
         Result := Result + IntToStr(lineNo) + '|' + line + LineEnding;
         if Length(Result) > MAX_READ_BYTES then
         begin
-          { Zeichenlimit: Rest der Datei nicht mehr lesen }
+          {Character limit: Rest of the file no longer read}
           more := -1;
           Break;
         end;
@@ -447,9 +481,9 @@ begin
       else
         Inc(more);
     end;
-    { Inhalt erst kuerzen, dann den Hinweis anhaengen: sonst verschwindet
-      der Fortsetzungshinweis hinter der Kuerzung und das Modell weiss nicht,
-      dass es mit offset= weiterlesen muss. }
+    {First cancel the content, then pick up the hint: otherwise disappears
+      the continuation hint behind the cut and the model does not know,
+      that it must continue reading with offset=.}
     if more > 0 then
       Result := SafeCutText(Result, MAX_READ_BYTES - 512) + '... (' + IntToStr(more) +
         ' more lines, continue with offset=' + IntToStr(offset + limit) + ')'
@@ -457,9 +491,9 @@ begin
       Result := SafeCutText(Result, MAX_READ_BYTES - 512) +
         '... (output limit reached, continue with offset=' + IntToStr(lineNo + 1) + ')'
     else if more = -2 then
-      { Die Datei war laenger als ein Werkzeug-Ergebnis tragen kann. Nicht der
-        Hang schneidet, sondern das Lesen endet selbst - und nennt die Zeile,
-        mit der das Modell weiterliest. }
+      {The file was longer than a tool can carry result. Not the
+        Hang cuts, but the reading ends itself - and calls the line,
+        with which the model continues to read.}
       if Result = '' then
         Result := '(this line does not fit the character limit of ' + IntToStr(budget) +
           ' for one tool result; read a smaller range with offset and limit)'
@@ -467,10 +501,10 @@ begin
         Result := Result + '... (stopped at line ' + IntToStr(lineNo - 1) + ': the result '
           + 'hit the character limit of ' + IntToStr(budget) + ' for one tool result, '
           + 'continue with offset=' + IntToStr(lineNo) + ')';
-    { Steht der Stand jenseits des Datei-Endes, gab es bisher null Zeichen und
-      keinen Grund (Sonde build/probe_r295a.log Abschnitt 5), und ein Modell
-      kann dann nur raten, ob die Datei leer ist, der Bereich falsch war oder
-      das Werkzeug geschwiegen hat. }
+    {If the status is beyond the file end, there were previously zero characters and
+      no reason (probe build/probe r295a.log section 5), and a model
+      can then only guess if the file is empty, the area was wrong or
+      The tool was silent.}
     if (Result = '') and (more = 0) then
     begin
       if lineNo = 0 then
@@ -483,32 +517,35 @@ begin
         Result := '(no lines in this range: offset ' + IntToStr(offset) +
           ', limit ' + IntToStr(limit) + ')';
     end;
-    { Die Platte ist gelesen, aber die IDE haelt anderen Text dazu: das muss hier
-      stehen, sonst liest ein Agent eine Fassung, die in der IDE langst nicht mehr
-      gilt. } 
+    {The plate is read, but the IDE holds other text: this must be here
+      otherwise an agent will read a version that is no longer in the IDE
+      gilt.}
     if conflict then
       Result := Result + LineEnding + '(note: the IDE editor for this file holds '
         + 'different, unsaved text (' + why + ') — read it with view="buffer")';
+    Result := Result + LineEnding + '(file: ' + path + '; root: ' +
+      ExcludeTrailingPathDelimiter(ExtractFileDir(ExpandFileName(path))) + ')';
   finally
     CloseFile(f);
   end;
 end;
 
 
-{ ---- list_dir ---------------------------------------------------------- }
+{---- list_dir ----------------------------------------------------------}
 
 constructor TListDirTool.Create;
 begin
   inherited Create('list_dir',
-    'List a directory: one entry per line, dirs end with "/"');
-  Writing := False;  { liest nur - bei read_only in den Einstellungen erlaubt }
+    'List a directory: one entry per line, dirs end with "/". '
+    + 'The answer names the root folder.');
+  Writing := False;  {reads only - with read only allowed in the settings}
   SetLength(Spec, 1);
   Spec[0].Name := 'path'; Spec[0].Typ := ptPath; Spec[0].Required := True;
   Spec[0].Description := 'directory to list';
 end;
 
 const
-  LIST_NOTE_RESERVE = 320;  { Platz fuer die Meldung ueber den Schnitt }
+  LIST_NOTE_RESERVE = 400;  {Place for slicing and rooting}
 
 function TListDirTool.Execute(aArgs: TJSONObject; out aErr: string): string;
 var
@@ -537,12 +574,12 @@ begin
     until FindNext(sr) <> 0;
     FindClose(sr);
     sl.Sort;
-    { Ein Ordner mit tausend Eintraegen war bisher so lang, wie er lang war:
-      die dem Werkzeug mitgeteilte Grenze (max_tool_result_chars) kannte diese
-      Einheit nicht, und der Haeng schnitt stumm mitten in der Liste ab (Sonde
-      build/probe_r295a.log Abschnitt 3: 3000 Eintraege = 42000 Byte bei
-      mitgeteilten 600, ohne Meldung; nachher 416 Byte mit Meldung
-      build/probe_r295a_nachher_final.log). }
+    {A folder with a thousand entries was as long as it was:
+      the limit communicated to the tool (max tool result chars) knew this
+      Unity not, and the Haeng silently cut off in the middle of the list (probe)
+      build/probe r295a.log Section 3: 3000 inputs = 42000 bytes at
+      reported 600, without notification; after 416 bytes with message
+      build/probe_r295a_nachher_final.log).}
     cap := MAX_READ_BYTES;
     if (ResultCharBudget > 0) and (ResultCharBudget < cap) then cap := ResultCharBudget;
     total := sl.Count;
@@ -556,7 +593,7 @@ begin
     end;
     if shown < total then
     begin
-      { vom Ende her loeschen: was bleiben soll, rueckt dabei nicht }
+      {From the end to the end: what should remain, do not jerk}
       for i := total - 1 downto shown do
         sl.Delete(i);
       Result := sl.Text + '(showed ' + IntToStr(shown) + ' of ' + IntToStr(total) +
@@ -566,13 +603,15 @@ begin
     end
     else
       Result := sl.Text;
+    Result := Result + LineEnding + '(root: ' +
+      ExcludeTrailingPathDelimiter(ExpandFileName(path)) + ')';
   finally
     sl.Free;
   end;
 end;
 
 
-{ ---- search_files ------------------------------------------------------ }
+{---- search_files ------------------------------------------------------}
 
 constructor TSearchFilesTool.Create;
 begin
@@ -584,8 +623,9 @@ begin
     'character limit for one tool result) reports the places it found and the ' +
     'files it did not open; it opens at most maxOpens files (default 4000) and ' +
     'walks at most timeBudgetMs milliseconds (default 10000), reports which of ' +
-    'those limits cut it, and does not follow symlinked folders.');
-  Writing := False;  { liest nur - bei read_only in den Einstellungen erlaubt }
+    'those limits cut it, and does not follow symlinked folders. '
+    + 'The answer names the searched root folder.');
+  Writing := False;  {reads only - with read only allowed in the settings}
   SetLength(Spec, 5);
   Spec[0].Name := 'path'; Spec[0].Typ := ptPath; Spec[0].Required := True;
   Spec[0].Description := 'directory to search';
@@ -618,16 +658,16 @@ var
   SawCopies: Boolean;
   re: TRegExpr;
 
-  { Die Suche steht still, wenn die Zahl der gezeigten Funde oder das
-    Zeichenbudget erreicht ist. Der Rundgang laeuft danach weiter, damit die
-    Meldung am Ende die Dateien zaehlen kann, die nicht geoeffnet wurden. }
+  {The search stands still if the number of finds shown or the
+    drawing budget is reached. The tour continues afterwards so that the
+    At the end of the message can count the files that were not opened.}
   function StoppedNow: Boolean;
   begin
     Result := (hits >= MAX_SHOWN_HITS) or OverLimit;
   end;
 
-  { Eine Zeile darf nur ins Ergebnis, wenn sie samt der eigenen Fusszeilen noch
-    ins Zeichenbudget passt. Ohne Grenze (0) passt alles wie bisher. }
+  {A line may only enter the result, if it together with its own footers
+    It fits into the drawing budget. Without border (0) everything fits as before.}
   function Take(const aLine: string): Boolean;
   begin
     if (budget > 0) and
@@ -638,8 +678,8 @@ var
     Result := True;
   end;
 
-  { Erste Runde: alles ausser den Lazarus-Kopien. Zweite Runde: nur die
-    Kopien, und nur solange noch Plaetze frei sind. }
+  {First round: everything except the Lazarus copies. Second round: only the
+    Copies, and only as long as places are still free.}
   procedure Walk(const aDir: string; aCopiesNow: Boolean);
   var
     sr: TSearchRec;
@@ -647,12 +687,12 @@ var
     ls: TStringList;
     i, inFile, shown: Integer;
   begin
-    { Eine abgelaufene Zeitgrenze beendet den Rundgang sofort: sie ist die
-      einzige Grenze, die auch den Gang ueber die Ordner allein deckelt (gemessen
-      234 462 ms am Hausordner ohne eine einzige Oeffnung). }
+    {An expired time limit ends the tour immediately: it is the
+      only limit that also covers the passage over the folders alone (measured)
+      234 462 ms on the house folder without a single opening.}
     if timeUp then Exit;
-    { Kein vorzeitiger Ausstieg: der Rundgang zaehlt die Dateien, die nach dem
-      Schnitt nicht mehr geoeffnet werden. Gelesen wird nur bis zum Schnitt. }
+    {No early exit: the tour counts the files that are after the
+      The cut is no longer open. It is read only up to the cut.}
     if FindFirst(IncludeTrailingPathDelimiter(aDir) + '*', faAnyFile, sr) <> 0 then Exit;
     try
       repeat
@@ -665,10 +705,10 @@ var
         f := IncludeTrailingPathDelimiter(aDir) + sr.Name;
         if (sr.Attr and faDirectory) <> 0 then
         begin
-          { Ein Verweis-Ordner wird nicht betreten: FindFirst meldet ihn als
-            Ordner, und ein Kreis laeuft bis zur Betriebsgrenze des Pfades.
-            Gezaehlt wird er nur in der ersten Runde, die zweite Runde sieht
-            denselben Eintrag erneut. }
+          {A reference folder is not entered: FindFirst reports it as
+            folder, and a circle runs to the operating limit of the path.
+            He is counted only in the first round, the second round sees
+            the same entry again.}
           if IsSymlinkEntry(f) then
           begin
             if not aCopiesNow then Inc(linkDirs);
@@ -683,41 +723,46 @@ var
         end
         else if (glob <> '') and not MatchesMask(sr.Name, glob) then
         begin
-          { Die Datei nimmt das Muster nie an. Gezaehlt wird sie nur in der
-            ersten Runde: die zweite Runde sieht dieselbe Datei ein zweites Mal. }
+          {The file never takes the pattern. It is only counted in the
+            first round: the second round sees the same file a second time.}
           if not aCopiesNow then Inc(missed);
         end
         else if (glob = '') or MatchesMask(sr.Name, glob) then
         begin
-          { Kopie in der ersten Runde, echte Datei in der zweiten: hier nichts
-            tun, die andere Runde holt sie. }
+          {Copy in the first round, real file in the second: nothing here
+            The other round gets them.}
           if aCopiesNow <> IsLazarusCopy(f) then
           begin
             if not aCopiesNow then SawCopies := True;
             Continue;
           end;
-          { Eine Binary-Datei trifft vielleicht, aber ihre Zeile ist
-            Steuerzeichen-Muell: ueberspringen und als Zahl nachrichtlich
-            nennen (dieselbe Regel wie read_file und edit_file). }
+          {A binary file might hit, but its line is
+            Control sign muell: jump over and as a number memorandum
+            The same rule as read file and edit file.}
           if StoppedNow then
           begin
-            { Die Datei kaeme vielleicht noch in Frage, aber die Suche hat
-              ihren Schnitt schon hinter sich: gezaehlt, nicht geoeffnet.  Vor
-              der Pruefung auf Steuerzeichen, damit das Nachzaehlen keine
-              Datei offnet: am grossen Baum gemessen 15 ms vorher und 141 ms
-              beim Oeffnen jeder Datei (build/probe_r296_vorher_timing.log und
-              build/probe_r296_nachher.log Abschnitt E, 9416 Dateien in
-              /usr/share/lazarus/4.8.0/components). }
+            {The file may still be in question, but the search has
+              And then they have their cut behind them: counted, not opened. Before
+              Then, the test is done, so that it does not follow.
+              File opennet: measured on the large tree 15 ms before and 141 ms
+              when opening each file (build/probe r296 previously timing.log), and
+              build/probe_r296_nachher.log Section E, 9416 files in
+              /usr/share/lazarus/4.8.0/components).}
             Inc(notSearched);
             Continue;
           end;
-          { Die Zahl der Oeffnungen: eine Grenze der **Arbeit**, nicht des
-            Ergebnisses. Der Rundgang zaehlt weiter, damit die Meldung sagen
-            kann, wie viele Dateien deshalb nicht geoeffnet wurden. }
+          {The number of openings: a limit of **work**, not of
+            Result. The tour continues to count so that the message will say
+            It is possible how many files have not been opened.}
           if searched + skipped >= maxOpens then
           begin
             opensUp := True;
             Inc(notSearched);
+            Continue;
+          end;
+          if not DiskFileIsRegular(f, line) then
+          begin
+            Inc(skipped);
             Continue;
           end;
           if FileLooksBinary(f) then
@@ -730,7 +775,7 @@ var
             try
               ls.LoadFromFile(f);
             except
-              Inc(skipped); { unlesbar: auch ueberspringen und zaehlen }
+              Inc(skipped); {unreadable: also jumping and counting}
               Continue;
             end;
             Inc(searched);
@@ -753,16 +798,16 @@ var
                   end
                   else
                   begin
-                    { Die Grenze ist erreicht: eine weitere Fundstelle passt nicht
-                      mehr, also hoeren beide Runden ganz auf. }
+                    {The limit is reached: another site does not fit
+                      more, so both rounds stop completely.}
                     OverLimit := True;
                     Break;
                   end;
                 end;
               end;
             end;
-            { Was nicht gezeigt wird, bleibt nachrichtlich sichtbar: das
-              Modell weiss so, dass es enger suchen oder die Datei lesen soll. }
+            {What is not shown remains memorandum visible: the
+              The model knows that it should search more closely or read the file.}
             if (inFile > shown) and not OverLimit then
               if not Take(f + ': ' + IntToStr(inFile) + ' matches in this file, ' +
                   IntToStr(shown) + ' shown') then
@@ -783,10 +828,10 @@ begin
   if dir = '' then Exit('');
   pattern := aArgs.Get('pattern', '');
   glob := aArgs.Get('fileGlob', '');
-  { Die beiden Grenzen der Arbeit: eingebaut als Vorgaben, nach aussen klemmbar.
-    Ohne sie konnte eine Suche am ganzen Baum 25 Sekunden und 20 MB brauchen und
-    am Hausordner 234 Sekunden (build/probe_r306_vorher.log Fall D,
-    build/probe_r306_walk_vorher.log Fall I).  }
+  {The two limits of work: built-in as specifications, clampable to the outside.
+    Without it, a search of the whole tree could take 25 seconds and 20 MB and
+    on the house folder 234 seconds (build/probe r306 previously.log Case D),
+    build/probe_r306_walk_vorher.log Case I).}
   maxOpens := aArgs.Get('maxOpens', MAX_SEARCH_OPENS_DEFAULT);
   if maxOpens < MIN_SEARCH_OPENS then maxOpens := MIN_SEARCH_OPENS;
   if maxOpens > MAX_SEARCH_OPENS_LIMIT then maxOpens := MAX_SEARCH_OPENS_LIMIT;
@@ -795,7 +840,7 @@ begin
   if timeBudget > MAX_SEARCH_TIME_MS then timeBudget := MAX_SEARCH_TIME_MS;
   if Trim(pattern) = '' then
   begin
-    aErr := 'search_files: pattern fehlt';
+    aErr := 'search_files: pattern missing';
     Exit('');
   end;
   if not DirectoryExists(dir) then
@@ -803,8 +848,8 @@ begin
     aErr := 'directory not found: ' + dir;
     Exit('');
   end;
-  { Regex einmal kompilieren: ungueltige Muster sauber als Fehler melden
-    statt als ERegExpr aus dem Tool herauszuwerfen. }
+  {Compile the regex once: report invalid patterns as an error instead of
+    letting them escape the tool as ERegExpr.}
   re := TRegExpr.Create(pattern);
   try
     re.ModifierI := True;
@@ -835,20 +880,20 @@ begin
       OverLimit := False;
       CopiesSearched := False;
       Walk(dir, False);
-      { Die zweite Runde holt die Kopien nur, wenn fuer die erste noch Plaetze
-        frei waren. War das Zeichenbudget oder die Zahl der gezeigten Funde
-        vorher zuende, sind die Kopien nie geoeffnet worden - gemeldet wird das
-        nach der Zahl der geoeffneten Dateien, nicht nach der Vermutung. }
+      {The second round gets the copies only if for the first place
+        were free. Was the drawing budget or the number of finds shown
+        before it ended, the copies have never been opened - reported that
+        by the number of opened files, not by the guess.}
       filesBeforeCopies := searched;
       if not timeUp then Walk(dir, True);
       CopiesSearched := searched > filesBeforeCopies;
       if (hits = 0) and not OverLimit then
       begin
-        { "no matches" allein ist zu wenig: am grossen echten Baum gemessen
-          (19 693 Dateien, 22 Sekunden fuer eine Suche ohne Fundstelle, 0,2
-          Sekunden mit einem DateiMuster) steht dieselbe Zwei-Wort-Meldung da
-          wie bei der Suche in einer einzigen Datei. Die Zahl der gesuchten Dateien und der wegen des fileGlob nicht
-          gesuchten sagt dem Modell, ob es weiter suchen oder enger suchen soll. }
+        {"no matches" alone is too little: measured on the big real tree
+          (19 693 files, 22 seconds for a search without reference, 0.2
+          seconds with a file pattern) is the same two-word message
+          Just like searching in a single file. The number of searched files and not because of the fileGlob
+          searched tells the model whether to search further or search more closely.}
         Result := 'no matches';
         if searched > 0 then
           Result := Result + ': ' + FilesNote(searched) + ' searched';
@@ -871,8 +916,8 @@ begin
           Result := Result + LineEnding + LimitNote(budget, hits);
           Result := Result + LineEnding +
             SearchStopNote(hits, found, searched, notSearched);
-          { Die Kopie-Meldung erzaehlt, was mit den Kopien geschehen ist: die
-            zweite Runde lief schon, oder das Zeichenbudget kam ihr zuvor. }
+          {The copy message tells you what happened to the copies: the
+            The second round was already running, or the drawing budget came before her.}
           if CopiesSearched then
             Result := Result + LineEnding +
               '(copies in backup folders and .bak/.lps files searched last)'
@@ -887,9 +932,9 @@ begin
           begin
             Result := Result + LineEnding +
               SearchStopNote(hits, found, searched, notSearched);
-            { Die Meldung ueber die Kopien muss zum Stand passen: hat die Grenze
-              der gezeigten Funde die zweite Runde aufgehalten, waren die Kopien
-              nie an der Reihe, und "searched last" duerfte nicht dastehen. }
+            {The message about the copies must fit the status: has the limit
+              of the finds shown stopped the second round, the copies were
+              It was never your turn, and "searched last" could not stand.}
             if CopiesSearched then
               Result := Result + LineEnding +
                 '(copies in backup folders and .bak/.lps files searched last)'
@@ -902,12 +947,16 @@ begin
         if skipped > 0 then
           Result := Result + LineEnding + SkippedNote(skipped);
       end;
-      { Was an der Arbeit genagt hat, steht am Ende: welche Grenze zuerst kam,
-        was sie gekostet hat, und was der Rundgang deshalb nicht angefasst hat. }
+      {What has gnawed at work is at the end: which border came first,
+        What it cost, and what the tour therefore did not touch.}
       if opensUp or timeUp or (linkDirs > 0) then
         Result := Result + LineEnding +
           SearchWorkNote(searched, notSearched, linkDirs,
             GetTickCount64 - startedAt, opensUp, timeUp, timeBudget);
+      {The search root is in every success answer: an agent must know
+        which folder the numbers and hits concern.}
+      Result := Result + LineEnding + '(searched root: ' +
+        ExcludeTrailingPathDelimiter(ExpandFileName(dir)) + ')';
     finally
       sl.Free;
     end;

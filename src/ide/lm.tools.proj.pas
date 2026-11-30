@@ -1,19 +1,20 @@
-{ lazagent_mcp – lm.tools.proj (Ebene 5)
-  Werkzeuge um Projekt, Bau-Ablauf und Editoren-Verwaltung: build_modes,
+{ SPDX-License-Identifier: Apache-2.0 }
+{lazagent_mcp – lm.tools.proj (Level 5)
+  Tools for project, construction process and editor management: build modes,
   project_options, build_file, run_without_debugger, editor_close,
   editor_revert, open_identifier, ide_command.
 
-  Alles hier spricht die IDE-schnittstelle direkt an (components/ideintf/
-  lazideintf.pas, components/buildintf/projectintf.pas, compoptsintf.pas) und
-  laeuft im IDE-Hauptthread. Die Signaturen sind gegen Lazarus 4.8.0 gepraueft:
+  Everything here addresses the IDE interface directly (components/ideintf/)
+  lazideintf.pas, components/buildintf/projectintf.pas, compoptsintf.pas, and
+  It runs on the IDE main thread. The signatures are displayed against Lazarus 4.8.0:
     DoSaveAll(Flags)                                 lazideintf.pas:343
     DoCloseEditorFile(Filename, Flags)               :346
     DoOpenFileAndJumpToIdentifier(F, Ident, Page, Win, Flags) :350
     DoRevertEditorFile(Filename)                     :358
     DoBuildFile(ShowAbort, Filename='')              :365
     DoRunFile(Filename='')                           :368
-  Die Rueckgabe ist TModalResult; mrOk und mrCancel haben in LCL denselben Wert
-  (2), deshalb wird der Zahlenwert mitgeteilt und der Name dazu gesagt. }
+  The return is TModalResult; mrOk and mrCancel have the same value in LCL
+  (2), therefore the numerical value is communicated and the name is said to it.}
 unit lm.tools.proj;
 
 {$mode objfpc}{$H+}
@@ -33,24 +34,24 @@ uses
   lm.log, LazFileUtils, lm.dbg;
 
 type
-  { Ein Eintrag der Allowlist: der Name, den das Werkzeug annimmt, und der
-    Zahlenwert des ec*-Kommandos. Die Nummer ist der zulaessige Weg: die IDE
-    vergleicht bei `FindCommandByName` nur die Namen ihrer Tastenbelegung
-    (ide/keymapping.pp:4246 vergleicht Relations[i].Name, und die heissen
-    uebersetzt wie 'Build project/program' oder 'SaveAll' - siehe
-    keymapping.pp:3277/3340). Ueber `FindIDECommand(Nummer)` laeuft dasselbe
-    Kommando zuverlaessig (keymapping.pp:3873 schlaegt es im Cache nach). }
+  {An entry of the Allowlist: the name that the tool takes, and the
+    Numerical value of the EC* command. The number is the allowable way: the IDE
+    In `FindCommandByName` only compares the names of your key assignment
+    (ide/keymapping.pp:4246 compares Relations[i].Name, and the hot
+    translated as 'Build project/program' or 'SaveAll' - see
+    keymapping.pp:3277/3340. About `FindIDECommand(number)` the same runs
+    Command reliable (keymapping.pp:3873 closes in the cache).}
   TCmdEntry = record
     Name: string;
     ID: word;
   end;
 
 const
-  { Die ec*-Kommandos, die der Server zulaesst. Es sind ausschliesslich
-    Umschaltungen, Ansichten und Bau-/Programm-Kommandos ohne zerstoererische
-    Nebenwirkung auf Dateien. Die Liste ist aus
-    components/ideintf/idecommands.pas abgeschrieben (Namen dort gepraueft);
-    nichts anderes wird ausgefuehrt, auch wenn es die IDE kennen wuerde. }
+  {The ec* commands that the server allows. They are exclusively
+    Switches, views and construction/program commands without destructive
+    Side effect on files. The list is from
+    components/ideintf/idecommands.pas copied (names checked there);
+    Nothing else is done, even if the IDE knew it.}
   ALLOWED_COMMANDS: array[0..25] of TCmdEntry = (
     (Name: 'ecBuild'; ID: ecBuild),
     (Name: 'ecCleanUpAndBuild'; ID: ecCleanUpAndBuild),
@@ -78,9 +79,9 @@ const
     (Name: 'ecViewUnitDependencies'; ID: ecViewUnitDependencies),
     (Name: 'ecViewJumpHistory'; ID: ecViewJumpHistory),
     (Name: 'ecNextEditor'; ID: ecNextEditor));
-    { ecBuildFile und ecRunFile fehlen absichtlich: die IDE kennt sie nur als
-      Menuepunkte ohne Tastenbelegung, und dafuer gibt es die Werkzeuge
-      build_file und run_without_debugger (ueber DoBuildFile / DoRunFile). }
+    {ecBuildFile and ecRunFile are deliberately missing: the IDE only knows them as
+      Menu points without keys, and for this there are the tools
+      build file and run without debugger (about DoBuildFile / DoRunFile).}
 
 function CommandAllowed(const aName: string): Boolean;
 var
@@ -91,7 +92,7 @@ begin
   Result := False;
 end;
 
-{ Der Zahlenwert des erlaubten Kommandos, ''-Name vorher verglichen. }
+{The numerical value of the allowed command, '' name compared before.}
 function AllowedCmdID(const aName: string; out aID: word): Boolean;
 var
   i: Integer;
@@ -118,9 +119,9 @@ begin
   end;
 end;
 
-{ Die Zahlenwerte der Rueckgabe stehen fuer diese Namen (FPC 3.2.2,
+{The numerical values of the return are for these names (FPC 3.2.2,
   packages/rtl-objpas/src/inc/system.uitypes.pp:208-219: mrNone=0, mrOk=1,
-  mrCancel=2, mrAbort=3, mrRetry=4, mrIgnore=5, mrYes=6, mrNo=7, mrAll=8). }
+  mrCancel=2, mrAbort=3, mrRetry=4, mrIgnore=5, mrYes=6, mrNo=7, mrAll=8).}
 function ModalName(aRes: TModalResult): string;
 begin
   case aRes of
@@ -157,7 +158,7 @@ begin
   end;
 end;
 
-{ --- Basisklasse: Body() im IDE-Hauptthread --- }
+{--- Base class: Body() in the IDE main thread ---}
 
 type
   TProjBodyTool = class(TLMTool)
@@ -205,8 +206,8 @@ begin
   Result := True;
 end;
 
-{ Der aktive Bau-Modus: der Eintrag aus LazBuildModes, dessen Identifier dem
-  ActiveBuildModeID entspricht. }
+{Active Build mode: the entry from LazBuildModes, whose identifier
+  ActiveBuildModeID corresponds.}
 function ActiveBuildMode(aProj: TLazProject): TLazProjectBuildMode;
 var
   modes: TLazProjectBuildModes;
@@ -237,7 +238,7 @@ begin
   Result := True;
 end;
 
-{ --- build_modes --- }
+{--- build_modes ---}
 
 type
   TBuildModesTool = class(TProjBodyTool)
@@ -254,7 +255,7 @@ begin
     + 'summary) and can switch the active one: {action:"list"} or '
     + '{action:"set", mode:"<id>", confirm:true}. Switching changes what the '
     + 'next build compiles.');
-  Writing := False;  { liest nur - der Read-only-Schalter der Einstellungen laesst es immer zu }
+  Writing := False;  {only reads - the read-only switch of the settings always allows}
   ResultCharBudget := 6000;
   SetLength(Spec, 3);
   Spec[0].Name := 'action'; Spec[0].Typ := ptString; Spec[0].Required := False;
@@ -285,7 +286,7 @@ end;
 
 function TBuildModesTool.WritesFor(aArgs: TJSONObject): Boolean;
 begin
-  { "list" und "get" aendern nichts, "set" aendert das Projekt. }
+  {"list" and "get" do not change anything, "set" changes the project.}
   Result := aArgs.Get('action', '') = 'set';
 end;
 
@@ -369,7 +370,7 @@ begin
   end;
 end;
 
-{ --- project_options --- }
+{--- project_options ---}
 
 type
   TProjectOptionsTool = class(TProjBodyTool)
@@ -391,7 +392,7 @@ begin
     + 'external_debug_info, '
     + 'range_checks, io_checks, overflow_checks, stack_checks. The project stays '
     + 'unsaved: use save_all or the IDE to write the .lpi.');
-  Writing := False;  { liest nur - der Read-only-Schalter der Einstellungen laesst es immer zu }
+  Writing := False;  {only reads - the read-only switch of the settings always allows}
   ResultCharBudget := 6000;
   SetLength(Spec, 3);
   Spec[0].Name := 'action'; Spec[0].Typ := ptString; Spec[0].Required := False;
@@ -402,9 +403,9 @@ begin
   Spec[2].Description := 'must be true for action=set';
 end;
 
-{ Die Werte aus der Argument-Struktur in die Typen der Compiler-Optionen.
-  Eine Zahl als Text ('true' fuer einen Schalter) wird akzeptiert, weil
-  Modell-Antworten Zahlen und Schalter gern als Text liefern. }
+{The values from the argument structure into the types of compiler options.
+  A number as text ('true' for a switch) is accepted because
+  Model answers Numbers and switches like to provide as text.}
 function DataStr(aData: TJSONData): string;
 begin
   if aData = nil then Exit('');
@@ -437,7 +438,7 @@ begin
 end;
 
 const
-  { Die ueblichen Makro-Namen, nach denen in der Antwort gefragt wird. }
+  {The usual macro names asked for in the answer.}
   MacroNames: array[0..5] of string = ('TargetOS', 'TargetCPU', 'LCLWidgetType',
     'BuildMode', 'NoDebugInfo', 'DebugInfo');
 
@@ -469,10 +470,10 @@ begin
     o.Add('io_checks', co.IOChecks);
     o.Add('overflow_checks', co.OverflowChecks);
     o.Add('stack_checks', co.StackChecks);
-    { Die Liste der Bau-Makros ist in der Schnittstelle nicht oeffentlich
-      ablesbar (TLazBuildMacros.GetItems ist protected), aber ein Makro laesst
-      sich am Namen holen. Die Namen nennt die IDE im Projekt-Inspektor; hier
-      kann der Aufrufer sie mitgeben. }
+    {The list of construction macros is not public in the interface
+      readable (TLazBuildMacros.GetItems is protected), but a macro
+      Get on the name. The names are mentioned by the IDE in the project inspector; here
+      The caller can provide them.}
     if co.BuildMacros <> nil then
     begin
       arr := TJSONArray.Create;
@@ -495,7 +496,7 @@ begin
   end;
 end;
 
-{ Setzt einen Schluessel. aKnown False => der Schluessel existiert nicht. }
+{Put a lockchair. aKnown False => the locksmith does not exist.}
 function OptionsSetOne(co: TLazCompilerOptions; const aKey: string;
   aData: TJSONData; out aErr: string): Boolean;
 var
@@ -560,7 +561,7 @@ end;
 
 function TProjectOptionsTool.WritesFor(aArgs: TJSONObject): Boolean;
 begin
-  { "list" und "get" aendern nichts, "set" aendert das Projekt. }
+  {"list" and "get" do not change anything, "set" changes the project.}
   Result := aArgs.Get('action', '') = 'set';
 end;
 
@@ -626,7 +627,7 @@ begin
     end;
   end;
   Result := OptionsGetJSON(co, bm.Identifier);
-  { Die Liste der geaenderten Schluessel anhaengen: dafuer den Text neu umbrechen. }
+  {Attach the list of modified locks: for this purpose, rewrite the text.}
   ok := True;
   if ok then
   begin
@@ -645,7 +646,7 @@ begin
   end;
 end;
 
-{ --- build_file --- }
+{--- build_file ---}
 
 type
   TBuildFileTool = class(TProjBodyTool)
@@ -677,7 +678,7 @@ begin
   Exit(ModalResultJSON('DoBuildFile', LazarusIDE.DoBuildFile(True, fn)));
 end;
 
-{ --- run_without_debugger --- }
+{--- run_without_debugger ---}
 
 type
   TRunFileTool = class(TProjBodyTool)
@@ -713,16 +714,16 @@ begin
   res := LazarusIDE.DoRunFile(fn);
   if res = mrOk then
     Exit(ModalResultJSON('DoRunFile', res));
-  { DoRunFile bricht still ab, wenn der Laufbefehl der IDE sich nicht aufloesen
-    laesst: Der Standard ist '$MakeExe($(EdFile))' (ide/buildfiledlg.pas:106),
-    und main.pp:8405 verlaesst die Funktion mit mrCancel, wenn GlobalMacroList
-    den Befehl nicht ersetzen kann oder wenn das Zielprogramm nicht gestartet
-    werden kann - gemessen am 2026-11-14 mit project1.lpr als Quell- UND als
-    Programmdatei, ohne jede Rueckodemeldung der IDE. Der Knopf 'Start ohne
-    Debugger' (ecRunWithoutDebugging) laeuft dagegen und hat im Test das
-    Programm neu gebaut und gestartet. Also: erst der Befehl der IDE, dann die
-    Taste - und deutlich sagen, dass die Taste das Projekt startet, nicht die
-    genannte Datei. }
+  {DoRunFile silently breaks off if the IDE run command does not resolve
+    laesst: The standard is '$MakeExe($(EdFile))' (ide/buildfiledlg.pas:106),
+    and main.pp:8405 leaves the function with mrCancel when GlobalMacroList
+    cannot replace the command or if the target program does not start
+    can be measured on 2026-11-14 with project1.lpr as source AND as
+    program file, without any backlog message of the IDE. The button 'Start without
+    Debugger' (ecRunWithoutDebugging) runs against it and has the test
+    Program rebuilt and launched. So: first the order of the IDE, then the
+    button — and clearly say that the button starts the project, not the
+    named file.}
   cmd := nil;
   if IDECommandList <> nil then
     cmd := IDECommandList.FindIDECommand(ecRunWithoutDebugging);
@@ -755,7 +756,7 @@ begin
   end;
 end;
 
-{ --- editor_close / editor_revert --- }
+{--- editor_close / editor_revert ---}
 
 type
   TEditorCloseTool = class(TProjBodyTool)
@@ -790,8 +791,8 @@ begin
   idx := IdeApi.EditorIndexOfFile(fn);
   if idx < 0 then
     Exit('the file is not open in an editor: ' + fn);
-  { Ohne dieses Nachfragen steht die IDE modal da ("Aenderungen speichern?") und
-    ein Agent kann das Fenster nicht beantworten. }
+  {Without this request, the IDE is modal ("save changes?") and
+    An agent cannot answer the window.}
   if IdeApi.EditorModified(idx) and not aArgs.Get('discard_changes', False) then
     Exit('refused: the editor of ' + fn + ' holds changes that are not on the '
       + 'disk. save_file writes them, editor_revert throws them away; '
@@ -837,7 +838,7 @@ begin
   Exit(ModalResultJSON('DoRevertEditorFile', LazarusIDE.DoRevertEditorFile(fn)));
 end;
 
-{ --- open_identifier --- }
+{--- open_identifier ---}
 
 type
   TOpenIdentifierTool = class(TProjBodyTool)
@@ -851,7 +852,7 @@ begin
   inherited Create('open_identifier',
     'Opens a file in the IDE editor and jumps to an identifier in it (IDE: '
     + 'Jump to identifier). Use it to show the user what you are talking about.');
-  Writing := False;  { liest nur - der Read-only-Schalter der Einstellungen laesst es immer zu }
+  Writing := False;  {only reads - the read-only switch of the settings always allows}
   ResultCharBudget := 2000;
   SetLength(Spec, 2);
   Spec[0].Name := 'file'; Spec[0].Typ := ptString; Spec[0].Required := True;
@@ -873,7 +874,7 @@ begin
     LazarusIDE.DoOpenFileAndJumpToIdentifier(fn, ident, -1, -1, [])));
 end;
 
-{ --- ide_command --- }
+{--- ide_command ---}
 
 type
   TIDECommandTool = class(TProjBodyTool)
@@ -911,8 +912,8 @@ begin
     Exit('command not allowed: ' + cmdname + ' - allowed: ' + CommandListText);
   if IDECommandList = nil then
     Exit('the IDE command list is not ready');
-  { Der erlaubte Weg ist die Nummer. Die Namenssuche bleibt als Zusatzangebot
-    da (Namen aus der Tastenbelegung), aber sie ist uebersetzt abhaengig. }
+  {The allowed path is the number. The name search remains as an additional offer
+    The name is the name of the person, but the name is the name of the person.}
   cmd := IDECommandList.FindIDECommand(cmdid);
   via := 'command_id';
   if cmd = nil then

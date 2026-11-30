@@ -1,224 +1,251 @@
-# lazagent_mcp — die laufende Lazarus-IDE als MCP-Dienst
+# lazagent_mcp — the running Lazarus IDE as an MCP service
 
-Ein **DesignTime-Paket** für den Lazarus-IDE-Prozess. Es startet im IDE-Prozess
-einen MCP-Server (Streamable HTTP) auf `http://127.0.0.1:4571/mcp`. Fremde
-Agenten — pi, Codex, Claude, jedes andere MCP-Programm — steuern damit eine
-echt laufende IDE: bauen, Meldungen lesen, Editoren lesen und schreiben,
-CodeTools-Befunde (Fundstellen, Umbenennen, Hover), Projekt- und
-Compilerschalter, ein volles Debugger-Stueck (Haltepunkte, Schritt-Kommandos,
-Callstack, lokale Werte, Ausdrueke, Zustands-Ereignisse, Anhaengen) und die
-Fenster der IDE.
+A **design-time package** for the Lazarus IDE process. It starts an MCP server
+(Streamable HTTP) inside the IDE process at `http://127.0.0.1:4571/mcp`.
+External agents — pi, Codex, Claude, any other MCP client — use it to drive a
+real, running IDE: build, read messages, read and write editors, query
+CodeTools results (references, rename, hover), change project and compiler
+options, control the full debugger (breakpoints, stepping, call stack, locals,
+expressions, state events, attach), perform file operations, run persistent
+process sessions with stdin, and scaffold projects. IDE windows and the form
+designer are available too.
 
-Kein Panel, kein LLM-Client, kein eigenes Agenten-Loop. Das Paket kennt kein
-Modell und redet mit keinem; es ist die Werkbank, nicht der Handwerker.
+No panel, no LLM client, no agent loop of its own. The package knows no model
+and talks to none; it is the workbench, not the craftsman.
 
-**Kein Lazarus-Fork.** Es wird kein einziger Lazarus-Quelltext geaendert; die
-Installation baut das Paket per `lazbuild` in die IDE hinein, so wie es jedes
-andere IDE-Paket auch tut. Nur zwei Einheiten greifen auf
-IDE-interne Einheiten zurueck: `src/ide/lm.projops.pas` (`Project`,
-`ProjectDefs` aus `ide/packages/ideproject`) und `src/ide/lm.dbg.pas`
-(`BaseDebugManager`, `Debugger`, `IDEDebuggerBase` aus
-`ide/packages/idedebugger`). Beide sind durch `-dLM_HAS_IDEPROJECT`
-geschuetzt; `compile_mcp.sh` beweist beide Bauweisen (mit und ohne diese
-Einheiten). Alles andere laeuft ueber die stabilen
-Paket-Schnittstellen (`IDEIntf`, `CodeTools`, `ProjectIntf`, `LazIDEIntf`). Suchpfade
-im `.lpk` stehen mit Makros (`$(LazarusDir)/ide/packages/…/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType)`),
-damit es auf jeder Installation kompiliert. Das Paket kennt kein
-Modell und redet mit keinem; es ist die Werkbank, nicht der Handwerker.
+**No Lazarus fork.** Not a single line of Lazarus source is changed; the
+installation builds the package into the IDE via `lazbuild`, exactly like any
+other IDE package. Only two units import IDE-internal units:
+`src/ide/lm.projops.pas` (`Project`, `ProjectDefs` from
+`ide/packages/ideproject`) and `src/ide/lm.dbg.pas` (`BaseDebugManager`,
+`Debugger`, `IDEDebuggerBase` from `ide/packages/idedebugger`). Both are guarded
+by `-dLM_HAS_IDEPROJECT`; `compile_mcp.sh` proves both build modes (with and
+without these units). Everything else uses the stable package interfaces
+(`IDEIntf`, `CodeTools`, `ProjectIntf`, `LazIDEIntf`). Search paths in the `.lpk`
+use macros (`$(LazarusDir)/ide/packages/…/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType)`)
+so the package compiles on any installation. The package contains no model and
+talks to none; it is the workbench, not the craftsman.
 
 | | |
 |---|---|
-| Paket | `lazagent_mcp` (DesignTime), Einheiten `lm.*` |
-| Werkzeuge | 64 (siehe `TOOLS.md`) |
-| Transport | Streamable HTTP, ein Endpunkt `POST /mcp`, JSON-RPC 2.0 |
-| Protokollversionen | verhandelt: `2025-11-25`, `2025-06-18` (eigene Vorlage), `2025-03-26`, `2024-11-05` |
-| Geprüft mit | Lazarus 4.8.0, FPC 3.2.2, Linux x86_64 |
-| Konfiguration | `Werkzeuge ▸ Einstellungen ▸ Umgebung ▸ lazagent_mcp` (Strg+Umsch+O) |
+| Package | `lazagent_mcp` (design time), units `lm.*` |
+| Tools | 86 (see `TOOLS.md`) |
+| Transport | Streamable HTTP, one endpoint `POST /mcp`, JSON-RPC 2.0 |
+| Protocol versions | negotiated: `2025-11-25`, `2025-06-18` (own template), `2025-03-26`, `2024-11-05` |
+| Tested with | Lazarus 4.8.0, FPC 3.2.2, Linux x86_64 |
+| Configuration | `Tools ▸ Options ▸ Environment ▸ lazagent_mcp` (Ctrl+Shift+O) |
 
-## Voraussetzungen
+## Requirements
 
-* Lazarus **4.8.0** und FPC **3.2.2** (die vorgebauten Einheiten unter
-  `/usr/share/lazarus/4.8.0/components/*/units/x86_64-linux` müssen da sein —
-  ohne sie gibt es keinen Compilier-Nachweis).
-* Für `install_ide.sh`: die Lazarus-Quelle am Platz **und beschreibbar**
-   (`--build-ide=` baut das IDE-Binary neu, das dauert rund zwei Minuten). Das
-   Distributions-Paket unter `/usr/share/lazarus/4.8.0` ist es nicht — dann
-   `LAZARUS_DIR` auf eine Quelle-Kopie setzen, z. B.
-   `cp -a /usr/share/lazarus/4.8.0 /tmp/lazsrc && LAZARUS_DIR=/tmp/lazsrc
-   ./install_ide.sh`.
-* `fphttpserver`/`httpdefs` aus `fcl-web` sind bei FPC 3.2.2 dabei.
+* Lazarus **4.8.0** and FPC **3.2.2**, with the prebuilt units of that
+  installation present (`components/*/units/<cpu>-<os>[/<widgetset>]`); without
+  them there is no compile proof. `lazenv.sh` finds the directory, the target
+  triple and the widgetset of the machine - it reads them from `lazbuild`,
+  `fpc -iTP -iTO` and the `lazarus` binary, so no script assumes
+  `/usr/share/lazarus/4.8.0` or gtk2 any more.
+* For `install_ide.sh`: the Lazarus source tree must be present **and writable**
+  (`--build-ide=` rebuilds the IDE binary; that takes about two minutes). The
+  distribution tree (`/usr/lib/lazarus`, `/usr/share/lazarus/4.8.0`) is not
+  writable — then set `LAZARUS_DIR` to a copy, for example
+  `cp -a /usr/lib/lazarus /tmp/lazsrc && LAZARUS_DIR=/tmp/lazsrc
+  ./install_ide.sh`.
+* `fphttpserver`/`httpdefs` from `fcl-web`, included with FPC 3.2.2.
 
-## Bauen und Prüfen (ohne IDE)
+## Build and verify (without an IDE)
 
 ```bash
-./compile_mcp.sh     # jede Einheit gegen die vorgebauten IDE-.ppu — Compilier-Nachweis, ohne Bindung
-./check_sources.sh   # fuenf Regeln gegen die Fehler, die hier schon einmal im Programm steckten
-./run_tests.sh       # 74 fpcunit-Tests: Protokoll, Herkunft/Zugang, Schemata, Werkzeug-Aufruf, Handoff-Verweigerung, Read-only-Schalter, Textumschaltung, Ring-Puffer, Mustertext-Gliederung, Sockel-Brill
-./run_e2e.sh         # derselbe Server auf Port 4599, ohne IDE: curl-Kette gegen HTTP und Protokoll
-./run_live_check.sh  # 31 Pruefungen gegen eine laufen IDE: Projekt oeffnen, bauen, Haltepunkt, Anhalten, Rahmen, Register (auch im Hexformat), lokale Groessen, Ausdruck, Setzen, Threads, Programmliste, Konsole, Weiter, Stop, Gliederung, Fenster
-LM_SCRATCH_IDE=1 ./run_live_check.sh  # dasselbe mit eigener IDE: eigene Ablage
-                                     # (/tmp/lm_pcp_check), eigener Hafen (4599),
-                                     # am Laufende wieder beendet
-env -u DISPLAY LM_SCRATCH_IDE=1 ./run_live_check.sh  # ganz ohne Desktop: eigener
-                                     # Xvfb-Display, eigene IDE, eigener Hafen
+./compile_mcp.sh     # compile every unit against the prebuilt IDE .ppu — compile proof, no linking
+./check_sources.sh   # five rules against the errors that have already occurred in this program
+./run_tests.sh       # 94 fpcunit tests: protocol, origin/access, schemas, tool calls, handoff refusal, read-only switch, text replacement, ring buffer, sample-text outline, socket pair, file/process/scaffolder tools
+./run_e2e.sh         # same server on port 4599, without an IDE: curl chain against HTTP and protocol
+./run_live_check.sh  # 89 checks against a running IDE: open project, build, breakpoint, pause, frames, registers (also hex format), locals, expression, set value, threads, process list, console, continue, stop, outline, windows, file/process/scaffolder tools
+LM_SCRATCH_IDE=1 ./run_live_check.sh  # same with a separate IDE: separate profile
+                                     # (/tmp/lm_pcp_check), separate port (4599),
+                                     # stopped again at the end of the run
+env -u DISPLAY LM_SCRATCH_IDE=1 ./run_live_check.sh  # no desktop at all: separate
+                                     # Xvfb display, separate IDE, separate port
 ```
 
-Nichts davon wartet ins Unendliche: `compile_mcp.sh` und `run_tests.sh` bauen
-und laufen mit `TIMEOUT_BUILD`/`TIMEOUT_RUN` (Standard 900, 240 und 180 s),
-`run_e2e.sh` hoert beim curl auf (`-m 20`) und holt seine Sonde spaetstens nach
-zehn Sekunden per SIGKILL, und `run_live_check.sh` laeuft mit `LM_LIVE_TIMEOUT`
-(Frist des Skripts, 900 s) und `LM_LIMIT_SEC` (Frist im Programm selbst, 600 s)
-— jede Warteluft dort bricht an dieser Frist ab. Ein haengender Lauf hoert mit
-rc 124 auf, statt als offener Zustand zurueckzubleiben.
+None of this waits indefinitely: `compile_mcp.sh` and `run_tests.sh` build and
+run with `TIMEOUT_BUILD`/`TIMEOUT_RUN` (default 900, 240 and 180 s),
+`run_e2e.sh` limits curl (`-m 20`) and kills its probe at the latest after ten
+seconds with SIGKILL, and `run_live_check.sh` runs with `LM_LIVE_TIMEOUT`
+(script deadline, 900 s) and `LM_LIMIT_SEC` (deadline inside the program,
+600 s) — every wait there aborts at that deadline. A hanging run ends with
+rc 124 instead of remaining an open state.
 
-`run_e2e.sh` startet `tests/e2e_server.lpr` — denselben Server aus
-`lm.mcp.server`, nur mit den Platten-Werkzeugen — und spielt dagegen die
-curl-Kette aus `smoke_mcp.sh` durch (Session, Werkzeuge, ein echter
-`read_file`, fremder Origin, GET, DELETE) und danach die Token-Regeln
-(401 / 403 / 200). Das ist der Reichweitentest fur alles, was ohne IDE prufbar
-ist.
+`run_e2e.sh` starts `tests/e2e_server.lpr` — the same server as
+`lm.mcp.server`, but with the disk tools — and plays the curl chain from
+`smoke_mcp.sh` against it (session, tools, a real `read_file`, foreign origin,
+GET, DELETE) and then the token rules (401 / 403 / 200). That is the broad test
+for everything that can be checked without an IDE.
 
-Der Compilier-Nachweis (`build/compile_mcp.log`) ist der Beweis, dass die
-IDE-API-Kette dicht ist: Signaturen, Feldnamen, Paketexport. Ausführen kann man
-dieses Programm nicht — ohne laufende IDE ist `LazarusIDE` nil.
+The compile proof (`build/compile_mcp.log`) proves that the IDE API chain is
+consistent: signatures, field names, package exports. The program cannot be
+executed as a standalone program — without a running IDE, `LazarusIDE` is nil.
 
-## Installation in die IDE
+## CI
+
+`.github/workflows/build.yml` runs both halves in a container
+(`docker/Dockerfile`, Arch with `fpc`, `lazarus`, `qt6pas`, `gcc` - apt on
+Debian and Ubuntu carries no Lazarus 4.8):
+
+* **unit:** `lazenv.sh`, `check_sources.sh`, `compile_mcp.sh`, `run_tests.sh`,
+  `run_e2e.sh`. Measured in that image: green.
+* **ide:** the same again plus `lazbuild` of the package and the live check
+  against a scratch IDE on Xvfb (openbox, wmctrl, xdotool). The store of that
+  IDE is seeded - version attribute, `LazarusDirectory`, debugger backend -
+  because an IDE that asks a question never opens a port (`LIMITATIONS.md`,
+  0.14.0 section). It currently reaches 77 of 89 checks, so the step carries
+  `continue-on-error: true` and uploads its log.
+
+Same image by hand:
 
 ```bash
-./install_ide.sh            # fragt nach; Profil-Backup nach ~/.lazarus.bak
-# oder autonom:
+docker build -t lazagent-mcp-ci -f docker/Dockerfile .
+docker run --rm -e WITH_IDE=1 -v "$PWD":/work lazagent-mcp-ci   # all steps
+```
+
+## Installing into the IDE
+
+```bash
+./install_ide.sh            # asks first; profile backup to ~/.lazarus.bak
+# or autonomously:
 ./install_ide.sh --yes
-# mit Distributions-Lazarus (Quelle nicht beschreibbar):
+# with distribution Lazarus (source not writable):
 LAZARUS_DIR=/tmp/lazsrc ./install_ide.sh --yes
 ```
 
-Danach Lazarus mit dem neu gebauten Binary starten — `lazbuild` legt es **neben
-die Quelle** (gemessen: `/tmp/lazsrc_mcp/lazarus`; ein `~/.lazarus/bin/lazarus`
-entsteht dabei nicht). Das Installations-Skript gibt den gefundenen Pfad aus.
-Der Desktop-Starter zeigt meist noch auf das System-Lazarus ohne Paket.
+Then start Lazarus with the newly built binary — `lazbuild` places it **next to
+the source** (measured: `/tmp/lazsrc_mcp/lazarus`; a `~/.lazarus/bin/lazarus`
+does not appear that way). The installation script prints the path it found.
+The desktop launcher usually still points to the system Lazarus without the
+package.
 
-Rückweg: `./uninstall_ide.sh`. Mit Profil-Backup (`<Profil>.bak`) stellt es das
-Backup wieder her. Ohne Backup entfernt es das Paket aus allen drei Stellen, die
-es im Profil halten — `packagefiles.xml`, `staticpackages.inc` und
-`miscellaneousoptions.xml` (`StaticAutoInstallPackages`; fehlt dort der Eintrag,
-bricht der Neubaue mit `Kann Package nicht laden … Es war zur Installation
-vorgemerkt`) — und baut neu; die bearbeiteten Dateien bleiben als
-`*.uninstallbak` liegen. `lazbuild` 4.8.0 kennt **kein** `--remove-package`, der alte Weg lief deshalb ins Leere. Die Einstellungs- und Protokollmappe
-`<Profil>/lazagent_mcp/` bleibt erhalten und wird vom Skript genannt.
+Rollback: `./uninstall_ide.sh`. With a profile backup (`<profile>.bak`) it
+restores that backup. Without a backup it removes the package from all three
+places in the profile — `packagefiles.xml`, `staticpackages.inc` and
+`miscellaneousoptions.xml` (`StaticAutoInstallPackages`; if the entry is missing,
+the rebuild fails with `Cannot load package … It was marked for installation`) —
+and rebuilds; the edited files remain as `*.uninstallbak`. `lazbuild` 4.8.0 has
+**no** `--remove-package`, so the old route failed. The settings and log folder
+`<profile>/lazagent_mcp/` remains and is named by the script.
 
-Ist das Paket drin, hört der IDE-Prozess beim Start auf Port 4571 — es sei denn,
-die Einstellung schaltet ihn ab.
+Once the package is installed, the IDE process listens on port 4571 at startup
+unless the setting disables it.
 
-## Einstellen
+## Configuration
 
-`Werkzeuge ▸ Einstellungen ▸ Umgebung ▸ lazagent_mcp`
+`Tools ▸ Options ▸ Environment ▸ lazagent_mcp`
 
-* **MCP-Server im IDE-Prozess laufen lassen**
-* **beim Start der IDE anlaufen**
-* **Read-only: kein Werkzeug darf schreiben (Editor, Dateien, Optionen)**
-* **Port** (nur 127.0.0.1 wird bedient, andere Absender bekommen 403)
-* **Token** (leer = keine Prüfung; sonst `Authorization: Bearer <token>`), dazu
-  der Knopf **neues Token** — das neue Token steht vor OK in der Feldzeile, nach
-  OK ist es weg
-* **auch Absender ausserhalb von 127.0.0.1 zulassen** (Warnung: der Server
-  bindet nicht an 127.0.0.1, ohne Token ist das offen)
-* **Protokoll-Stufe** (Auswahl `debug`, `info`, `warn`, `error`; Vorgabe `info`) —
-  ohne `debug` sind die Meldungen ueber IDE-Puffer und Handoffs nicht zu sehen
-* Statuszeile, **Server starten** / **Server stoppen** (Neustart ohne
-  IDE-Neustart), **Protokoll holen** und der Log darunter
+* **Run the MCP server inside the IDE process**
+* **Start when the IDE starts**
+* **Read-only: no tool may write (editor, files, options)**
+* **Port** (only 127.0.0.1 is served; other senders get 403)
+* **Token** (empty = no check; otherwise `Authorization: Bearer <token>`), plus
+  the **new token** button — the new token is visible in the field line before
+  OK and is gone after OK
+* **Also allow senders outside 127.0.0.1** (warning: the server does not bind to
+  127.0.0.1; without a token this is open)
+* **Log level** (choose `debug`, `info`, `warn`, `error`; default `info`) —
+  without `debug`, messages about IDE buffers and handoffs are not visible
+* Status line, **start server** / **stop server** (restart without restarting
+  the IDE), **fetch log**, and the log below
 
-Die Einstellungen liegen in `<IDE-Profil>/lazagent_mcp/config.json`
-(Standard `~/.lazarus/lazagent_mcp/config.json`; das Profil nennt die Einheit
-`lm.register` beim Laden, weil `LazarusIDE` in der Anmeldephase noch `nil` ist),
-das Protokoll daneben in `server.log`. Ist das Profil nicht beschreibbar, legt
-der Dienst das Protokoll nach `<Temp>/lazagent_mcp/server.log` und schreibt die
-gewaehlte Datei als erste Zeile ins Protokoll (`the log file is …`). Die
-Umgebungsvariable `LAZAGENT_MCP_LOG` gewinnt gegen beides.
+Settings live in `<IDE profile>/lazagent_mcp/config.json`
+(default `~/.lazarus/lazagent_mcp/config.json`; the profile unit is named
+`lm.register` on load because `LazarusIDE` is still nil during login), and the
+log sits beside it in `server.log`. If the profile is not writable, the service
+writes the log to `<Temp>/lazagent_mcp/server.log` and writes the chosen file as
+the first line of the log (`the log file is …`). The environment variable
+`LAZAGENT_MCP_LOG` takes precedence over both.
 
-Schlüssel (so schreibt sie die Optionen-Seite): `enabled`, `port`, `token`,
-`autostart`, `read_only`, `allow_non_loopback`, `log_level`. Ein geänderter Port startet den Server neu,
-Read-only, Token und Protokoll-Stufe wirken ohne Neustart. Read-only prueft die
-Werkzeug-Ausfuehrung **zentral** (`TLMToolRegistry.ExecuteTool` in
-`src/core/lm.tools.pas`): jedes Werkzeug meldet, ob es aendern kann
-(`Writing`, Default ja; lesende setzen `Writing := False`), und
-aktionsgesteuerte Werkzeuge (`build_modes`, `project_options`,
-`debug_breakpoint`) entscheiden pro Aufruf (`WritesFor`).
+Keys (as written by the options page): `enabled`, `port`, `token`, `autostart`,
+`read_only`, `allow_non_loopback`, `log_level`. A changed port restarts the
+server; read-only, token and log level take effect without a restart. Read-only
+checks tool execution **centrally** (`TLMToolRegistry.ExecuteTool` in
+`src/core/lm.tools.pas`): every tool reports whether it can change something
+(`Writing`, default yes; read-only tools set `Writing := False`), and
+action-driven tools (`build_modes`, `project_options`, `debug_breakpoint`)
+decide per call (`WritesFor`).
 
-## Der Dienst
+## The service
 
 ```
-POST /mcp                 eine Anfrage pro Körper (MCP 2025-06-18 hat Batching entfernt)
-Mcp-Session-Id: …         von initialize; ohne die Kennung antwortet der Dienst mit -32602
-MCP-Protocol-Version: …   nach initialize in jeder Anfrage
-DELETE /mcp               Session beenden (204)
-GET  /mcp                 405 — dieser Dienst schickt keine Ereignislinie
+POST /mcp                 one request per body (MCP 2025-06-18 removed batching)
+Mcp-Session-Id: …         from initialize; without it the service answers -32602
+MCP-Protocol-Version: …   in every request after initialize
+DELETE /mcp               end session (204)
+GET  /mcp                 405 — this service sends no event line
 ```
 
-Schutz gegen DNS-Rebinding und fremde Absender, in dieser Reihenfolge:
+Protection against DNS rebinding and foreign senders, in this order:
 
-1. **Absender-Adresse**: nur `127.0.0.0/8`, `::1`, `::ffff:127.0.0.1`. Sonst 403
-   (ausser `allow_non_loopback`).
-2. **Host und Origin**: Host muss lokal sein; ein gesetzter `Origin` muss ein
-   lokales Schema/Host haben. Sonst 403.
-3. **Token**: wenn gesetzt, fehlt aber kein `Authorization: Bearer …` → 401;
-   falsches Token → 403.
+1. **Sender address**: only `127.0.0.0/8`, `::1`, `::ffff:127.0.0.1`. Otherwise
+   403 (unless `allow_non_loopback`).
+2. **Host and Origin**: host must be local; a set `Origin` must have a local
+   scheme/host. Otherwise 403.
+3. **Token**: if set but no `Authorization: Bearer …` is present → 401; wrong
+   token → 403.
 
-Meldungen ohne `id` (Notifications) beantworten mit **202 und leerem Körper**.
-Ein Werkzeug, das einen Fehler meldet, antwortet als MCP-Ergebnis mit
-`isError: true` — nicht als JSON-RPC-Fehler; das ist die Regel des Protokolls.
-Gibt ein Werkzeug ein JSON-Objekt zurück, kommt es zusätzlich als
-`structuredContent` an.
+Notifications without `id` are answered with **202 and an empty body**. A tool
+that reports an error answers as an MCP result with `isError: true` — not as a
+JSON-RPC error; that is the protocol rule. If a tool returns a JSON object, it
+also appears as `structuredContent`.
 
-### von der Hand prüfen
+### Check by hand
 
 ```bash
 curl -s -X POST http://127.0.0.1:4571/mcp \
   -H 'Content-Type: application/json' \
   -H 'Origin: http://localhost:4571' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"curl","version":"1"}}}'
-# Antwort kopiert dazu den Header Mcp-Session-Id
+# The response copies the Mcp-Session-Id header
 ```
 
-Der Rest ist in `smoke_mcp.sh` durchgespielt: initialize, Werkzeuge zählen,
-`project_info` gegen die echte IDE, fremder Origin muss 403 bekommen, GET muss
-405 bekommen, DELETE muss 204 geben.
+The rest is exercised in `smoke_mcp.sh`: initialize, count tools,
+`project_info` against the real IDE, a foreign origin must get 403, GET must get
+405, DELETE must return 204.
 
 ```bash
-./smoke_mcp.sh                                  # Port 4571, ohne Token
-PORT=4600 TOKEN=abc ./smoke_mcp.sh              # andrer Port, mit Token
-TOOL=build_messages MIN_TOOLS=40 ./smoke_mcp.sh # anderes Werkzeug, strengere Zahl
+./smoke_mcp.sh                                  # port 4571, no token
+PORT=4600 TOKEN=abc ./smoke_mcp.sh              # different port, with token
+TOOL=build_messages MIN_TOOLS=40 ./smoke_mcp.sh # different tool, stricter count
 ```
 
-Die Kette prüft: `initialize` (Session im Header), `tools/list`
-(`MIN_TOOLS`, Standard 20 — die IDE bietet 42), ein Werkzeugaufruf (`TOOL`,
-`ARGS`), fremder `Origin` muss 403, `GET /mcp` muss 405, `DELETE` muss 204.
+The chain checks: `initialize` (session in the header), `tools/list`
+(`MIN_TOOLS`, default 20 — the IDE offers 42), one tool call (`TOOL`, `ARGS`), a
+foreign `Origin` must get 403, `GET /mcp` must get 405, `DELETE` must return
+204.
 
-### was im laufenden Betrieb auffaellt
+### What stands out in operation
 
-* Die Session-Kennung steht im **Antwortkopf** (`Mcp-Session-Id`); `curl` braucht
-  dafuer `-D`. Ohne Kennung im Request antwortet der Dienst mit `-32602`.
-* Die IDE fragt modal nach, wenn eine offene Datei auf der Platte geaendert wurde
-  (`Dateien auf dem Datenträger wurden geändert:`). Dagegen laden die
-  Schreib-Werkzeuge den IDE-Puffer neu; bleibt eine Datei trotzdem stehen, heisst
-  sie in der Antwort `stale_editors`. Vor einem Bau lohnt `editor_list`
-  (Spalte `modified`) und `save_all`.
-* Steht die IDE in einer modalen Rueckfrage, melden `build_project` und
-  `build_status` `modal_dialog` (Fenstertitel) und `modal_note` statt nur
-  "läuft noch".
-* Ein aufgerufenes Werkzeug wird zu Ende gefuehrt: hat die IDE die Uebergabe
-  einmal uebernommen, wartet der Dienst, bis die Aktion fertig ist
-  (`src/ide/lm.maintread.pas`). Eine Warnung im Protokoll kommt nach 5 s
-  (`main-thread action has been running for 5000 ms …`).
+* The session ID is in the **response header** (`Mcp-Session-Id`); `curl` needs
+  `-D` for that. Without the ID in the request, the service answers `-32602`.
+* After an IDE restart the old session is dead: every call with the old
+  `Mcp-Session-Id` answers `-32602` (`unknown or missing session: send the
+  Mcp-Session-Id header that initialize answered`). The server does not invent a
+  new one; a client must send `initialize` again and take the new ID from the
+  response header.
+* The IDE asks modally when an open file was changed on disk
+  (`Files on disk were changed:`). The write tools refresh the IDE buffer
+  against this; if a file still remains, the answer names it in `stale_editors`.
+  Before a build, `editor_list` (column `modified`) and `save_all` are useful.
+* If the IDE is in a modal question, `build_project` and `build_status` report
+  `modal_dialog` (window title) and `modal_note` instead of just "still running".
+* A called tool is completed: once the IDE has accepted the handoff, the service
+  waits until the action finishes (`src/ide/lm.maintread.pas`). A warning in the
+  log comes after 5 s (`main-thread action has been running for 5000 ms …`).
 
-### mit pi verbinden
+### Connect with pi
 
 ```bash
 pi mcp add lazarus-ide --url http://127.0.0.1:4571/mcp
 pi mcp list
 ```
 
-64 Werkzeuge direkt in den Kopf zu legen kostet viel Platz. Die brauchbare
-Einstellung in `~/.pi/agent/mcp.json`:
+Keeping 86 tools directly in the context costs a lot of space. The useful
+setting in `~/.pi/agent/mcp.json`:
 
 ```json
 {
@@ -227,56 +254,94 @@ Einstellung in `~/.pi/agent/mcp.json`:
       "url": "http://127.0.0.1:4571/mcp",
       "timeout": 120,
       "exposure": "deferred",
-      "description": "Steuert die laufende Lazarus-IDE: bauen, Meldungen, Editoren, CodeTools-Fundstellen, Umbenennen, Project-Optionen, Debug-Kommandos.",
+      "description": "Drives the running Lazarus IDE: build, messages, editors, CodeTools references, rename, project options, debug commands.",
       "headers": { "Authorization": "Bearer ${LAZAGENT_MCP_TOKEN}" }
     }
   }
 }
 ```
 
-* `timeout`: pi wartet standardmäsig **60 s** auf einen MCP-Aufruf. Ein Bau, der
-  noch läuft, antwortet nach `wait_ms` (Vorgabe 20 s, hochstens 55 s) mit
-  `"status":"running"` — damit ist die Frist knapp. Mit `timeout: 120` ist sie
-  es nicht.
-* `exposure: "deferred"` hält die Werkzeuge zurück, bis `tool_search` sie holt.
-  `codemode` gibt sie einem Skript. Einzelne mit `toolExposure` direkt holen,
-  z. B. `"mcp__lazarus-ide__build_messages": "direct"`.
-* `headers` nur setzen, wenn in den Optionen ein Token steht. Die
-  Herkunftsprüfung lässt pi ohnehin durch (der Client schickt keinen
-  Browser-Origin).
+* `timeout`: pi waits **60 s** by default for an MCP call. A build that is still
+  running answers after `wait_ms` (default 20 s, at most 55 s) with
+  `"status":"running"` — that is close to the deadline. With `timeout: 120` it
+  is not.
+* `exposure: "deferred"` holds the tools back until `tool_search` fetches them.
+  `codemode` passes them to a script. Fetch individual tools with `toolExposure`,
+  for example `"mcp__lazarus-ide__build_messages": "direct"`.
+* Set `headers` only when a token is set in the options. The origin check lets
+  pi through anyway (the client sends no browser origin).
 
-## Bau abfragen, nicht blockieren
+## Poll a build, do not block
 
-`build_project` wirft den Bau in der IDE an und wartet `wait_ms` (Vorgabe
-20 000 ms, hochstens 55 000 ms). Reicht das nicht, lautet die Antwort
-`{"status":"running", …}`; weiter fragen: `build_status` (läuft noch einer, wie
-der letzte endete) und `build_messages` (Fehler und Warnungen aus dem
-Meldungsfenster der IDE). Der IDE-Bau blockiert den IDE-Hauptthread, aber die
-IDE pumppt während des Baus ihre Meldeschleife — andere Werkzeuge sind während
-eines Baus erreichbar.
+`build_project` starts a build in the IDE and waits `wait_ms` (default
+20,000 ms, at most 55,000 ms). If that is not enough, the answer is
+`{"status":"running", …}`; ask again: `build_status` (one is still running, how
+the last one ended) and `build_messages` (errors and warnings from the IDE
+messages window). The IDE build blocks the IDE main thread, but the IDE pumps its
+message loop during the build — other tools are reachable during a build.
 
-## Grenzen
+## Blocking protection for tool calls
 
-`LIMITATIONS.md` hält, was geprüft nicht geht und wie man drumherum arbeitet:
-fehlende Bindung auf 127.0.0.1, `code_outline` nur als Mustertext (Mitglieder einer Klasse mit
- Sichtbarkeit, aber ohne Aufloesung der Einheiten), Umbenennen ohne IDE-Seite der CodeTools, Formular-Designer, `fpcunit`-Läufe aus der IDE, modale IDE-Dialoge
-(heute mit `ide_windows`/`ide_close_window` behandelbar), und die drei Löcher im
-Debugger: Roh-Register, Konsole des Programms, Prozessliste zum Anhaengen
-(Punkte 19-20); die Roh-Register holt sich das Paket inzwischen selbst beim
- Debugger (Punkt 18), die Programmliste kommt aus `/proc`, und der MCP-Socket
- ueberlebt kein `exec` mehr (Punkt 22). Dazu das Debug-Info-Format, das der
- Start verlangt (Punkt 4). Fuer autonome Laeufe
-zu merken: ein handgeschriebenes `.lpi` muss die Elementnamen der IDE benutzen
-(Punkt 24), `debugger_state` direkt nach dem Start darf `stopped` melden
-(Punkt 25), und ein Programm, das von selbst endet, hinterlaesst ein Fenster
-(Punkt 26).
+Every call that waits for a process, a pipe or the IDE main thread has a
+deadline:
 
-## Dateien
+* `run_program` terminates the process tree on timeout (SIGTERM, grace period,
+  SIGKILL) and returns the output already read. The optional `stdin` write is
+  nonblocking and aborts after 5 s; the child is stopped then.
+* `process_send` writes nonblocking with the same 5 s deadline without holding
+  the session lock during the write. `process_read` waits at most 5 s for
+  output; `process_stop` ends the process tree and waits for the reader thread
+  for a bounded time.
+* `read_file`, `write_file`, `edit_file`, `copy_file`, `move_file`,
+  `search_files`, `project_create`, `open_file` and `open_project` refuse FIFOs,
+  devices and sockets (`not a regular file`); such files can block reads or
+  writes forever.
+* Tools that work in the IDE main thread give up after 45 s if the IDE action has
+  already started. The answer then honestly says that the action may still run
+  and change the IDE; it no longer claims nothing happened. An IDE action that is
+  already running cannot be rolled back. A modal window still must be answered in
+  the IDE window (`ide_windows` names it).
+* `build_project` waits at most `wait_ms` (default 20 s, maximum 55 s) and polls
+  afterwards; `build_status` names an open modal window.
+
+These deadlines prevent indefinite waiting, not every long task: a large but
+regular file or compiler run can still take a long time while the respective
+deadline is not reached.
+
+## Limits
+
+`LIMITATIONS.md` lists the limits that still apply in 0.14.0 (its first
+section: building on other machines, the headless IDE, and the three points the
+live check did not reach with gdb): no binding to
+127.0.0.1 without loopback-only, `code_outline` only as sample text (class
+members with visibility, but without unit resolution), CodeTools rename without
+the IDE side, modal IDE dialogs (handled with `ide_windows`/`ide_close_window`),
+raw registers only for integers up to 64 bits (`raw_note` for SIMD/wide
+registers) and console only for the fpdebug debugger. The form designer and
+`fpcunit` runs have been possible since 0.12 via `designer_*` and
+`run_fpcunit_project`, with the limits named in `TODO.md` points 9 and 10. For
+autonomous runs note: a handwritten `.lpi` must use the IDE element names
+(point 24), `debugger_state` directly after start may report `stopped` (point
+25), and a program that ends by itself leaves a window (point 26).
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+The package contains no source code of FPC or Lazarus; it is compiled and
+linked against them. Their own licenses stay with them: GPL v2 with the FPC
+linking exception for the RTL/FCL and the Lazarus IDE units, LGPL v2 with the
+FPC/Lazarus linking exception for the LCL. That linking exception is exactly
+what permits a separately licensed package under Apache-2.0 to be built against
+them and distributed. Every source file carries
+`SPDX-License-Identifier: Apache-2.0`.
+
+## Files
 
 ```
-lazagent_mcp.lpk            Paket (DesignTime), 27 Einheiten
-lazagent_mcp.pas            Paket-Anmeldung (RegisterPackage)
-lazagent_mcp_design.pas     IDE-Anmeldung (RegisterUnit für lm.register)
+lazagent_mcp.lpk            package (design time), 27 units
+lazagent_mcp.pas            package registration (RegisterPackage)
+lazagent_mcp_design.pas     IDE registration (RegisterUnit for lm.register)
 src/core/   lm.log, lm.jsonrpc, lm.tools, lm.textcut, lm.textscan, lm.roots,
             lm.procutil, lm.projectmacros, lm.projectpaths, lm.projectsession,
             lm.tools.fs, lm.tools.fsread, lm.tools.run
@@ -284,10 +349,14 @@ src/ide/    lm.maintread, lm.ideapi, lm.codetools, lm.config, lm.controller,
             lm.dbg, lm.options (+ .lfm), lm.register, lm.tools.ide,
             lm.tools.code, lm.tools.proj, lm.projops
 src/mcp/    lm.mcp.protocol, lm.mcp.server
-tests/      compile_probe.lpr (Compilier-Nachweis), test_mcp.lpr (fpcunit),
-            live_ide_check.py (Pruefung gegen eine laufen IDE)
-examples/   live_project/ (Werfstueck lmcheck, notinproject.pas, lmcheck.lpi)
-            und README.md - von der Pruefung kopiert, von Hand zu oeffnen
+tests/      compile_probe.lpr (compile proof), test_mcp.lpr (fpcunit),
+            live_ide_check.py (check against a running IDE)
+examples/   live_project/ (throw piece lmcheck, notinproject.pas, lmcheck.lpi)
+            and README.md - copied by the check, open by hand
 compile_mcp.sh  check_sources.sh  run_tests.sh  run_e2e.sh  run_live_check.sh
 install_ide.sh  uninstall_ide.sh  smoke_mcp.sh
+lazenv.sh       environment discovery (directory, triple, widgetset)
+ci_in_container.sh  docker/Dockerfile  .github/workflows/build.yml
+LICENSE  NOTICE  CHANGELOG.md  TOOLS.md  LIMITATIONS.md  PROGRESS.md  TODO.md
+IDE_INTEGRATION.md  README.de.md (German summary)
 ```

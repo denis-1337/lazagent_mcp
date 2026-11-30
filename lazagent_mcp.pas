@@ -1,4 +1,5 @@
-{ This file was automatically created by Lazarus. Do not edit!
+{ SPDX-License-Identifier: Apache-2.0 }
+{This file was automatically created by Lazarus. Do not edit!
   This source is only used to compile and install the package.
  }
 
@@ -8,11 +9,11 @@ unit lazagent_mcp;
 interface
 
 uses
-  lazagent_mcp_design, lm.log, lm.jsonrpc, lm.textcut, lm.textscan, lm.tools, 
-  lm.roots, lm.procutil, lm.projectsession, lm.projectmacros, lm.projectpaths, 
-  lm.tools.fsread, lm.tools.fs, lm.tools.run, lm.maintread, lm.config, 
-  lm.ideapi, lm.codetools, lm.dbg, lm.projops, lm.tools.ide, lm.tools.code, 
-  lm.tools.proj, lm.mcp.protocol, lm.mcp.server, lm.controller, lm.options, 
+  lazagent_mcp_design, lm.log, lm.jsonrpc, lm.textcut, lm.textscan, lm.tools,
+  lm.roots, lm.procutil, lm.projectsession, lm.projectmacros, lm.projectpaths,
+  lm.tools.fsread, lm.tools.fs, lm.tools.run, lm.maintread, lm.config,
+  lm.ideapi, lm.codetools, lm.dbg, lm.projops, lm.tools.ide, lm.tools.code,
+  lm.tools.proj, lm.mcp.protocol, lm.mcp.server, lm.controller, lm.options,
   lm.register, LazarusPackageIntf;
 
 implementation

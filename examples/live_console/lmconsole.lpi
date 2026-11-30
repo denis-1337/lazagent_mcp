@@ -9,7 +9,7 @@
         <MainUnitHasScaledStatement Value="False"/>
       </Flags>
       <SessionStorage Value="InProjectDir"/>
-      <Title Value="lmcheck"/>
+      <Title Value="lmconsole"/>
       <UseAppBundle Value="False"/>
       <ResourceType Value="res"/>
     </General>
@@ -24,7 +24,7 @@
     </RunParams>
     <Units>
       <Unit>
-        <Filename Value="lmcheck.lpr"/>
+        <Filename Value="lmconsole.lpr"/>
         <IsPartOfProject Value="True"/>
       </Unit>
     </Units>
@@ -32,7 +32,7 @@
   <CompilerOptions>
     <Version Value="11"/>
     <Target>
-      <Filename Value="lmcheck"/>
+      <Filename Value="lmconsole"/>
     </Target>
     <SearchPaths>
       <UnitOutputDirectory Value="lib"/>
