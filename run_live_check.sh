@@ -209,7 +209,13 @@ SHIM
   # otherwise the units of the LCL have no path and the rename of the designer
   # fails (measured: 'Include-Datei nicht gefunden "lcl_defines.inc"' on the
   # line {$I lclDefines} of lcl/graphics.pp:20).
-  LAZHOME=$(dirname "$LAZBIN")
+  # The Lazarus tree of the started binary. A profile keeps the IDE as a link in
+  # bin/, so the link must be followed: bin/ is no Lazarus tree, and the compiler
+  # then answers "internal error: Access violation ... GETMSG, line 142 of
+  # etfpcmsgfilepool.pas" (measured in the container, 2026-11-30).
+  LAZREAL=$(readlink -f "$LAZBIN" 2>/dev/null || true)
+  [ -n "$LAZREAL" ] || LAZREAL="$LAZBIN"
+  LAZHOME=$(dirname "$LAZREAL")
   if [ -f "$PCPBASE/environmentoptions.xml" ] \
      && grep -q '<LazarusDirectory Value=' "$PCPBASE/environmentoptions.xml"; then
     sed -i "s|<LazarusDirectory Value=\"[^\"]*\"|<LazarusDirectory Value=\"$LAZHOME\"|" \

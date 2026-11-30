@@ -18,7 +18,7 @@ FROM archlinux:latest
 RUN pacman -Syu --noconfirm --needed \
       fpc lazarus qt6pas gcc make patch which python git \
       xorg-server-xvfb openbox wmctrl \
-      xorg-fonts-misc ttf-dejavu fontconfig xdotool \
+      xorg-fonts-misc ttf-dejavu fontconfig xdotool python-xlib \
     && pacman -Scc --noconfirm >/dev/null 2>&1
 
 WORKDIR /work

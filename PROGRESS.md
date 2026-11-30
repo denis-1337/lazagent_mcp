@@ -58,10 +58,17 @@ Debian-style tree the scripts assumed.
   through CodeTools with `Include-Datei nicht gefunden "lcl_defines.inc"`).
 - **CI:** `docker/Dockerfile` (archlinux:latest + `fpc lazarus qt6pas gcc …
   xorg-server-xvfb openbox wmctrl xdotool`) and `.github/workflows/build.yml`.
-  In the image: source check, unit compile, 94 tests and the HTTP e2e green;
-  the IDE job installs the package into a copy of the Lazarus sources
-  (`install_ide.sh` rc 0, links `bin/lazarus` into the profile) and runs the
-  live check with `continue-on-error: true` because of the three open points.
+  In the image: source check, unit compile, 94 tests and the HTTP e2e green.
+  The IDE half was rehearsed in the image too (2026-11-30, `/tmp/ci_ide3.log`):
+  `lazbuild` of the package rc 0, `install_ide.sh` rc 0, the scratch IDE answers
+  on port 4599 after 3 s and the live check reaches **77 ok, 12 missing there as
+  well** - the same twelve checks and the same three causes as on the desktop.
+  Three fixes came out of that rehearsal: `LAZARUS_CONFIG_DIR` has to point at
+  the install profile so `run_live_check.sh` finds a store to seed (it still
+  starts the scratch IDE with its own store), `LazarusDirectory` has to follow
+  the `bin/lazarus` link (see `LIMITATIONS.md`, 0.14.0), and the image needs
+  python-xlib. The workflow no longer uses `container: archlinux:latest`,
+  because that image has no git for `actions/checkout`.
 - **Licence:** Apache-2.0 (see `CHANGELOG.md`); SPDX header in all 39 source
   files; `NOTICE` names the FPC/Lazarus linking exception.
 

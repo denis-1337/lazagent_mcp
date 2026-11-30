@@ -7,6 +7,8 @@
 #   checks the IDE tools against a running IDE on Xvfb. That part needs the
 #   Lazarus sources to be writable (a distro install is not), so they are
 #   copied first. It is the slowest part (a few minutes) and stays optional.
+#   LM_CI_IDE_ONLY=1 skips the four unit steps, so CI can run the two halves in
+#   two container runs without doing the fast half twice.
 set -u
 cd "$(dirname "$0")"
 fails=0
@@ -30,10 +32,12 @@ echo "== environment =="
 echo "fpc:     $(fpc -iV)  $(fpc -iTP)-$(fpc -iTO)"
 echo "kernel:  $(uname -a)"
 
-step "source checks"      ./check_sources.sh src
-step "unit compile"       ./compile_mcp.sh
-step "unit tests"         ./run_tests.sh
-step "http and protocol"  ./run_e2e.sh
+if [ "${LM_CI_IDE_ONLY:-}" != "1" ]; then
+  step "source checks"      ./check_sources.sh src
+  step "unit compile"       ./compile_mcp.sh
+  step "unit tests"         ./run_tests.sh
+  step "http and protocol"  ./run_e2e.sh
+fi
 
 if [ "${WITH_IDE:-}" = "1" ]; then
   LAZ="$(./lazenv.sh | awk '/^LazarusDir:/{print $2}')"
@@ -48,8 +52,14 @@ if [ "${WITH_IDE:-}" = "1" ]; then
     step "IDE install" env LAZARUS_DIR="$SRCS" LAZARUS_CONFIG_DIR=/root/lazconfig \
       TIMEOUT_BUILD=2400 ./install_ide.sh --yes
     # A window manager is needed for the IDE window titles; Xvfb alone has none.
-    step "IDE live check" env LM_SCRATCH_IDE=1 LM_LAZARUS_BIN=/root/lazconfig/bin/lazarus \
-      LM_SCRATCH_PCP=/tmp/lm_pcp_ci LM_SCRATCH_LOG_DIR=/tmp/lm_log_ci LM_PORT=4599 \
+    # run_live_check.sh seeds its scratch store from LAZARUS_CONFIG_DIR: that is
+    # where install_ide.sh wrote environmentoptions.xml. The started scratch IDE
+    # still gets the scratch store (run_live_check.sh sets the variable to
+    # $LM_SCRATCH_PCP before starting), so its service stays on $LM_PORT.
+    step "IDE live check" env LM_SCRATCH_IDE=1 LAZARUS_CONFIG_DIR=/root/lazconfig \
+      LM_LAZARUS_BIN=/root/lazconfig/bin/lazarus \
+      LM_SCRATCH_PCP=/tmp/lm_pcp_ci LM_SCRATCH_LOG_DIR="${LM_CI_LOG_DIR:-/tmp/lm_log_ci}" \
+      LM_PORT=4599 \
       DISPLAY= \
       ./run_live_check.sh
   else

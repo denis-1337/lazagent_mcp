@@ -31,6 +31,15 @@ x86_64), not guessed. The verification steps are included.
   stop and environment (:215). Nothing stands still then, so no breakpoint, frame
   or local value of the check can succeed. `run_live_check.sh` seeds a gdb (or
   lldb) backend; that alone moved the live check from 62 to 77 green checks.
+- **The CI image needs its own steps.** `archlinux:latest` has no git (measured:
+  `docker run --rm archlinux:latest command -v git` prints nothing), so
+  `actions/checkout` cannot run in it; the workflow checks out on the runner and
+  builds `docker/Dockerfile` itself. In the image the IDE lives as a **link** in
+  `bin/` of its profile: `dirname` of that link gives `bin/`, and an IDE started
+  with such a `LazarusDirectory` builds nothing but answers `internal error:
+  Access violation … GETMSG, line 142 of etfpcmsgfilepool.pas`. Following the
+  link (`readlink -f`) fixes it. Reading the window titles needs python-xlib,
+  answering them needs xdotool.
 - **Still open, measured 2026-11-30 with gdb on the live check (77 ok, 12
   missing):**
   1. `debugger_locals` names no `type` for gdb values of the kind `preprinted`.

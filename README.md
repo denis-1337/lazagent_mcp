@@ -92,12 +92,17 @@ Debian and Ubuntu carries no Lazarus 4.8):
 
 * **unit:** `lazenv.sh`, `check_sources.sh`, `compile_mcp.sh`, `run_tests.sh`,
   `run_e2e.sh`. Measured in that image: green.
-* **ide:** the same again plus `lazbuild` of the package and the live check
-  against a scratch IDE on Xvfb (openbox, wmctrl, xdotool). The store of that
-  IDE is seeded - version attribute, `LazarusDirectory`, debugger backend -
-  because an IDE that asks a question never opens a port (`LIMITATIONS.md`,
-  0.14.0 section). It currently reaches 77 of 89 checks, so the step carries
-  `continue-on-error: true` and uploads its log.
+* **ide:** `lazbuild` of the package, `install_ide.sh` and the live check
+  against a scratch IDE on Xvfb (openbox, wmctrl, xdotool, python-xlib). The
+  store of that IDE is seeded - version attribute, `LazarusDirectory`, debugger
+  backend - because an IDE that asks a question never opens a port
+  (`LIMITATIONS.md`, 0.14.0 section). Measured in the image: 77 of 89 checks, so
+  the step carries `continue-on-error: true` and uploads its log.
+* Both halves run in `docker run`, not in `container:`: `archlinux:latest` has
+  no git, so `actions/checkout` could not work inside it.
+* **Status of the CI itself:** the image and both halves were rehearsed on the
+  development machine. The workflow has never run on GitHub - the repository has
+  no remote and nothing was pushed.
 
 Same image by hand:
 

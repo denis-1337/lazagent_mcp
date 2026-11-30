@@ -4,10 +4,21 @@ name: build
 # the installed Lazarus, and the widgetset of that installation decides the unit
 # directories. Windows comes later (see LIMITATIONS.md).
 #
-# Arch and not Ubuntu: apt on Ubuntu 22.04/24.04 ships a Lazarus several majors
+# Arch and not Ubuntu: apt on Debian and Ubuntu ships a Lazarus several majors
 # older than the one this package uses (IDEIntf, CodeTools, LazDebuggerFp,
 # IDEPackage of Lazarus 4.8). Arch's extra repository carries lazarus 4.8 and
 # fpc 3.2.2, which is also the pair the development machine runs.
+#
+# The jobs therefore do NOT run inside `container: archlinux:latest`: that image
+# has no git (measured: `docker run --rm archlinux:latest command -v git` prints
+# nothing), so actions/checkout could not even fetch the repository there. The
+# checkout happens on the runner, the work happens in our own image - which is
+# exactly the rehearsal that is known to be green on the development machine:
+#   docker build -t lazagent-mcp-ci -f docker/Dockerfile .
+#   docker run --rm -v "$PWD":/work lazagent-mcp-ci ./ci_in_container.sh
+# What has NOT been measured is a run on GitHub itself: there is no remote and
+# nothing was pushed. If the first real run breaks, the log of the failed step
+# says where.
 
 on:
   push:
@@ -17,66 +28,47 @@ on:
 
 jobs:
   unit:
+    # The fast half, and the gate: compile proof, unit tests, HTTP behaviour.
     runs-on: ubuntu-latest
-    container:
-      image: archlinux:latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Install toolchain
-        run: |
-          pacman -Syu --noconfirm --needed \
-            fpc lazarus make patch which python git
-      - name: Environment
-        run: ./lazenv.sh && fpc -iV && lazbuild --version
-      - name: Source checks
-        run: ./check_sources.sh src
-      - name: Unit compile (with and without IDE-internal units)
-        run: ./compile_mcp.sh
-      - name: Unit tests
-        run: ./run_tests.sh
-      - name: HTTP and protocol behaviour
-        run: ./run_e2e.sh
+      - name: Build the Arch image
+        run: docker build -t lazagent-mcp-ci -f docker/Dockerfile .
+      - name: Source checks, unit compile, unit tests, HTTP
+        run: docker run --rm -v "$GITHUB_WORKSPACE":/work lazagent-mcp-ci ./ci_in_container.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: logs-unit
-          path: |
-            build/*.log
+          path: build/*.log
           if-no-files-found: ignore
 
   ide:
     # The slow half: install the package into a throw-away profile, rebuild the
     # IDE, start a scratch IDE on Xvfb and drive its tools over MCP.
+    #
+    # Known state (measured on the development machine, 2026-11-30): the live
+    # check reaches 77 of 89 checks, the three open points are written in
+    # LIMITATIONS.md under 0.14.0. This job is kept separate and does not block
+    # the gate above; its log is uploaded every time.
     runs-on: ubuntu-latest
-    container:
-      image: archlinux:latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Install toolchain and Xvfb
-        run: |
-          pacman -Syu --noconfirm --needed \
-            fpc lazarus make patch which python git \
-            xorg-server-xvfb openbox wmctrl xdotool \
-            xorg-fonts-misc ttf-dejavu fontconfig
-      - name: Package build with lazbuild
-        run: lazbuild --pcp=/tmp/lm_pcp lazagent_mcp.lpk
-      - name: IDE install and live check
-        # Known state (measured on the development machine, 2026-11-30): this
-        # reaches 77 of 89 checks; the three points that remain are written in
-        # LIMITATIONS.md under 0.14.0. The step therefore does not block the
-        # gate above it, but its log is uploaded every time.
+      - name: Build the Arch image
+        run: docker build -t lazagent-mcp-ci -f docker/Dockerfile .
+      - name: Package build, IDE install, live check
         continue-on-error: true
-        env:
-          WITH_IDE: "1"
-          LM_CI_LAZ_SRC: /tmp/lazsrc
-        run: ./ci_in_container.sh
+        run: |
+          docker run --rm --shm-size=1g \
+            -e WITH_IDE=1 -e LM_CI_IDE_ONLY=1 -e LM_CI_LOG_DIR=/work/build/ide_logs \
+            -v "$GITHUB_WORKSPACE":/work lazagent-mcp-ci ./ci_in_container.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: logs-ide
           path: |
             build/*.log
-            /tmp/lm_log_ci
+            build/ide_logs
           if-no-files-found: ignore

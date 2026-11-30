@@ -32,10 +32,12 @@ steps are in `PROGRESS.md`, checked limits in `LIMITATIONS.md`.
   reaches qt6), so the scripts pass `--ws` themselves.
 - **CI:** `.github/workflows/build.yml`, `docker/Dockerfile` and
   `ci_in_container.sh` build on Arch, because the apt of Debian and Ubuntu ships
-  no Lazarus 4.8. Measured in the container: source check, unit compile, 94 unit
-  tests and the HTTP e2e run green; the second job additionally builds the
-  package into the IDE and runs the live IDE check headless (Xvfb, openbox,
-  wmctrl, xdotool).
+  no Lazarus 4.8. Measured in that image on 2026-11-30: source check, unit
+  compile, 94 unit tests and the HTTP e2e run green; the slow half (package
+  build, `install_ide.sh`, live check against a scratch IDE on Xvfb) reaches 77
+  of 89 checks there, the same twelve as on the desktop. The workflow runs the
+  two halves as two jobs, the second with `continue-on-error: true`. Not
+  measured: a real run on GitHub - there is no remote yet.
 - **Tests:** 92 → 94 (the widgetset of the written `.lpi`, and the refusal of an
   unknown name).
 
