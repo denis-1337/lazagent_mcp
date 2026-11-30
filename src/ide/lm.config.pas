@@ -149,7 +149,7 @@ begin
   if _ResolvedName <> '' then Exit(_ResolvedName);
   d := GetEnvironmentVariable('LAZARUS_CONFIG_DIR');
   if d = '' then
-    d := _BaseDir;   {is set by lm.controller: the IDE profile, pay attention to --pcp}
+    d := _BaseDir;   {set by lm.controller: the IDE profile, so it follows --pcp}
   if d = '' then
     d := GetAppConfigDirUTF8(False);   // Lazarus-ConfigDir: ~/.lazarus
   if (d = '') or not DirectoryExists(d) then

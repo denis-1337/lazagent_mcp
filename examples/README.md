@@ -1,4 +1,18 @@
-# Test fixture for the check and for trying things yourself
+# Fixtures for the live check (and for trying things yourself)
+
+Five directories, and `tests/live_ide_check.py` uses each of them for its own
+part of the run:
+
+| directory | what it is | what the check does with it |
+|---|---|---|
+| `live_project` | console program `lmcheck.lpr` + `lmcheck.lpi`, one function with local values | open, build, breakpoint, frames, local values, evaluate, set a value, threads, state changes (details below) |
+| `live_console` | console program `lmconsole.lpr` + `lmconsole.lpi`, it prints `lmconsole ready` | runs under the debugger: `debug_run`, `debugger_console` reads its own pseudo terminal, `debug_stop` ends it |
+| `live_form` | GUI project `lmform.lpr` + `lmformunit.pas`/`.lfm` | form designer: `designer_list_controls`, `designer_add_control`, `designer_set_property`/`get`, undo, redo, select, delete |
+| `live_exception` | console program `lmexception.lpr` that raises an exception | `debug_exception_breakpoints`: break where the program really stops |
+| `fpcunit_project` | one program `fpcunit_example.lpr` with a green and a red fpcunit suite | `run_fpcunit_project`: build, run the runner, read the XML results |
+
+The compiled programs (`lmcheck`, `lmconsole`, `lmform`, `lmexception`) are build
+leftovers: they are ignored by git and appear again after the first `lazbuild`.
 
 `live_project` is a tiny console program (`lmcheck.lpr`) with a matching project
 (`lmcheck.lpi`). It has exactly one function with local values so the debugger

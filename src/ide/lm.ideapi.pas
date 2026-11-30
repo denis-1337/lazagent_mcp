@@ -977,7 +977,7 @@ begin
     What is a Pascal file and asks for a program modal
     ("Program determined", with matching .lpi next to it "Project settings file"
     found'. This question holds the main thread: the tool comes
-    never back and the panel run stops (docs/TODO.md point 26).
+    never back and the panel run stops (TODO.md point 26).
     ofQuiet does not suppress this interview; It affects the loading of
     source text buffers and that a missing file is reported instead
     to be asked.}

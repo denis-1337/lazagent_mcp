@@ -10,24 +10,27 @@ TOKEN="${TOKEN:-}"
 # which tool is called in step 3 (in the IDE: project_info)
 TOOL="${TOOL:-project_info}"
 ARGS="${ARGS:-{}}"
-# how many tools must at least be counted (IDE: 42)
+# how many tools must at least be counted (the IDE offers 86)
 MIN_TOOLS="${MIN_TOOLS:-20}"
 URL="http://127.0.0.1:$PORT/mcp"
 # directory for disk tools (own source tree, always readable)
 SRCDIR="${SRCDIR:-$(cd "$(dirname "$0")" && pwd)}"
 FAIL=0
+# response headers of the initialize call: own temporary file, no fixed path
+HDR=$(mktemp /tmp/lazagent_mcp_headers.XXXXXX)
+trap 'rm -f "$HDR"' EXIT
 
 say() { printf '%-46s %s\n' "$1" "$2"; }
 hdr_auth=()
 [ -n "$TOKEN" ] && hdr_auth=(-H "Authorization: Bearer $TOKEN")
 
 # 1) initialize: negotiate protocol, obtain session
-init=$(curl -s -m 20 -D /tmp/lazagent_mcp.headers -X POST "$URL" \
+init=$(curl -s -m 20 -D "$HDR" -X POST "$URL" \
   -H 'Content-Type: application/json' \
   -H "Origin: http://localhost:$PORT" \
   "${hdr_auth[@]}" \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"smoke","version":"1"}}}')
-sid=$(grep -i '^Mcp-Session-Id:' /tmp/lazagent_mcp.headers | tr -d '\r' | cut -d' ' -f2)
+sid=$(grep -i '^Mcp-Session-Id:' "$HDR" | tr -d '\r' | cut -d' ' -f2)
 if [ -n "$sid" ]; then say "initialize (session)" "ok  $sid"; else say "initialize (session)" "FAIL"; echo "$init"; FAIL=1; fi
 
 # 2) count tools

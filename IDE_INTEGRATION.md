@@ -78,8 +78,9 @@ paths and disk, and the tools work on exactly the objects the user works with.
    pre-check: virtual project → refuse and name `save_project_as`),
    `save_project_as(dir, name)` via `SetProjectInfoFile` + `SaveBufferAs` +
    `WriteProject`.
-4. **Make CodeTools see:** set `FPCSourceDirectory` to
-   `/home/muckl/src/fpc_3_2_2` so units like `ObjPas`/`System` resolve and
+4. **Make CodeTools see:** set `FPCSourceDirectory` to your FPC source tree
+   (on the machine where this was measured: `/home/muckl/src/fpc_3_2_2`) so
+   units like `ObjPas`/`System` resolve and
    `find_definition`/`rename_symbol` work semantically.
 5. **Proof on a self-built, never-saved project** — search, read, change, rename,
    without saving once.

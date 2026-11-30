@@ -168,8 +168,8 @@ begin
   if aTool = nil then
     raise Exception.Create('cannot add a tool without an instance');
   if Trim(aTool.Name) = '' then
-    {A tool without a name appears in the tools/list as "name": ""
-      reject such a list, then GAR is no longer possible tool call.}
+    {A tool without a name would show up in tools/list as "name": ""; a
+      client that offers such a list can no longer call the tool.}
     raise Exception.Create('tool without a name');
   if Find(aTool.Name) <> nil then
     raise Exception.Create('duplicate tool: ' + aTool.Name);

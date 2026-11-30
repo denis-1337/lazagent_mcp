@@ -97,7 +97,8 @@ Debian and Ubuntu carries no Lazarus 4.8):
   store of that IDE is seeded - version attribute, `LazarusDirectory`, debugger
   backend - because an IDE that asks a question never opens a port
   (`LIMITATIONS.md`, 0.14.0 section). Measured in the image: 77 of 89 checks, so
-  the step carries `continue-on-error: true` and uploads its log.
+  the step carries `continue-on-error: true`. Its logs (IDE log, MCP log, window
+  titles, `check.log`) land in `build/ide_logs` of the workspace.
 * Both halves run in `docker run`, not in `container:`: `archlinux:latest` has
   no git, so `actions/checkout` could not work inside it.
 * **Status of the CI itself:** the image and both halves were rehearsed on the
@@ -110,6 +111,11 @@ Same image by hand:
 docker build -t lazagent-mcp-ci -f docker/Dockerfile .
 docker run --rm -e WITH_IDE=1 -v "$PWD":/work lazagent-mcp-ci   # all steps
 ```
+
+Without `LM_CI_LOG_DIR` the IDE logs stay in `/tmp/lm_log_ci` inside the
+container. With a log directory inside a bind mount the files come back owned by
+root: that is fine in CI, where the workspace is thrown away, but on your own
+machine clean them up yourself.
 
 ## Installing into the IDE
 
@@ -219,7 +225,7 @@ TOOL=build_messages MIN_TOOLS=40 ./smoke_mcp.sh # different tool, stricter count
 ```
 
 The chain checks: `initialize` (session in the header), `tools/list`
-(`MIN_TOOLS`, default 20 — the IDE offers 42), one tool call (`TOOL`, `ARGS`), a
+(`MIN_TOOLS`, default 20 — the IDE offers 86), one tool call (`TOOL`, `ARGS`), a
 foreign `Origin` must get 403, `GET /mcp` must get 405, `DELETE` must return
 204.
 

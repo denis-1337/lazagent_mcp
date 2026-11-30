@@ -489,7 +489,8 @@ begin
         own program (a script that provides a service in the background)
         starts), this lives on, keeps the output line open, and the
         Reader does not see EOF - the tool is waiting (the gap out)
-        docs/PLAN.md:158, measured in build/probe r238 term.log. Without /proc
+        measured in a probe run under build/probe (r238, term.log; probe logs are
+        not kept in the repository). Without /proc
         The old way remains alone.}
       {The number of cancellations is recorded and named: StopProcessTree
         provides the number of processes following SIGTERM, grace period and SIGKILL

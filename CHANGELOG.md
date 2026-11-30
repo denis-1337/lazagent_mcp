@@ -40,6 +40,12 @@ steps are in `PROGRESS.md`, checked limits in `LIMITATIONS.md`.
   measured: a real run on GitHub - there is no remote yet.
 - **Tests:** 92 → 94 (the widgetset of the written `.lpi`, and the refusal of an
   unknown name).
+- **Release polish:** the numbers in the documentation match the code again (86
+  tools — the IDE log names that number, 94 tests, 89 checks), `README.de.md` is
+  a German companion to the English documentation, `examples/README.md` now
+  explains all five fixtures, comments no longer point into a `docs/` folder
+  that does not exist, and `smoke_mcp.sh` writes its response headers to its own
+  temporary file instead of a fixed path in `/tmp`.
 
 ## 0.13.1 — 2026-11-18
 
