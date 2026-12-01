@@ -678,6 +678,42 @@ begin
   Exit(ModalResultJSON('DoBuildFile', LazarusIDE.DoBuildFile(True, fn)));
 end;
 
+{A console program needs a terminal window. The IDE looks for one on its own:
+  it takes $TERM ('xterm-256color' in a plain shell) and looks for a file with
+  exactly that name in PATH, then hangs its own options behind it
+  (ide/packages/ideproject/runparamoptions.pas:121). The process layer has a
+  second way: it tries x-terminal-emulator, xterm, aterm, wterm, rxvt and
+  xfce4-terminal, and konsole only when DESKTOP_SESSION mentions kde
+  (components/debuggerintf/fcl-proc331/unix_process.inc:153-186). A KDE under
+  Wayland brings 'plasma.desktop' there, so konsole is passed by on a KDE
+  desktop too and the layer raises 'Could not detect X-Terminal program'
+  (:34). The call then stands in the IDE and waits for an answer that an agent
+  cannot give: it gets the text of the missing program instead.}
+
+function ConsoleLauncherAnswer(const aHow: string): string;
+var
+  term, bin: string;
+begin
+  term := GetEnvironmentVariable('TERM');
+  if term = '' then term := 'xterm';
+  bin := FileSearchUTF8(term, GetEnvironmentVariable('PATH'), False);
+  Result := 'run_without_debugger stopped: the IDE has no terminal program for a'
+    + ' console window, and ' + aHow + '. $TERM is "' + term + '"';
+  if bin = '' then
+    Result += ' and PATH holds no program of that name'
+  else
+    Result += ', the file behind it is ' + bin;
+  Result += '. The process layer does not know the name either; it tries'
+    + ' x-terminal-emulator, xterm, aterm, wterm, rxvt and xfce4-terminal, and'
+    + ' konsole only when DESKTOP_SESSION mentions kde'
+    + ' (unix_process.inc:153-186). Two ways out: read the output yourself with'
+    + ' run_program on the built file, or name a terminal in the IDE under'
+    + ' Project Options > Run Parameters > Launching application, for example'
+    + ' konsole -T "Lazarus Run Output" -e $(LazarusDir)/tools/runwait.sh'
+    + ' $(TargetCmdLine). A program started under the debugger needs no such'
+    + ' window here: debug_run hands the IDE a console of its own.';
+end;
+
 {--- run_without_debugger ---}
 
 type
@@ -711,7 +747,15 @@ begin
   fn := Trim(aArgs.Get('file', ''));
   if (fn <> '') and not FileExistsUTF8(ExpandFileName(fn)) then
     Exit('file not found: ' + fn);
-  res := LazarusIDE.DoRunFile(fn);
+  try
+    res := LazarusIDE.DoRunFile(fn);
+  except
+    on e: Exception do
+      if Pos('X-Terminal', e.Message) > 0 then
+        Exit(ConsoleLauncherAnswer('DoRunFile raised it'))
+      else
+        raise;
+  end;
   if res = mrOk then
     Exit(ModalResultJSON('DoRunFile', res));
   {DoRunFile silently breaks off if the IDE run command does not resolve
@@ -741,7 +785,15 @@ begin
     o.Add('fallback_enabled', cmd.Enabled);
     if cmd.Enabled then
     begin
-      cmd.Execute(nil);
+      try
+        cmd.Execute(nil);
+      except
+        on e: Exception do
+          if Pos('X-Terminal', e.Message) > 0 then
+            Exit(ConsoleLauncherAnswer('the button "Run without debugging" raised it'))
+          else
+            raise;
+      end;
       o.Add('fallback_executed', True);
     end else
       o.Add('fallback_executed', False);

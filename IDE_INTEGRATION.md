@@ -115,7 +115,11 @@ have to be seeded there; each was measured as a failure first.
    followed: `dirname` of the link gives `bin/`, and the compiler then answers
    `internal error: Access violation … GETMSG, line 142 of etfpcmsgfilepool.pas`.
 
-A console program run by the IDE also needs an X terminal; on a system without
-one the IDE raises `Could not detect X-Terminal program`
-(`components/debuggerintf/fcl-proc331/unix_process.inc:34`), so the check writes
-a small `x-terminal-emulator` shim that only runs what follows `-e`.
+A console program only needs an X terminal when its project asks for one
+(Project Options > Run Parameters > Launching application). Without such a
+request the 91 checks run on a machine that has no X terminal at all (measured
+2026-12-01 with `LM_NO_TERMINAL_SHIM=1`). The check still writes a small
+`x-terminal-emulator` shim when the machine offers none: it only runs what
+follows `-e`, so a project that does ask, or the plain IDE with a console
+program under the debugger, reaches its breakpoint instead of raising
+`Could not detect X-Terminal program` (`components/debuggerintf/fcl-proc331/unix_process.inc:34`). `LM_NO_TERMINAL_SHIM=1` leaves the shim out.

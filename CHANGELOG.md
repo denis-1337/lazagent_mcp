@@ -70,6 +70,16 @@ steps are in `PROGRESS.md`, checked limits in `LIMITATIONS.md`.
   request with a question about the buffer, and the call ran into its deadline
   (`answer from open_file failed: timed out`). A new file in an existing folder
   stays allowed.
+- **A terminal window is only needed when the project wants one.** The live
+  check runs its 91 checks on a machine without any X terminal
+  (`LM_NO_TERMINAL_SHIM=1`, measured 2026-12-01): a console program whose project
+  does not ask for a window is started directly, and `debug_run` brings its own
+  console. Where a window is wanted and none exists, `run_without_debugger` now
+  names the missing program and the two ways out instead of waiting in an IDE
+  dialog. An installed `konsole` is not enough by itself: the IDE looks for the
+  name held in `$TERM` (lazarus `ide/packages/ideproject/runparamoptions.pas:121`)
+  and the process layer takes `konsole` only when `DESKTOP_SESSION` mentions kde
+  (`components/debuggerintf/fcl-proc331/unix_process.inc:153-187`).
 
 ## 0.13.1 — 2026-11-18
 

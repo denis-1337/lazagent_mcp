@@ -172,13 +172,32 @@ if [ -n "$SCRATCH" ]; then
   # IDE would inspect and ask for its directories (lazarus
   # ide/packages/ideconfig/idecmdline.pas:80 '--skip-checks='). Measured: the
   # same start without the option sits in the setup dialog forever.
-  # A console program is started by the IDE inside an X terminal (lazarus
-  # components/debuggerintf/fcl-proc331/unix_process.inc:187 DetectXterm), and
-  # a machine without one answers 'Could not detect X-Terminal program' - the
-  # helper program then never reaches its breakpoint. A shim that only runs the
-  # command keeps the output in the pipes of the IDE and needs no window.
+  # A console program of a project that asks for a terminal window needs an X
+  # terminal (lazarus components/debuggerintf/fcl-proc331/unix_process.inc:187
+  # DetectXterm), and a machine without one answers 'Could not detect
+  # X-Terminal program'. The shim only runs the command, so the output stays in
+  # the pipes of the IDE and no window is needed. Measured 2026-12-01: the 91
+  # checks also pass without it (LM_NO_TERMINAL_SHIM=1) - the projects of the
+  # check ask for no window, and debug_run brings a console of its own.
+  # LM_NO_TERMINAL_SHIM=1 leaves it out: the check then runs on exactly the
+  # terminals the machine really has.
+  if [ "${LM_NO_TERMINAL_SHIM:-}" = "1" ]; then
+    echo "no terminal shim (LM_NO_TERMINAL_SHIM=1)"
+  else
   have_term=0
-  for t in x-terminal-emulator xterm konsole gnome-terminal rxvt xfce4-terminal; do
+  # What counts is the program the IDE itself can find, not any terminal on the
+  # machine. The run command takes the name held in $TERM (lazarus
+  # ide/packages/ideproject/runparamoptions.pas:121), the process layer takes
+  # x-terminal-emulator, xterm, aterm, wterm, rxvt, xfce4-terminal and konsole
+  # only when DESKTOP_SESSION mentions kde (components/debuggerintf/fcl-proc331/
+  # unix_process.inc:153-187). A machine with only konsole and a plain shell
+  # ($TERM=xterm-256color) therefore finds nothing, even though a terminal sits
+  # in /usr/bin.
+  IDE_TERMS=("${TERM:-xterm}" x-terminal-emulator xterm aterm wterm rxvt xfce4-terminal)
+  case "$(printf '%s' "${DESKTOP_SESSION:-}" | tr 'A-Z' 'a-z')" in
+    *kde*) IDE_TERMS+=(konsole) ;;
+  esac
+  for t in "${IDE_TERMS[@]}"; do
     command -v "$t" >/dev/null 2>&1 && have_term=1
   done
   if [ "$have_term" != 1 ]; then
@@ -202,6 +221,7 @@ SHIM
     PATH="$LOGDIR/bin:$PATH"
     export PATH
     echo "terminal shim for the console program of the check ($LOGDIR/bin)"
+  fi
   fi
   # LAZARUS_CONFIG_DIR for the IDE: the package takes its settings from this
   # variable before the profile of the IDE (src/ide/lm.config.pas:150). Left as

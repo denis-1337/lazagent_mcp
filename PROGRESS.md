@@ -68,6 +68,12 @@ Debian-style tree the scripts assumed.
   `install_ide.sh` (package 0.14.0 into the user profile), then
   `LM_SCRATCH_IDE=1 LM_LAZARUS_BIN=/home/muckl/lazarus-src/lazarus ./run_live_check.sh`
   with the store seeded for version, debugger, FPC sources and `LazarusDirectory`.
+- **Terminal question measured (2026-12-01):** the same check passes with
+  `LM_NO_TERMINAL_SHIM=1` on a machine holding no `xterm`, no `rxvt` and no
+  `x-terminal-emulator` (only `konsole` and `alacritty`, and the IDE looks for
+  neither: it takes `$TERM`, here `xterm-256color`). `run_without_debugger`
+  answers with the missing name and the two ways out instead of standing in a
+  dialog.
 - **CI:** `docker/Dockerfile` (archlinux:latest + `fpc lazarus qt6pas gcc …
   xorg-server-xvfb openbox wmctrl xdotool`) and `.github/workflows/build.yml`.
   In the image: source check, unit compile, 94 tests and the HTTP e2e green.

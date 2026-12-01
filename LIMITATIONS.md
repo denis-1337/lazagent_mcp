@@ -19,11 +19,23 @@ x86_64), not guessed. The verification steps are included.
   node at all (lazarus `ide/packages/ideconfig/environmentopts.pp:992`).
   `run_live_check.sh` seeds the attribute, starts with `--skip-checks=All` and
   sets `LazarusDirectory` to the tree of the binary it starts.
-- **A console program started by the IDE wants an X terminal.** Without one the
-  IDE raises `Could not detect X-Terminal program` (lazarus
-  `components/debuggerintf/fcl-proc331/unix_process.inc:34`) after searching
-  `x-terminal-emulator, xterm, konsole, gnome-terminal, rxvt, xfce4-terminal`.
-  The check writes its own shim that only runs what follows `-e`.
+- **A terminal window is only needed when the project asks for one.** The IDE
+  starts a console program directly as long as Project Options > Run Parameters
+  > Launching application is off, and the check passes all 91 of its checks on a
+  machine without any X terminal (measured 2026-12-01, `LM_NO_TERMINAL_SHIM=1`).
+  A project that does ask, and the plain IDE with a console program under the
+  debugger (`ide/packages/idedebugger/processdebugger.pp:195` shows
+  `Exception while creating process: …`), need a terminal program: the process
+  layer takes `x-terminal-emulator, xterm, aterm, wterm, rxvt, xfce4-terminal`
+  and `konsole` only when `DESKTOP_SESSION` mentions kde, and raises
+  `Could not detect X-Terminal program` otherwise (lazarus
+  `components/debuggerintf/fcl-proc331/unix_process.inc:153-187`). The IDE run
+  command looks for the program named by `$TERM`, so `xterm-256color` in a plain
+  shell finds nothing (`ide/packages/ideproject/runparamoptions.pas:121`). An
+  installed `konsole` is then passed by, which is why a KDE machine can still
+  fail. `run_without_debugger` names the missing program and the two ways out
+  instead of standing in the IDE, and `debug_run` needs no window here at all:
+  the package hands the debugger a console of its own.
 - **An IDE store without a debugger backend has no debugger.** Its
   `debuggeroptions.xml` carries `<Backends Version="1"/>`, so the manager answers
   `debugger_backend: "(none)"`: that is `TProcessDebugger`, Caption '(none)'
