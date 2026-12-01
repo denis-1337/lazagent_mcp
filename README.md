@@ -149,24 +149,29 @@ executed as a standalone program — without a running IDE, `LazarusIDE` is nil.
 
 ## CI
 
-`.github/workflows/build.yml` runs both halves in a container
-(`docker/Dockerfile`, Arch with `fpc`, `lazarus`, `qt6pas`, `gcc` - apt on
-Debian and Ubuntu carries no Lazarus 4.8):
+`.github/workflows/build.yml` runs on GitHub as two jobs on `ubuntu-latest`,
+both inside the image of `docker/Dockerfile` (Arch with `fpc`, `lazarus`,
+`qt6pas`, `gcc` — apt on Debian and Ubuntu carries no Lazarus 4.8):
 
-* **unit:** `lazenv.sh`, `check_sources.sh`, `compile_mcp.sh`, `run_tests.sh`,
-  `run_e2e.sh`. Measured in that image: green.
-* **ide:** `lazbuild` of the package, `install_ide.sh` and the live check
-  against a scratch IDE on Xvfb (openbox, wmctrl, xdotool, python-xlib). The
-  store of that IDE is seeded - version attribute, `LazarusDirectory`, debugger
-  backend, FPC sources - because an IDE that asks a question never opens a port
-  (`LIMITATIONS.md`, 0.14.0 section). Measured in the image on 2026-12-01: **91
-  checks, none missing**, same as on the desktop. Its logs (IDE log, MCP log,
-  window titles, `check.log`) land in `build/ide_logs` of the workspace.
-* Both halves run in `docker run`, not in `container:`: `archlinux:latest` has
-  no git, so `actions/checkout` could not work inside it.
-* **Status of the CI itself:** the image and both halves were rehearsed on the
-  development machine. The workflow has never run on GitHub - the repository has
-  no remote and nothing was pushed.
+* **unit (20 min):** `lazenv.sh`, `check_sources.sh`, `compile_mcp.sh`,
+  `run_tests.sh`, `run_e2e.sh`.
+* **ide (45 min):** `lazbuild` of the package, `install_ide.sh` and the live
+  check against a scratch IDE on Xvfb (openbox, wmctrl, xdotool, python-xlib).
+  The store of that IDE is seeded — version attribute, `LazarusDirectory`,
+  debugger backend, FPC sources — because an IDE that asks a question never
+  opens a port (`LIMITATIONS.md`, 0.14.0 section).
+* Each job builds the image itself through `docker/build-push-action` with the
+  Actions cache, and neither mounts the workspace. Not a `container:` job:
+  `archlinux:latest` has no git, so `actions/checkout` could not fetch the
+  repository inside it, and a bind mount only leaves root-owned files behind.
+
+**Measured on GitHub, 2026-12-01** (run 46669621622, the first push): both jobs
+green — `Result: tests 94 0 0` in one job, `OK: checks against the running IDE
+are fulfilled` with **91 checks and none missing** in the other, the whole run
+three and a half minutes. Every check line is in the step log of the `ide` job;
+the IDE side logs (Xvfb, window manager, IDE log) come back as the artifacts
+`logs-unit` and `logs-ide`. Before that it was rehearsed in the same image on
+the development machine.
 
 Same image by hand:
 
@@ -176,9 +181,9 @@ docker run --rm -e WITH_IDE=1 -v "$PWD":/work lazagent-mcp-ci   # all steps
 ```
 
 Without `LM_CI_LOG_DIR` the IDE logs stay in `/tmp/lm_log_ci` inside the
-container. With a log directory inside a bind mount the files come back owned by
-root: that is fine in CI, where the workspace is thrown away, but on your own
-machine clean them up yourself.
+container. A local rehearsal usually uses a bind mount; the files that come back
+are then owned by root, because the container runs as root. CI does not mount
+anything, so nothing of that kind lands in the repository.
 
 ## Installing into the IDE
 

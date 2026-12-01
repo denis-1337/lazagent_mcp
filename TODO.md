@@ -145,10 +145,11 @@ measured limits are in `LIMITATIONS.md` under 0.14.0.
     name, set, read back, undo, redo, select and delete through; pointing
     `LazarusDirectory` at another tree changed nothing. `run_live_check.sh` seeds
     an FPC tree (an `rtl` folder is the test), `LM_FPC_SRC_DIR` overrides.
-31. **The CI is a gate for both jobs now** (measured in the Arch image on
-    2026-12-01: 91 checks, none missing). It has **never run on GitHub** - the
-    repository has no remote. The first real run may still show runner
-    differences (docker build time, `/dev/shm`, Xvfb).
+31. **The CI is a gate for both jobs and it has run on GitHub** (run
+    46669621622, 2026-12-01, first push): both jobs green, `tests 94 0 0` and
+    91 checks with none missing, 3½ minutes. What is still untested: a pull
+    request run, a run after a dependency update in the image, and what happens
+    when the Actions image cache is empty.
 32. **Windows is not built yet.** Development and CI are Linux only; the
     scaffolder already knows the `win32`/`win64` widgetset names.
 33. **The code tools tools do not agree on the parameter name.**

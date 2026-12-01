@@ -3,7 +3,8 @@
 > Deutsch. Verbindlich ist `README.md` (Englisch); diese Datei ist die
 > Companion-Fassung und kann hinter Details zurückstehen. Die Fachdokumente
 > (`TOOLS.md`, `IDE_INTEGRATION.md`, `LIMITATIONS.md`, `CHANGELOG.md`,
-> `PROGRESS.md`, `TODO.md`) sind englisch.
+> `PROGRESS.md`, `TODO.md`) sind englisch; `TOOLS.de.md` gibt die Gruppen der
+> Werkzeuge auf Deutsch.
 
 Ein Designzeit-Paket für die Lazarus-IDE. Es startet einen MCP-Server
 (Streamable HTTP) im Prozess der IDE auf `http://127.0.0.1:4571/mcp`, und ein
@@ -133,8 +134,10 @@ die Lazarus-Direktorie des gestarteten Binary.
 * **Terminalfrage gemessen:** ohne Terminal-Programm laufen alle 91 Prüfungen
   durch (`LM_NO_TERMINAL_SHIM=1`); ein installiertes `konsole` findet Lazarus
   nicht automatisch.
-* **CI:** `.github/workflows/build.yml` mit zwei Jobs, beide im Arch-Container
-  von `docker/Dockerfile` durchgespielt: Quellprüfung, Unit-Bau, 94 Tests und
-  HTTP in einem Job; Paketbau, IDE-Einbau und 91 Prüfungen im zweiten. Noch nie
-  auf GitHub selbst gelaufen.
+* **CI:** `.github/workflows/build.yml` mit zwei Jobs auf `ubuntu-latest`, beide
+  im Arch-Image von `docker/Dockerfile`: Quellprüfung, Unit-Bau, 94 Tests und
+  HTTP im einen Job; Paketbau, IDE-Einbau und 91 Prüfungen im zweiten. Am
+  2026-12-01 auf GitHub gelaufen (Run 46669621622): beide Jobs grün, 3½ Minuten.
+  Die Prüfzeilen stehen im Protokoll des `ide`-Jobs, die IDE-Protokolle als
+  Artifacts `logs-unit` und `logs-ide`.
 * **Offene Punkte:** `TODO.md` ab Punkt 33.

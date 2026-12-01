@@ -38,7 +38,12 @@ steps are in `PROGRESS.md`, checked limits in `LIMITATIONS.md`.
   of 89 checks there, the same twelve as on the desktop. Rehearsed again on
   2026-12-01, after the debugger and the FPC sources were seeded: **91 checks,
   none missing** in the image and on the desktop, so both jobs are gates now.
-  Not measured: a real run on GitHub - there is no remote yet.
+  Measured on GitHub the same day (run 46669621622, first push): both jobs
+  green, 94 tests in one and 91 checks in the other, 3½ minutes for the run.
+- **Documentation in two languages:** `README.md` opens with what the service
+  brings an agent and with a plain comparison against an agent that only reads
+  text; `README.de.md` mirrors it in German and `TOOLS.de.md` groups all 86
+  tools. English stays the source of truth.
 - **Tests:** 92 → 94 (the widgetset of the written `.lpi`, and the refusal of an
   unknown name).
 - **Release polish:** the numbers in the documentation match the code again (86
