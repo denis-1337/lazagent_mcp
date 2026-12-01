@@ -1,5 +1,11 @@
 # lazagent_mcp — your running Lazarus IDE, as an MCP service
 
+[![build](https://github.com/denis-1337/lazagent_mcp/actions/workflows/build.yml/badge.svg)](https://github.com/denis-1337/lazagent_mcp/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/denis-1337/lazagent_mcp?label=release)](https://github.com/denis-1337/lazagent_mcp/releases)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
+[**English**](README.md) · [**Deutsch**](README.de.md)
+
 A design-time package for the Lazarus IDE. It starts an MCP server (Streamable
 HTTP) inside the IDE process at `http://127.0.0.1:4571/mcp`, and an agent — pi,
 Codex, Claude, any MCP client — drives the IDE that is sitting in front of you:
