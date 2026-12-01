@@ -49,20 +49,36 @@ Debian-style tree the scripts assumed.
   terminal shim removed `Could not detect X-Terminal program`.
 - **Debugger backend:** without a `<Config …>` entry the IDE debugs through
   `TProcessDebugger` (Caption '(none)', commands run/stop/environment). Seeding
-  a gdb backend in `debuggeroptions.xml` raised the live check from 62 to 77
-  green checks: frames, registers (also hex), locals, evaluate, values and
-  `debugger_set` all work then.
-- **Live check on this machine: 77 ok, 12 missing.** The three causes are
-  written down in `LIMITATIONS.md` under 0.14.0 (locals type with gdb
-  preprinted values, own console plus `debug_stop` with gdb, designer rename
-  through CodeTools with `Include-Datei nicht gefunden "lcl_defines.inc"`).
+  one is the difference between 62 and a full run. The GNU debugger reached 77:
+  frames, registers (also hex), locals, evaluate, values and `debugger_set`
+  worked, but local values had no type, the console stayed empty and
+  `debug_stop` missed its deadline. The debugger that ships with Lazarus
+  (`TFpDebugDebugger`, the entry is *Lazarus Debugger*) reaches **91 checks, none
+  missing**, and that is what `run_live_check.sh` seeds now
+  (`LM_DEBUG_BACKEND=gdb` asks for the other one on purpose).
+- **CodeTools need the FPC sources.** The store of the scratch IDE had no
+  `FPCSourceDirectory`, and that was the whole cause of the designer failures:
+  the IDE refuses the wanted component name through
+  `CodeToolBoss.RenamePublishedVariable` (ide/main.pp:12093) with `Include-Datei
+  nicht gefunden "lcl_defines.inc"`, `find_definition` says "no declaration
+  found", `hover_info` refuses. Seeding `/usr/lib/fpc/src` (any tree with an
+  `rtl` folder) made add-with-name, set, read back, undo, redo, select and delete
+  work; pointing `LazarusDirectory` at a different tree changed nothing.
+- **Live check on this machine: 91 checks, none missing (2026-12-01).** Path:
+  `install_ide.sh` (package 0.14.0 into the user profile), then
+  `LM_SCRATCH_IDE=1 LM_LAZARUS_BIN=/home/muckl/lazarus-src/lazarus ./run_live_check.sh`
+  with the store seeded for version, debugger, FPC sources and `LazarusDirectory`.
 - **CI:** `docker/Dockerfile` (archlinux:latest + `fpc lazarus qt6pas gcc …
   xorg-server-xvfb openbox wmctrl xdotool`) and `.github/workflows/build.yml`.
   In the image: source check, unit compile, 94 tests and the HTTP e2e green.
   The IDE half was rehearsed in the image too (2026-11-30, `/tmp/ci_ide3.log`):
   `lazbuild` of the package rc 0, `install_ide.sh` rc 0, the scratch IDE answers
-  on port 4599 after 3 s and the live check reaches **77 ok, 12 missing there as
+  on port 4599 after 3 s and the live check reached **77 ok, 12 missing there as
   well** - the same twelve checks and the same three causes as on the desktop.
+  Rehearsed again on 2026-12-01 after the seeds above: **91 checks, none missing
+  in the image too** (`FPC sources for the CodeTools of the helper IDE:
+  /usr/lib/fpc/src`, `debugger backend of the helper IDE: fpdebug`), so the
+  `continue-on-error: true` of that job is gone and both jobs gate.
   Three fixes came out of that rehearsal: `LAZARUS_CONFIG_DIR` has to point at
   the install profile so `run_live_check.sh` finds a store to seed (it still
   starts the scratch IDE with its own store), `LazarusDirectory` has to follow

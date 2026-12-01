@@ -34,18 +34,42 @@ steps are in `PROGRESS.md`, checked limits in `LIMITATIONS.md`.
   `ci_in_container.sh` build on Arch, because the apt of Debian and Ubuntu ships
   no Lazarus 4.8. Measured in that image on 2026-11-30: source check, unit
   compile, 94 unit tests and the HTTP e2e run green; the slow half (package
-  build, `install_ide.sh`, live check against a scratch IDE on Xvfb) reaches 77
-  of 89 checks there, the same twelve as on the desktop. The workflow runs the
-  two halves as two jobs, the second with `continue-on-error: true`. Not
-  measured: a real run on GitHub - there is no remote yet.
+  build, `install_ide.sh`, live check against a scratch IDE on Xvfb) reached 77
+  of 89 checks there, the same twelve as on the desktop. Rehearsed again on
+  2026-12-01, after the debugger and the FPC sources were seeded: **91 checks,
+  none missing** in the image and on the desktop, so both jobs are gates now.
+  Not measured: a real run on GitHub - there is no remote yet.
 - **Tests:** 92 → 94 (the widgetset of the written `.lpi`, and the refusal of an
   unknown name).
 - **Release polish:** the numbers in the documentation match the code again (86
-  tools — the IDE log names that number, 94 tests, 89 checks), `README.de.md` is
+  tools — the IDE log names that number, 94 tests, 91 checks), `README.de.md` is
   a German companion to the English documentation, `examples/README.md` now
   explains all five fixtures, comments no longer point into a `docs/` folder
   that does not exist, and `smoke_mcp.sh` writes its response headers to its own
   temporary file instead of a fixed path in `/tmp`.
+
+### Debugger and code tools (measured 2026-12-01)
+
+- **The debugger that ships with Lazarus is the target.** In the IDE the entry is
+  *Lazarus Debugger*, class `TFpDebugDebugger` (lazarus
+  `components/lazdebuggers/lazdebuggerfp/fpdebugdebugger.pas:5084`). Measured with
+  the same live check: **91 checks, none missing** with it, 77 with the GNU
+  debugger, 62 with no backend at all. `run_live_check.sh` seeds it, and
+  `LM_DEBUG_BACKEND=gdb` switches to the GNU debugger on purpose.
+- **CodeTools need the FPC sources.** A store without `FPCSourceDirectory` parses
+  nothing, and that is also why the form designer refused a component name
+  (`Include-Datei nicht gefunden "lcl_defines.inc"`, see `LIMITATIONS.md` 0.14.0).
+  The check seeds the first FPC tree carrying an `rtl` folder, `LM_FPC_SRC_DIR`
+  overrides. With it the whole designer chain answers: add with the wanted name,
+  set a property, read it back, undo, redo, select, delete.
+- **`debug_attach` waits longer before it judges.** The GNU debugger reads debug
+  symbols first, so a healthy takeover looked failed after two seconds. The
+  deadline is now 25 s (`AttachGraceSeconds` in `src/ide/lm.dbg.pas`), and the
+  note in the answer names the three possible causes.
+- **`open_file` refuses a path whose folder is missing.** The IDE answers such a
+  request with a question about the buffer, and the call ran into its deadline
+  (`answer from open_file failed: timed out`). A new file in an existing folder
+  stays allowed.
 
 ## 0.13.1 — 2026-11-18
 

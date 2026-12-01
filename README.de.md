@@ -74,10 +74,17 @@ Distributionspaket (`/usr/lib/lazarus`) es nicht, hilft eine Kopie:
 * **CI:** `.github/workflows/build.yml` plus `docker/Dockerfile` (Arch, weil
   apt kein Lazarus 4.8 kennt). Im Container grün: Quell-Regeln, Einheiten-Bau,
   94 Tests, HTTP-End-zu-End. Der IDE-Job läuft headless (Xvfb, openbox) und
-  erreicht 77 von 89 Prüfungen.
-* **Offen, gemessen:** drei Punkte stehen in `LIMITATIONS.md` unter 0.14.0 —
-  lokaler Typ bei gdb-Vorabwerten, eigene Konsole und `debug_stop` mit
-  gdb-Backend, und der Designer, der ein gewünschtes Steuer-Name ablehnt, weil
-  CodeTools `lcl_defines.inc` nicht findet.
+  erreicht dort ebenso **91 von 91 Prüfungen** wie auf dem Desktop — gemessen
+  2026-12-01.
+* **Debugger:** genutzt und gemessen wird der Debugger, der mit Lazarus kommt
+  (im IDE-Menü *Lazarus Debugger*, Klasse `TFpDebugDebugger`). Hinter dem GNU
+  debugger bleiben drei Dinge anders: Vorabwerte ohne Typ, leere
+  `debugger_console`, und `debug_stop` läuft in seine Frist — beschrieben in
+  `LIMITATIONS.md` unter 0.14.0, nicht repariert.
+* **CodeTools brauchen die FPC-Quellen** (Extras → Optionen → Umgebung →
+  Dateien). Ohne sie sagt `find_definition` "no declaration found", und der
+  Designer lehnt ein gewünschtes Steuer-Name ab (`Include-Datei nicht gefunden
+  "lcl_defines.inc"`). Mit dem Ordner im Profil läuft die ganze
+  Designer-Kette durch.
 
 Erst Linux; Windows folgt.

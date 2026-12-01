@@ -2,10 +2,10 @@
 
 All 20 items that were open for 0.12, the 0.13 agent capabilities, the 0.13.1
 blocking protection and the 0.14 release preparation (licence, environment
-discovery, CI) are implemented and — as far as verifiable without an IDE —
-covered by unit tests and the live check against a running Lazarus IDE. Three
-points that the live check did not reach with a gdb backend stay open; they are
-listed at the end of this file and measured in `LIMITATIONS.md` under 0.14.0.
+discovery, CI, debugger and code tools) are implemented and covered by unit
+tests and by the live check against a running Lazarus IDE: **91 checks, all of
+them green** on 2026-12-01. What stays open is listed at the end of this file;
+measured limits are in `LIMITATIONS.md` under 0.14.0.
 
 ## Verification state
 
@@ -13,9 +13,11 @@ listed at the end of this file and measured in `LIMITATIONS.md` under 0.14.0.
 - `./compile_mcp.sh` — rc 0 for both proofs (with and without IDE units).
 - `./run_tests.sh` — **Tests 94 0 0**, log `build/run_tests.run.log`.
 - `./run_e2e.sh` — rc 0 (WITHOUT IDE, separate server on port 4599).
-- `LM_SCRATCH_IDE=1 ./run_live_check.sh` — measured 2026-11-30 on the second
-  machine: **77 ok, 12 missing** (before the debugger backend was seeded: 62
-  ok). The 12 come from the three open items below.
+- `LM_SCRATCH_IDE=1 ./run_live_check.sh` — measured 2026-12-01 on the second
+  machine: **91 checks, none missing** (2026-11-30, before the debugger backend
+  and the FPC sources were seeded: 62 ok, then 77 ok with the GNU debugger).
+  The script now seeds the debugger that ships with Lazarus and an FPC source
+  tree, and installs the package of the repository first.
 - `lazbuild lazagent_mcp.lpk` — rc 0, package version 0.14.0.
 - CI rehearsal in the Arch image (`docker/Dockerfile`, `ci_in_container.sh`):
   source check, unit compile, 94 tests and the HTTP e2e green.
@@ -119,31 +121,41 @@ listed at the end of this file and measured in `LIMITATIONS.md` under 0.14.0.
 - `README.md`, `TOOLS.md`, `CHANGELOG.md`, `LIMITATIONS.md` and the version line
   in `lazagent_mcp.lpk` describe the same state 0.13.1.
 
-## Open items 0.14.0 (measured 2026-11-30)
+## Open items 0.14.0 (measured 2026-11-30 and 2026-12-01)
 
-28. **`debugger_locals` names no type for gdb values of the kind
-    `preprinted`.** `TLocalsValue` (lazarus
-    `ide/packages/idedebugger/idedebuggerbase.pas:244`) carries only name,
-    value and `ResultData`, and `TypeName` stays empty; our answer adds `type`
-    only when the debugger names one (`src/ide/lm.dbg.pas:1364-1379`). Type and
-    value do arrive over `debugger_evaluate` and `debugger_values`. Task: find
-    the gdb-MI call that carries the type, or state in `TOOLS.md` that `type`
-    depends on the backend.
-29. **With a gdb backend the own console of the package stays empty**
-    (`debugger_console` answers "nothing arrived on the console since the last
-    look") **and `debug_stop` runs into its deadline.** The own PT console is
-    proven with FpDebug, not with gdb (`LIMITATIONS.md` item 19). Task: either
-    run that part of the live check with the FpDebug backend or implement the
-    gdb console path.
-30. **The designer refuses the requested control name.** The control is
-    created, but CodeTools answers `Die Variable im Quelltext kann nicht
-    umbenannt werden` with `Include-Datei nicht gefunden "lcl_defines.inc"`
-    (lazarus `lcl/graphics.pp:20`), so it keeps the IDE name `Button1`. The
-    file exists, `lcl/lclbase.lpk:11` declares `include`, and pointing
-    `LazarusDirectory` of the store at the tree of the running binary changed
-    nothing. Task: find where the code tools take their include paths.
-31. **The CI IDE job is not a gate yet** — it runs with
-    `continue-on-error: true` until items 28-30 are settled. The unit job is a
-    gate and is green in the Arch image.
+28. **Resolved as a backend question, not a code question.** `debugger_locals`
+    had no `type` behind the GNU debugger: `TLocalsValue` (lazarus
+    `ide/packages/idedebugger/idedebuggerbase.pas:244`) carries only name, value
+    and `ResultData`, so `TypeName` stays empty there; our answer already adds
+    `type` whenever the debugger names one (`src/ide/lm.dbg.pas:1364-1379`).
+    With the debugger that ships with Lazarus (entry *Lazarus Debugger*, class
+    `TFpDebugDebugger`) the types arrive, so `TOOLS.md` now names the backend as
+    the reason and the check seeds that backend.
+29. **Resolved by the same choice.** Behind the GNU debugger the own console
+    stayed empty and `debug_stop` reached its deadline; with the Lazarus debugger
+    `debugger_console` reads banner and answer and `debug_stop` ends the session
+    (live check 2026-12-01: 91 checks, all green). `debug_attach` additionally
+    waits 25 seconds before it calls an attempt failed, because the GNU debugger
+    first reads the debug symbols (`AttachGraceSeconds` in `src/ide/lm.dbg.pas`).
+30. **Resolved: the store had no FPC source directory.** CodeTools then parses
+    nothing, and the designer rename of lazarus `ide/main.pp:12093`
+    (`CodeToolBoss.RenamePublishedVariable`) fails with `Include-Datei nicht
+    gefunden "lcl_defines.inc"`. Measured 2026-12-01: the same store with
+    `<FPCSourceDirectory Value="/usr/lib/fpc/src"/>` ran add with the wanted
+    name, set, read back, undo, redo, select and delete through; pointing
+    `LazarusDirectory` at another tree changed nothing. `run_live_check.sh` seeds
+    an FPC tree (an `rtl` folder is the test), `LM_FPC_SRC_DIR` overrides.
+31. **The CI is a gate for both jobs now** (measured in the Arch image on
+    2026-12-01: 91 checks, none missing). It has **never run on GitHub** - the
+    repository has no remote. The first real run may still show runner
+    differences (docker build time, `/dev/shm`, Xvfb).
 32. **Windows is not built yet.** Development and CI are Linux only; the
     scaffolder already knows the `win32`/`win64` widgetset names.
+33. **The code tools tools do not agree on the parameter name.**
+    `find_definition` wants `filename`, while `hover_info` and `find_usages` want
+    `unit_file` (measured: `invalid arguments: unit_file: missing required
+    parameter`). Task: accept both names, so an agent that guesses still lands.
+34. **The GNU debugger path stays explained, not fixed.** `LM_DEBUG_BACKEND=gdb`
+    exists for that case; the three differences are written in
+    `LIMITATIONS.md` (0.14.0). Task if someone wants gdb equal: the type of
+    `preprinted` values, the console text, and the stop path of `debug_stop`.

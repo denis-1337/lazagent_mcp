@@ -453,7 +453,7 @@ end;
 
 function TOpenFileTool.Body(aArgs: TJSONObject; out aErr: string): string;
 var
-  e, fn, shown, nm, regErr: string;
+  e, fn, shown, nm, regErr, d: string;
   idx, i, before: Integer;
 begin
   aErr := '';
@@ -462,6 +462,14 @@ begin
     non-existent paths (editor buffers) continue.}
   if FileExists(fn) and not DiskFileIsRegular(fn, regErr) then
     Exit('open_file refused: ' + regErr);
+  {A path whose folder is missing leaves the IDE asking where the buffer should
+    go - a dialog no agent can answer, and the call ran into its deadline
+    (measured 0.14.0 with /tmp/lm_live_check/last/lmcheck.lpr). A new file in an
+    existing folder stays allowed: that is the editor buffer write_file fills.}
+  d := ExtractFileDir(fn);
+  if (d <> '') and not DirectoryExists(d) then
+    Exit('open_file refused: the folder ' + d + ' does not exist; make it first '
+      + '(make_directory) or name a file inside a folder that does exist');
   {Re-measured, not from the switches inferred: the IDE carries on the
     Open a Pascal file yourself as a project unit, and that is
     then in the project - even if we have omitted ofAddToProject.}

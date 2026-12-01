@@ -70,10 +70,20 @@ if [ -n "$SCRATCH" ]; then
   rm -rf "$PCPBASE"
   mkdir -p "$PCPBASE/lazagent_mcp" "$LOGDIR"
   # What the IDE would ask on first start is adopted, not answered: without
-  # its settings files the initial setup appears, and nobody can answer it. The
-  # files of the store are copied, not its build directories.
+  # its settings files the initial setup appears, and nobody can answer it.
+  # The settings files come over, and so do the finished package units (lib,
+  # packagelinks, packagecache): a Lazarus off the distribution carries no
+  # built in package, it loads lazagent_mcp out of those units. Measured on
+  # this machine with the ordinary IDE: its log says 'lazagent_mcp 0.14.0 is
+  # loaded' and '86 tools are registered', and the units sit in ~/.lazarus/lib.
+  # Without them such an IDE starts with no MCP service at all.
   find "$PCP" -maxdepth 1 -type f \
     \( -name '*.xml' -o -name '*.cfg' \) -exec cp {} "$PCPBASE/" \;
+  for seededir in lib packagelinks packagecache; do
+    if [ -d "$PCP/$seededir" ]; then
+      cp -a "$PCP/$seededir" "$PCPBASE/$seededir"
+    fi
+  done
   if [ ! -f "$PCPBASE/environmentoptions.xml" ]; then
     echo "the store $PCP has no environmentoptions.xml to take the settings from"
     echo "the helper IDE would ask its first-start questions and nobody can"
@@ -221,32 +231,71 @@ SHIM
     sed -i "s|<LazarusDirectory Value=\"[^\"]*\"|<LazarusDirectory Value=\"$LAZHOME\"|" \
       "$PCPBASE/environmentoptions.xml"
   fi
+  # CodeTools needs the FPC sources of the machine. Without them the IDE parses
+  # nothing: find_definition answers "no declaration found", hover_info refuses,
+  # and a new component name in the designer is refused with 'Include-Datei nicht
+  # gefunden "lcl_defines.inc"' in the Codetools messages (measured 0.14.0). The
+  # whole designer chain went through as soon as the folder was named in the
+  # store, so the store gets the first tree that carries an rtl folder.
+  if [ -f "$PCPBASE/environmentoptions.xml" ] \
+     && ! grep -q '<FPCSourceDirectory Value=' "$PCPBASE/environmentoptions.xml"; then
+    FPCSRC="${LM_FPC_SRC_DIR:-}"
+    if [ -z "$FPCSRC" ]; then
+      for c in /usr/lib/fpc/src /usr/share/fpcsrc /usr/local/lib/fpc/src \
+               /usr/lib/fpc/*/src /usr/local/lib/fpc/*/src; do
+        if [ -d "$c/rtl" ]; then FPCSRC="$c"; break; fi
+      done
+    fi
+    if [ -n "$FPCSRC" ]; then
+      sed -i "s|</EnvironmentOptions>|<FPCSourceDirectory Value=\"$FPCSRC\"/></EnvironmentOptions>|" \
+        "$PCPBASE/environmentoptions.xml"
+      echo "FPC sources for the CodeTools of the helper IDE: $FPCSRC"
+    else
+      echo "no FPC source tree found: find_definition, hover_info and the"
+      echo "designer rename of the check will refuse. LM_FPC_SRC_DIR=/path names one."
+    fi
+  fi
   # Debugger backend: an IDE without a backend runs the program through the
   # process debugger, whose Caption is '(none)' (lazarus
   # ide/packages/idedebugger/processdebugger.pp:234) and whose commands are only
   # run, stop and environment (:215). Nothing then stands still, so no
   # breakpoint, frame or local value of the check can succeed. The shape of the
   # entry follows ide/packages/idedebugger/test/testxmlopts.pas:130.
-  DEBGDB=$(command -v gdb 2>/dev/null || true)
-  DEBLDB=$(command -v lldb 2>/dev/null || true)
-  DEBCLASS='TGDBMIDebugger'; DEBNAME='gdb'; DEBPATH="$DEBGDB"
-  if [ -z "$DEBGDB" ] && [ -n "$DEBLDB" ]; then
-    DEBCLASS='TLLDBDebugger'; DEBNAME='lldb'; DEBPATH="$DEBLDB"
-  fi
-  DEBF="$PCPBASE/debuggeroptions.xml"
-  if [ -n "$DEBPATH" ]; then
-    if [ -f "$DEBF" ] && grep -q 'ConfigClass=' "$DEBF"; then
-      :
-    elif [ -f "$DEBF" ] && grep -q '<Backends Version="1"/>' "$DEBF"; then
-      sed -i "s|<Backends Version=\"1\"/>|<Backends Version=\"1\"><Config ConfigName=\"$DEBNAME\" ConfigClass=\"$DEBCLASS\" DebuggerFilename=\"$DEBPATH\" Active=\"True\"/></Backends>|" "$DEBF"
-    elif [ -f "$DEBF" ] && grep -q '<Backends Version="1">' "$DEBF"; then
-      sed -i "s|</Backends>|<Config ConfigName=\"$DEBNAME\" ConfigClass=\"$DEBCLASS\" DebuggerFilename=\"$DEBPATH\" Active=\"True\"/></Backends>|" "$DEBF"
-    else
-      printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<CONFIG>' \
-        '  <Debugger Version="1">' '    <Backends Version="1">' \
-        "      <Config ConfigName=\"$DEBNAME\" ConfigClass=\"$DEBCLASS\" DebuggerFilename=\"$DEBPATH\" Active=\"True\"/>" \
-        '    </Backends>' '  </Debugger>' '</CONFIG>' > "$DEBF"
+  # The debugger that comes with Lazarus (fpdebug, registered in
+  # components/lazdebuggers/lazdebuggerfp/fpdebugdebugger.pas:5084) is the
+  # default: it is what the IDE itself writes when the entry is picked by hand
+  # (<Config ConfigName="Default" ConfigClass="TFpDebugDebugger" Active="True"/>),
+  # and it needs no program of its own. Measured 0.14.0 with this check: with
+  # fpdebug every debugger check answers, while behind the GNU debugger the
+  # local values carry no type, the console text stays empty and debug_stop runs
+  # into its deadline. LM_DEBUG_BACKEND=gdb switches to the GNU debugger on
+  # purpose.
+  DEBCLASS='TFpDebugDebugger'; DEBNAME='fpdebug'; DEBPATH=''
+  if [ "${LM_DEBUG_BACKEND:-}" = 'gdb' ]; then
+    DEBCLASS='TGDBMIDebugger'; DEBNAME='gdb'; DEBPATH=$(command -v gdb 2>/dev/null || true)
+    if [ -z "$DEBPATH" ]; then
+      echo "LM_DEBUG_BACKEND=gdb asked, but no gdb stands in PATH - the check"
+      echo "would run without any debugger; take it back."
+      exit 2
     fi
+  fi
+  DEBCFG="      <Config ConfigName=\"$DEBNAME\" ConfigClass=\"$DEBCLASS\""
+  if [ -n "$DEBPATH" ]; then
+    DEBCFG="$DEBCFG DebuggerFilename=\"$DEBPATH\""
+  fi
+  DEBCFG="$DEBCFG Active=\"True\"/>"
+  echo "debugger backend of the helper IDE: $DEBNAME"
+  DEBF="$PCPBASE/debuggeroptions.xml"
+  if [ -f "$DEBF" ] && grep -q 'ConfigClass=' "$DEBF"; then
+    :
+  elif [ -f "$DEBF" ] && grep -q '<Backends Version="1"/>' "$DEBF"; then
+    sed -i "s|<Backends Version=\"1\"/>|<Backends Version=\"1\">$DEBCFG</Backends>|" "$DEBF"
+  elif [ -f "$DEBF" ] && grep -q '<Backends Version="1">' "$DEBF"; then
+    sed -i "s|</Backends>|$DEBCFG</Backends>|" "$DEBF"
+  else
+    printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<CONFIG>' \
+      '  <Debugger Version="1">' '    <Backends Version="1">' \
+      "$DEBCFG" '    </Backends>' '  </Debugger>' '</CONFIG>' > "$DEBF"
   fi
   up=0
   asked=0

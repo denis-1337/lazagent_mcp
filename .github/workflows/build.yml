@@ -48,10 +48,11 @@ jobs:
     # The slow half: install the package into a throw-away profile, rebuild the
     # IDE, start a scratch IDE on Xvfb and drive its tools over MCP.
     #
-    # Known state (measured on the development machine, 2026-11-30): the live
-    # check reaches 77 of 89 checks, the three open points are written in
-    # LIMITATIONS.md under 0.14.0. This job is kept separate and does not block
-    # the gate above; its log is uploaded every time.
+    # Known state (rehearsed in docker/Dockerfile on the development machine,
+    # 2026-12-01): 91 checks, none missing. What made it work is written in
+    # LIMITATIONS.md under 0.14.0 - a debugger backend, the FPC sources for
+    # CodeTools, and a store whose Version node names the running version.
+    # Never measured on GitHub itself: the repository has no remote yet.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -59,7 +60,6 @@ jobs:
       - name: Build the Arch image
         run: docker build -t lazagent-mcp-ci -f docker/Dockerfile .
       - name: Package build, IDE install, live check
-        continue-on-error: true
         run: |
           docker run --rm --shm-size=1g \
             -e WITH_IDE=1 -e LM_CI_IDE_ONLY=1 -e LM_CI_LOG_DIR=/work/build/ide_logs \

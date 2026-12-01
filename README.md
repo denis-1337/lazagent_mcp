@@ -58,7 +58,7 @@ talks to none; it is the workbench, not the craftsman.
 ./check_sources.sh   # five rules against the errors that have already occurred in this program
 ./run_tests.sh       # 94 fpcunit tests: protocol, origin/access, schemas, tool calls, handoff refusal, read-only switch, text replacement, ring buffer, sample-text outline, socket pair, file/process/scaffolder tools
 ./run_e2e.sh         # same server on port 4599, without an IDE: curl chain against HTTP and protocol
-./run_live_check.sh  # 89 checks against a running IDE: open project, build, breakpoint, pause, frames, registers (also hex format), locals, expression, set value, threads, process list, console, continue, stop, outline, windows, file/process/scaffolder tools
+./run_live_check.sh  # 91 checks against a running IDE: open project, build, breakpoint, pause, frames, registers (also hex format), locals, expression, set value, threads, process list, console, continue, stop, outline, windows, file/process/scaffolder tools, form designer
 LM_SCRATCH_IDE=1 ./run_live_check.sh  # same with a separate IDE: separate profile
                                      # (/tmp/lm_pcp_check), separate port (4599),
                                      # stopped again at the end of the run
@@ -95,10 +95,10 @@ Debian and Ubuntu carries no Lazarus 4.8):
 * **ide:** `lazbuild` of the package, `install_ide.sh` and the live check
   against a scratch IDE on Xvfb (openbox, wmctrl, xdotool, python-xlib). The
   store of that IDE is seeded - version attribute, `LazarusDirectory`, debugger
-  backend - because an IDE that asks a question never opens a port
-  (`LIMITATIONS.md`, 0.14.0 section). Measured in the image: 77 of 89 checks, so
-  the step carries `continue-on-error: true`. Its logs (IDE log, MCP log, window
-  titles, `check.log`) land in `build/ide_logs` of the workspace.
+  backend, FPC sources - because an IDE that asks a question never opens a port
+  (`LIMITATIONS.md`, 0.14.0 section). Measured in the image on 2026-12-01: **91
+  checks, none missing**, same as on the desktop. Its logs (IDE log, MCP log,
+  window titles, `check.log`) land in `build/ide_logs` of the workspace.
 * Both halves run in `docker run`, not in `container:`: `archlinux:latest` has
   no git, so `actions/checkout` could not work inside it.
 * **Status of the CI itself:** the image and both halves were rehearsed on the
@@ -322,8 +322,8 @@ deadline is not reached.
 ## Limits
 
 `LIMITATIONS.md` lists the limits that still apply in 0.14.0 (its first
-section: building on other machines, the headless IDE, and the three points the
-live check did not reach with gdb): no binding to
+section: building on other machines, the headless IDE, the debugger backends,
+and what the GNU debugger leaves different): no binding to
 127.0.0.1 without loopback-only, `code_outline` only as sample text (class
 members with visibility, but without unit resolution), CodeTools rename without
 the IDE side, modal IDE dialogs (handled with `ide_windows`/`ide_close_window`),

@@ -29,8 +29,42 @@ x86_64), not guessed. The verification steps are included.
   `debugger_backend: "(none)"`: that is `TProcessDebugger`, Caption '(none)'
   (lazarus `ide/packages/idedebugger/processdebugger.pp:234`), commands only run,
   stop and environment (:215). Nothing stands still then, so no breakpoint, frame
-  or local value of the check can succeed. `run_live_check.sh` seeds a gdb (or
-  lldb) backend; that alone moved the live check from 62 to 77 green checks.
+  or local value of the check can succeed. Seeding a backend moved the live check
+  from 62 green checks to 77 (gdb) and to all 91 (the Lazarus debugger).
+- **Two debugger backends answer differently, and the package follows the one
+  that comes with Lazarus.** In the IDE the entry is called *Lazarus Debugger*,
+  class `TFpDebugDebugger` (lazarus
+  `components/lazdebuggers/lazdebuggerfp/fpdebugdebugger.pas:5084`), and it is
+  what the IDE writes when the entry is picked by hand
+  (`<Config ConfigName="Default" ConfigClass="TFpDebugDebugger" Active="True"/>`).
+  Measured 2026-12-01 with the same live check: with it **all 91 checks answer**,
+  local values carry their type, `debugger_console` reads the program, and
+  `debug_stop` ends the session. Behind the GNU debugger (`TGDBMIDebugger`) the
+  same check stops at 77: local values of the kind `preprinted` carry no `type`
+  (`TLocalsValue`, lazarus `ide/packages/idedebugger/idedebuggerbase.pas:244`,
+  has only name, value and `ResultData`, so `TypeName` stays empty - type and
+  value do arrive over `debugger_evaluate` and `debugger_values`), the own
+  console of the package stays empty (`debugger_console` answers "nothing
+  arrived on the console since the last look"), and `debug_stop` needs longer
+  than its deadline. `run_live_check.sh` seeds the Lazarus debugger and only
+  takes the GNU one when `LM_DEBUG_BACKEND=gdb` asks for it; the gdb path is
+  documented rather than chased, because the debugger that ships with Lazarus is
+  the target here.
+- **CodeTools needs the FPC sources of the machine, and so does the designer of
+  the package.** A store without `FPCSourceDirectory` parses nothing: the IDE
+  searches `SearchFPCSrcDirCandidates`, `find_definition` answers "no declaration
+  found", `hover_info` refuses, and a new component name in the designer is
+  refused with `Die Variable im Quelltext kann nicht umbenannt werden` plus
+  `Include-Datei nicht gefunden "lcl_defines.inc"` in the Codetools messages
+  (lazarus `lcl/graphics.pp:20`; the rename runs through
+  `CodeToolBoss.RenamePublishedVariable` in lazarus `ide/main.pp:12093`, and
+  `ApplyBossResult(lisUnableToRenameVariableInSource)` follows at `:12097`).
+  Measured: the same store with `<FPCSourceDirectory Value="/usr/lib/fpc/src"/>`
+  ran the whole designer chain through (add with the wanted name, set, read back,
+  undo, redo, select, delete), while pointing `LazarusDirectory` at another tree
+  changed nothing. `run_live_check.sh` now seeds the first FPC tree that carries
+  an `rtl` folder (`LM_FPC_SRC_DIR=/path` overrides). In the IDE: Extras >
+  Options > Environment > Files > FPC sources.
 - **The CI image needs its own steps.** `archlinux:latest` has no git (measured:
   `docker run --rm archlinux:latest command -v git` prints nothing), so
   `actions/checkout` cannot run in it; the workflow checks out on the runner and
@@ -40,24 +74,12 @@ x86_64), not guessed. The verification steps are included.
   Access violation … GETMSG, line 142 of etfpcmsgfilepool.pas`. Following the
   link (`readlink -f`) fixes it. Reading the window titles needs python-xlib,
   answering them needs xdotool.
-- **Still open, measured 2026-11-30 with gdb on the live check (77 ok, 12
-  missing):**
-  1. `debugger_locals` names no `type` for gdb values of the kind `preprinted`.
-     `TLocalsValue` (lazarus `ide/packages/idedebugger/idedebuggerbase.pas:244`)
-     carries only name, value and `ResultData`, and `TypeName` stays empty. Type
-     and value do arrive over `debugger_evaluate` and `debugger_values`.
-  2. With the gdb backend the own console of the package stays empty
-     (`debugger_console` answers "nothing arrived on the console since the last
-     look") and `debug_stop` runs into its deadline. The own PT console is proven
-     with FpDebug, not with gdb (item 19 below).
-  3. The designer creates the control but refuses the requested name: CodeTools
-     answers `Die Variable im Quelltext kann nicht umbenannt werden` with
-     `Include-Datei nicht gefunden "lcl_defines.inc"` for the LCL units (lazarus
-     `lcl/graphics.pp:20`), so the control keeps the IDE name (`Button1`). The
-     file exists in both trees, `lcl/lclbase.lpk:11` names `include` as its
-     include dir, and pointing `LazarusDirectory` of the store at the tree of the
-     running binary changed nothing. Way around: name the control afterwards, in
-     the object inspector or in the source.
+- **`open_file` refuses a path whose folder is missing.** A buffer in a folder
+  that does not exist leaves the IDE asking where the buffer should go, a dialog
+  no agent can answer, and the call ran into its deadline (measured 0.14.0 with
+  `/tmp/lm_live_check/last/lmcheck.lpr` -> `answer from open_file failed: timed
+  out`). A new file inside an existing folder stays allowed: that is the editor
+  buffer `write_file` fills.
 
 ## 0.13.1: file, process and project limits
 

@@ -535,6 +535,15 @@ begin
   if e.FunctionName <> '' then aOut.Add('execution_point_function', e.FunctionName);
 end;
 
+const
+  {How long a takeover may stay pending before the answer calls it "failed".
+    gdb first reads the debug symbols of the program and of every library, and
+    that costs seconds even for a small program. The first draft waited two
+    seconds and judged a healthy gdb takeover as failed (measured 0.14.0 with
+    the GNU debugger behind the IDE); the wait here costs nothing, because it
+    only decides how the answer is worded - the debugger thread is never held.}
+  AttachGraceSeconds: Double = 25;
+
 type
   TAttachStatus = (asNone, asPending, asAccepted, asFailed);
 
@@ -573,16 +582,18 @@ begin
   if FAttachStatus = asPending then
   begin
     elapsed := (Now - FAttachSince) * 86400;
-    if elapsed > 2 then FAttachStatus := asFailed;
+    if elapsed > AttachGraceSeconds then FAttachStatus := asFailed;
   end;
   o := TJSONObject.Create;
   o.Add('pid', FAttachPid);
   o.Add('status', AttachStatusName(FAttachStatus));
   o.Add('since', FormatDateTime('hh:nn:ss', FAttachSince));
   if FAttachStatus = asFailed then
-    o.Add('note', 'the debugger did not report a stop or an error within two '
-      + 'seconds; the process may have stayed untouched (no debug symbols) or '
-      + 'the attach was refused.');
+    o.Add('note', 'the debugger reported no stop and no error within '
+      + IntToStr(Round(AttachGraceSeconds)) + ' seconds; gdb may still be '
+      + 'reading the debug symbols, the process may have stayed untouched (no '
+      + 'debug symbols), or the attach was refused. debugger_state repeats '
+      + 'this field, so looking again is the way to wait.');
   aOut.Add('attach', o);
 end;
 

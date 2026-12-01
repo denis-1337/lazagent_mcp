@@ -79,8 +79,43 @@ paths and disk, and the tools work on exactly the objects the user works with.
    `save_project_as(dir, name)` via `SetProjectInfoFile` + `SaveBufferAs` +
    `WriteProject`.
 4. **Make CodeTools see:** set `FPCSourceDirectory` to your FPC source tree
-   (on the machine where this was measured: `/home/muckl/src/fpc_3_2_2`) so
-   units like `ObjPas`/`System` resolve and
-   `find_definition`/`rename_symbol` work semantically.
+   (on the machine where this was measured: `/usr/lib/fpc/src`) so units like
+   `ObjPas`/`System` resolve and `find_definition`/`rename_symbol` work
+   semantically. Measured 2026-12-01: a store without it is not a small loss but
+   a standing refusal - `find_definition` answers "no declaration found",
+   `hover_info` refuses, and renaming a control in the form designer fails with
+   `Die Variable im Quelltext kann nicht umbenannt werden` and
+   `Include-Datei nicht gefunden "lcl_defines.inc"` (the rename runs through
+   `CodeToolBoss.RenamePublishedVariable`, ide/main.pp:12093). With the folder
+   named in the store the same designer chain ran through completely. In the IDE:
+   Extras > Options > Environment > Files > FPC sources.
 5. **Proof on a self-built, never-saved project** — search, read, change, rename,
    without saving once.
+
+## What a headless run of the IDE needs
+
+`run_live_check.sh` starts a second IDE on a scratch profile, and four things
+have to be seeded there; each was measured as a failure first.
+
+1. **The version of the store** as an attribute of the `Version` node
+   (`<Version Value="112" Lazarus="4.8"/>`). Read as `GetValue('Version/Lazarus')`
+   in `ide/packages/ideconfig/environmentopts.pp:992` and compared to the running
+   version in `ide/main.pp:1345`: without it the IDE asks *Upgrade configuration*
+   and waits for a hand that is not there.
+2. **A debugger backend.** Without one the manager answers
+   `debugger_backend: "(none)"` (`TProcessDebugger`,
+   `ide/packages/idedebugger/processdebugger.pp:234`) and nothing stands still.
+   Seeded is the debugger that ships with Lazarus
+   (`<Config ConfigName="fpdebug" ConfigClass="TFpDebugDebugger" Active="True"/>`),
+   which is also what the IDE writes when *Lazarus Debugger* is picked by hand;
+   `LM_DEBUG_BACKEND=gdb` asks for the GNU one on purpose.
+3. **The FPC sources** (`<FPCSourceDirectory Value="…"/>`, see point 4 above).
+4. **The Lazarus tree of the started binary** (`<LazarusDirectory Value="…"/>`).
+   The profile keeps the binary as a link in `bin/`, so the link has to be
+   followed: `dirname` of the link gives `bin/`, and the compiler then answers
+   `internal error: Access violation … GETMSG, line 142 of etfpcmsgfilepool.pas`.
+
+A console program run by the IDE also needs an X terminal; on a system without
+one the IDE raises `Could not detect X-Terminal program`
+(`components/debuggerintf/fcl-proc331/unix_process.inc:34`), so the check writes
+a small `x-terminal-emulator` shim that only runs what follows `-e`.
