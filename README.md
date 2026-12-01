@@ -1,17 +1,65 @@
-# lazagent_mcp — the running Lazarus IDE as an MCP service
+# lazagent_mcp — your running Lazarus IDE, as an MCP service
 
-A **design-time package** for the Lazarus IDE process. It starts an MCP server
-(Streamable HTTP) inside the IDE process at `http://127.0.0.1:4571/mcp`.
-External agents — pi, Codex, Claude, any other MCP client — use it to drive a
-real, running IDE: build, read messages, read and write editors, query
-CodeTools results (references, rename, hover), change project and compiler
-options, control the full debugger (breakpoints, stepping, call stack, locals,
-expressions, state events, attach), perform file operations, run persistent
-process sessions with stdin, and scaffold projects. IDE windows and the form
-designer are available too.
+A design-time package for the Lazarus IDE. It starts an MCP server (Streamable
+HTTP) inside the IDE process at `http://127.0.0.1:4571/mcp`, and an agent — pi,
+Codex, Claude, any MCP client — drives the IDE that is sitting in front of you:
+it builds, reads the real compiler messages, works in the open editors, asks
+CodeTools for definitions and usages, sets breakpoints and steps, changes the
+form designer, and answers with what actually happened.
 
-No panel, no LLM client, no agent loop of its own. The package knows no model
-and talks to none; it is the workbench, not the craftsman.
+You keep writing the code. The IDE stops being the place where a human has to
+click, compile, and read error lists by hand.
+
+## What an agent gets
+
+* **The real build**: `build_project`, `build_status`, `build_messages` —
+  severity, file, line, column, and the CodeTools view separately.
+* **The full debugger**: breakpoints, run, pause, step into/over/out, call
+  stack, registers (also as hex), locals with types, evaluate expressions, set
+  a value, threads, attach to a running pid, a console it can read and write.
+* **The code tools, not a regex**: `find_definition`, `find_usages`,
+  `hover_info`, `rename_symbol` — the same engine the IDE uses, and it reports
+  which method it took.
+* **The form designer**: add a control, set and read a property, select,
+  delete, undo, redo — on the live form, not on `.lfm` text.
+* **The editor as it stands**: open files, read and replace text, jump to a
+  line, list and close buffers, revert an unsaved buffer.
+* **Projects and options**: create a project from a template, change build
+  modes, compiler options, unit output paths, run parameters.
+* **Programs outside the IDE too**: `run_program` with a deadline, and
+  persistent process sessions (`process_start`, `process_send`, `process_read`)
+  so a REPL-like program keeps its state between calls.
+* **The IDE itself**: window list, close a dialog, show the form designer,
+  run an IDE command, read the IDE log — and every answer says what it did, so
+  a wrong path is visible instead of silent.
+
+## With and without
+
+| | agent on text alone | agent with lazagent_mcp |
+|---|---|---|
+| "does it compile?" | reads the source, guesses, asks you to build | builds and reads the messages: file, line, column, severity |
+| a crash on line 40 | adds print statements, restarts, hopes | breakpoint on line 40, stop there, read the locals and the stack, set a value, continue |
+| rename across the project | search and replace, misses the hidden call sites | CodeTools rename and `find_usages`, with the method it used |
+| a button on a form | writes `.lfm` text and hopes the layout holds | `designer_add_control`, `designer_set_property`, undo/redo, then build |
+| what the IDE shows | asks you | `ide_windows`, `build_messages`, `editor_list`, `ide_log` |
+| watching the work | a diff afterwards | the IDE on screen: editors, messages, designer, debugger — and you can take over at any point |
+| a program that waits for input | a pipe it has to babysit | process sessions with a deadline; the answer says when the deadline was the reason |
+
+It does not write the program for the agent and it knows no model: it is the
+workbench, not the craftsman.
+
+## Quick start
+
+```bash
+./install_ide.sh      # build the package into a writable Lazarus tree, links the new IDE binary
+./smoke_mcp.sh        # against the running IDE: tools/list, Origin guard, session handling
+```
+
+Then point the client at `http://127.0.0.1:4571/mcp` — for pi see
+"Connect with pi" below. The IDE settings live under
+*Tools ▸ Options ▸ Environment ▸ lazagent_mcp*.
+
+## How it is built
 
 **No Lazarus fork.** Not a single line of Lazarus source is changed; the
 installation builds the package into the IDE via `lazbuild`, exactly like any
@@ -23,17 +71,32 @@ by `-dLM_HAS_IDEPROJECT`; `compile_mcp.sh` proves both build modes (with and
 without these units). Everything else uses the stable package interfaces
 (`IDEIntf`, `CodeTools`, `ProjectIntf`, `LazIDEIntf`). Search paths in the `.lpk`
 use macros (`$(LazarusDir)/ide/packages/…/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType)`)
-so the package compiles on any installation. The package contains no model and
-talks to none; it is the workbench, not the craftsman.
+so the package compiles on any installation.
 
 | | |
 |---|---|
-| Package | `lazagent_mcp` (design time), units `lm.*` |
+| Version | 0.14.0 |
+| Package | `lazagent_mcp` (design time), 27 units `lm.*` |
 | Tools | 86 (see `TOOLS.md`) |
 | Transport | Streamable HTTP, one endpoint `POST /mcp`, JSON-RPC 2.0 |
 | Protocol versions | negotiated: `2025-11-25`, `2025-06-18` (own template), `2025-03-26`, `2024-11-05` |
-| Tested with | Lazarus 4.8.0, FPC 3.2.2, Linux x86_64 |
+| Tested with | Lazarus 4.8.0, FPC 3.2.2, Linux x86_64 (Qt6 and gtk2 installations measured) |
+| Proven by | 94 unit tests, 91 live checks against a running IDE, one end-to-end HTTP run |
 | Configuration | `Tools ▸ Options ▸ Environment ▸ lazagent_mcp` (Ctrl+Shift+O) |
+| Licence | Apache-2.0, see `LICENSE` and `NOTICE` |
+
+**Documentation — English is the default and the source of truth.**
+
+| | | |
+|---|---|---|
+| overview | `README.md` | `README.de.md` (Deutsch) |
+| every tool, parameters, returns | `TOOLS.md` | `TOOLS.de.md` (Deutsch, Gruppenüberblick) |
+| IDE integration, headless runs | `IDE_INTEGRATION.md` | — |
+| measured limits | `LIMITATIONS.md` | — |
+| history, progress, open points | `CHANGELOG.md`, `PROGRESS.md`, `TODO.md` | — |
+
+The German files are a companion: they keep the same structure and the same
+numbers, but they can lag behind an English detail.
 
 ## Requirements
 
@@ -362,12 +425,13 @@ src/ide/    lm.maintread, lm.ideapi, lm.codetools, lm.config, lm.controller,
 src/mcp/    lm.mcp.protocol, lm.mcp.server
 tests/      compile_probe.lpr (compile proof), test_mcp.lpr (fpcunit),
             live_ide_check.py (check against a running IDE)
-examples/   live_project/ (throw piece lmcheck, notinproject.pas, lmcheck.lpi)
-            and README.md - copied by the check, open by hand
+examples/   live_project/ (throwaway program lmcheck, notinproject.pas,
+            lmcheck.lpi) and README.md - copied by the check, open by hand
 compile_mcp.sh  check_sources.sh  run_tests.sh  run_e2e.sh  run_live_check.sh
 install_ide.sh  uninstall_ide.sh  smoke_mcp.sh
 lazenv.sh       environment discovery (directory, triple, widgetset)
 ci_in_container.sh  docker/Dockerfile  .github/workflows/build.yml
-LICENSE  NOTICE  CHANGELOG.md  TOOLS.md  LIMITATIONS.md  PROGRESS.md  TODO.md
-IDE_INTEGRATION.md  README.de.md (German summary)
+LICENSE  NOTICE
+README.md  README.de.md  TOOLS.md  TOOLS.de.md  IDE_INTEGRATION.md
+CHANGELOG.md  LIMITATIONS.md  PROGRESS.md  TODO.md
 ```
